@@ -182,6 +182,7 @@ fun QuizCompleteScreen(
     }
     val runEntranceSequence = initialStoryStage == QuizResultStoryStage.Arriving
     val hasRewards = isNewRecord || dailyBonusXp > 0 || bossBonusXp > 0 || progressionReward != null
+    val hasAchievementStamp = progressionReward?.unlockedAchievementTitles?.isNotEmpty() == true
     val timeline = remember(hasRewards) { quizResultStoryTimeline(hasRewards) }
     var storyStage by remember { mutableStateOf(initialStoryStage) }
     var triggerConfetti by remember { mutableStateOf(false) }
@@ -229,7 +230,7 @@ fun QuizCompleteScreen(
             // one, while the user's enabled completion cues remain intact.
             if (isSuccess) Sounds.celebration(context, celebrationStyle)
             if (isNewRecord) {
-                Haptics.light(context)
+                if (!hasAchievementStamp) Haptics.light(context)
                 Sounds.record(context)
             }
             return@LaunchedEffect
@@ -249,7 +250,7 @@ fun QuizCompleteScreen(
         delay(timeline.rewardsAtMillis - timeline.breakdownAtMillis)
         storyStage = QuizResultStoryStage.Rewards
         if (isNewRecord) {
-            Haptics.light(context)
+            if (!hasAchievementStamp) Haptics.light(context)
             Sounds.record(context)
         }
         delay(timeline.actionsAtMillis - timeline.rewardsAtMillis)
@@ -431,7 +432,7 @@ fun QuizCompleteScreen(
                             dailyBonusXp = dailyBonusXp,
                             bossBonusXp = bossBonusXp,
                             progressionReward = progressionReward,
-                            animateEntrance = runEntranceSequence,
+                            animateEntrance = ownsEntranceSequence,
                         )
                     }
                 }

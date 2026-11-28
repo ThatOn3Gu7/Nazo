@@ -52,6 +52,7 @@ then archived below; there should be no per-version release-note files.
 - **Improved** — Loaded Guessing artwork now resolves through a short top-to-bottom materialization veil instead of replacing the fetching state in one hard frame. The established image source, single software decode, optional crop, and blur/pixel reveal paths remain unchanged; failed images still use the existing placeholder, and Remove animations settles immediately.
 - **Improved** — Quiz, Daily, Survival, Blitz, Challenge Pack, and Guessing results now gather the XP already earned with new levels, records, bonuses, streak shields, and achievement badges into one compact reward constellation. The summary remains presentation-only, keeps existing reward totals and persistence unchanged, and settles immediately when animations are removed or Results is reconstructed.
 - **Fixed** — Standard Quiz, Adaptive, and Practice results now label their real destination as **Back to Home** with a Home icon instead of promising **Play Another Quiz** with a replay icon while performing the same home navigation. Survival, Blitz, and Challenge Pack retain their genuine replay actions.
+- **Improved** — Newly unlocked achievements now land in Results as one focused stamped plaque with a single optional tactile impact, then settle permanently into the reward summary. Multiple achievements share that one moment instead of multiplying effects, reconstructed Results do not replay it, and Remove animations shows the completed stamp immediately.
 
 ## Release archive
 

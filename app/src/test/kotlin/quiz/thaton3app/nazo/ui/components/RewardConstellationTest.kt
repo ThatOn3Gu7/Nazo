@@ -43,12 +43,10 @@ class RewardConstellationTest {
                 RewardConstellationNodeKind.DailyBonus,
                 RewardConstellationNodeKind.BossBonus,
                 RewardConstellationNodeKind.StreakShield,
-                RewardConstellationNodeKind.Achievement,
-                RewardConstellationNodeKind.Achievement,
             ),
             summary.nodes.map { it.kind },
         )
-        assertEquals(listOf("Sharp Eye", "Five Alive"), summary.nodes.takeLast(2).map { it.title })
+        assertEquals(listOf("Sharp Eye", "Five Alive"), summary.achievementTitles)
     }
 
     @Test
@@ -61,6 +59,7 @@ class RewardConstellationTest {
         )
         assertNull(empty.xpEarned)
         assertTrue(empty.nodes.isEmpty())
+        assertTrue(empty.achievementTitles.isEmpty())
 
         val recordOnly = rewardConstellationSummary(reward = null, isNewRecord = true)
         assertEquals(1, recordOnly.nodes.size)
@@ -85,11 +84,34 @@ class RewardConstellationTest {
     }
 
     @Test
-    fun reducedMotionRemovesTheGatherClock() {
+    fun achievementStampHitsOnceThenSettlesWithoutResidualTransform() {
+        val start = achievementStampVisualState(-1f)
+        val impact = achievementStampVisualState(AchievementStampImpactProgress)
+        val impression = achievementStampVisualState(AchievementStampImpactProgress + 0.01f)
+        val end = achievementStampVisualState(2f)
+
+        assertEquals(0f, start.alpha, 0.0001f)
+        assertTrue(start.scale > 1f)
+        assertTrue(start.rotationDegrees < 0f)
+        assertTrue(impact.scale < 1f)
+        assertTrue(impression.impressionAlpha > 0f)
+        assertEquals(1f, end.alpha, 0.0001f)
+        assertEquals(1f, end.scale, 0.0001f)
+        assertEquals(0f, end.rotationDegrees, 0.0001f)
+        assertEquals(0f, end.impressionAlpha, 0.0001f)
+    }
+
+    @Test
+    fun reducedMotionRemovesTheGatherAndStampClocks() {
         assertEquals(
             RewardConstellationGatherDurationMs,
             rewardConstellationDurationMillis(motionAllowed = true),
         )
         assertEquals(0, rewardConstellationDurationMillis(motionAllowed = false))
+        assertEquals(
+            AchievementStampImpactDurationMs + AchievementStampSettleDurationMs,
+            achievementStampDurationMillis(motionAllowed = true),
+        )
+        assertEquals(0, achievementStampDurationMillis(motionAllowed = false))
     }
 }

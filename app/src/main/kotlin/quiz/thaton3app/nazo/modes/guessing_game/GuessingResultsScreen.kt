@@ -130,6 +130,12 @@ fun GuessingResultsScreen(
         showRounds = true
         delay(200)
         showButtons = true
+        if (isNewRecord) {
+            if (progressionReward?.unlockedAchievementTitles.isNullOrEmpty()) {
+                Haptics.light(context)
+            }
+            Sounds.record(context)
+        }
     }
 
     val heading = when {
@@ -236,12 +242,19 @@ fun GuessingResultsScreen(
                 }
 
                 if (isNewRecord || progressionReward != null) {
-                    Spacer(Modifier.height(12.dp))
-                    RewardConstellation(
-                        reward = progressionReward,
-                        animateEntrance = true,
-                        isNewRecord = isNewRecord,
-                    )
+                    AnimatedVisibility(
+                        visible = showRounds,
+                        enter = fadeIn(tween(180)),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            RewardConstellation(
+                                reward = progressionReward,
+                                animateEntrance = true,
+                                isNewRecord = isNewRecord,
+                            )
+                        }
+                    }
                 }
 
                     },

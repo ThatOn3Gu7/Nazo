@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,13 +32,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +58,16 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 
 internal const val RewardConstellationGatherDurationMs = 280
+internal const val AchievementStampImpactDurationMs = 160
+internal const val AchievementStampSettleDurationMs = 120
+internal const val AchievementStampImpactProgress = 0.64f
+
+internal data class AchievementStampVisualState(
+    val alpha: Float,
+    val scale: Float,
+    val rotationDegrees: Float,
+    val impressionAlpha: Float,
+)
 
 internal enum class RewardConstellationNodeKind {
     LevelUp,
@@ -60,7 +75,6 @@ internal enum class RewardConstellationNodeKind {
     DailyBonus,
     BossBonus,
     StreakShield,
-    Achievement,
 }
 
 internal data class RewardConstellationNode(
@@ -75,6 +89,7 @@ internal data class RewardConstellationSummary(
     val xpToNextLevel: Int?,
     val levelProgressFraction: Float,
     val leveledUp: Boolean,
+    val achievementTitles: List<String>,
     val nodes: List<RewardConstellationNode>,
 )
 
@@ -135,15 +150,6 @@ internal fun rewardConstellationSummary(
                 )
             )
         }
-        reward?.unlockedAchievementTitles.orEmpty().forEach { title ->
-            add(
-                RewardConstellationNode(
-                    kind = RewardConstellationNodeKind.Achievement,
-                    title = title,
-                    detail = "ACHIEVEMENT",
-                )
-            )
-        }
     }
     return RewardConstellationSummary(
         xpEarned = reward?.xpEarned,
@@ -151,6 +157,7 @@ internal fun rewardConstellationSummary(
         xpToNextLevel = reward?.progress?.xpToNextLevel,
         levelProgressFraction = reward?.progress?.progressFraction ?: 0f,
         leveledUp = reward?.leveledUp == true,
+        achievementTitles = reward?.unlockedAchievementTitles.orEmpty(),
         nodes = nodes,
     )
 }
@@ -175,6 +182,31 @@ internal fun rewardConstellationNodeProgress(
 
 internal fun rewardConstellationDurationMillis(motionAllowed: Boolean): Int =
     if (motionAllowed) RewardConstellationGatherDurationMs else 0
+
+internal fun achievementStampVisualState(progress: Float): AchievementStampVisualState {
+    val settled = progress.coerceIn(0f, 1f)
+    return if (settled <= AchievementStampImpactProgress) {
+        val approach = settled / AchievementStampImpactProgress
+        AchievementStampVisualState(
+            alpha = (approach / 0.18f).coerceIn(0f, 1f),
+            scale = 1.42f - 0.48f * approach,
+            rotationDegrees = -7f + 8.5f * approach,
+            impressionAlpha = 0f,
+        )
+    } else {
+        val release = (settled - AchievementStampImpactProgress) /
+            (1f - AchievementStampImpactProgress)
+        AchievementStampVisualState(
+            alpha = 1f,
+            scale = 0.94f + 0.06f * release,
+            rotationDegrees = 1.5f * (1f - release),
+            impressionAlpha = 0.42f * (1f - release),
+        )
+    }
+}
+
+internal fun achievementStampDurationMillis(motionAllowed: Boolean): Int =
+    if (motionAllowed) AchievementStampImpactDurationMs + AchievementStampSettleDurationMs else 0
 
 /**
  * One bounded final reward summary. XP forms the core while newly earned
@@ -243,8 +275,21 @@ fun RewardConstellation(
                 revealProgress = coreProgress,
             )
 
-            if (summary.nodes.isNotEmpty()) {
+            if (summary.achievementTitles.isNotEmpty()) {
                 Spacer(Modifier.height(18.dp))
+                AchievementUnlockStamp(
+                    titles = summary.achievementTitles,
+                    motionAllowed = motionAllowed,
+                    emitTactileCue = animateEntrance,
+                )
+            }
+
+            if (summary.nodes.isNotEmpty()) {
+                Spacer(
+                    Modifier.height(
+                        if (summary.achievementTitles.isEmpty()) 18.dp else 14.dp
+                    )
+                )
                 summary.nodes.chunked(3).forEachIndexed { rowIndex, nodes ->
                     RewardConstellationRow(
                         nodes = nodes,
@@ -329,6 +374,117 @@ private fun RewardConstellationCore(
                 color = if (summary.leveledUp) NazoSuccess else NazoPrimary,
                 trackColor = NazoBackground,
             )
+        }
+    }
+}
+
+@Composable
+private fun AchievementUnlockStamp(
+    titles: List<String>,
+    motionAllowed: Boolean,
+    emitTactileCue: Boolean,
+) {
+    val context = LocalContext.current
+    var hapticSent by remember(titles) { mutableStateOf(false) }
+    val stampProgress = remember(titles) {
+        Animatable(if (emitTactileCue && motionAllowed) 0f else 1f)
+    }
+    LaunchedEffect(titles, motionAllowed, emitTactileCue) {
+        if (!emitTactileCue) {
+            stampProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (!motionAllowed) {
+            stampProgress.snapTo(1f)
+            if (!hapticSent) {
+                Haptics.light(context)
+                hapticSent = true
+            }
+            return@LaunchedEffect
+        }
+        if (stampProgress.value < AchievementStampImpactProgress) {
+            stampProgress.animateTo(
+                targetValue = AchievementStampImpactProgress,
+                animationSpec = tween(
+                    durationMillis = AchievementStampImpactDurationMs,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+        if (!hapticSent) {
+            Haptics.light(context)
+            hapticSent = true
+        }
+        if (stampProgress.value < 1f) {
+            stampProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = AchievementStampSettleDurationMs,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
+    val visibleProgress = if (!motionAllowed || !emitTactileCue) 1f else stampProgress.value
+    val visualState = achievementStampVisualState(visibleProgress)
+
+    Surface(
+        color = NazoPrimary.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(
+            width = if (visualState.impressionAlpha > 0f) 2.dp else 1.dp,
+            color = NazoPrimary.copy(
+                alpha = 0.32f + visualState.impressionAlpha,
+            ),
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = visualState.alpha
+                scaleX = visualState.scale
+                scaleY = visualState.scale
+                rotationZ = visualState.rotationDegrees
+            },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(NazoPrimary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = NazoOnPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (titles.size == 1) {
+                        "ACHIEVEMENT UNLOCKED"
+                    } else {
+                        "${titles.size} ACHIEVEMENTS UNLOCKED"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = titles.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -444,7 +600,6 @@ private fun rewardConstellationNodeStyle(
     RewardConstellationNodeKind.DailyBonus -> Icons.Filled.CalendarMonth to NazoPrimary
     RewardConstellationNodeKind.BossBonus -> Icons.Filled.Bolt to MaterialTheme.colorScheme.tertiary
     RewardConstellationNodeKind.StreakShield -> Icons.Filled.Shield to NazoPrimary
-    RewardConstellationNodeKind.Achievement -> Icons.Filled.AutoAwesome to NazoPrimary
 }
 
 /** Compatibility wrapper for callers outside the final Results summary. */
