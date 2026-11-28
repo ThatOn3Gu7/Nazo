@@ -90,6 +90,30 @@ class PersonalizedHomeFocusTest {
     }
 
     @Test
+    fun confidenceMisconceptionDrivesARecalibrationRecommendation() {
+        val focus = personalizedHomeFocus(
+            stats = QuizStats(
+                totalQuizzes = 2,
+                totalQuestionsAnswered = 6,
+                totalCorrect = 5,
+                animeAnswered = mapOf("Naruto" to 6),
+                animeCorrect = mapOf("Naruto" to 5),
+                animeRecentOutcomes = mapOf("Naruto" to "111110"),
+                animeConfidenceEvidence = mapOf("Naruto" to "KKKKKM"),
+                recentTopics = listOf("Naruto"),
+            ),
+            dailyCompleted = true,
+            practiceCount = 0,
+            todayEpochDay = today,
+        )
+
+        assertEquals(HomeFocusAction.TopicQuiz, focus.action)
+        assertEquals("Naruto", focus.topic)
+        assertTrue(focus.reason.contains("Confidence Mode"))
+        assertTrue(focus.reason.contains("recalibrate"))
+    }
+
+    @Test
     fun mostRecentTopicContinuesWhenNoRecentTopicNeedsPractice() {
         val focus = personalizedHomeFocus(
             stats = QuizStats(

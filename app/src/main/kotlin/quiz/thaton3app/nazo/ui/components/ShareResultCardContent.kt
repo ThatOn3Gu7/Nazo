@@ -1,5 +1,7 @@
 package quiz.thaton3app.nazo.ui.components
 
+import quiz.thaton3app.nazo.data.ConfidenceRunSummary
+
 /**
  * Privacy-safe, fixed-vocabulary content for a shareable result image.
  *
@@ -35,6 +37,7 @@ class ShareResultCardContent private constructor(
             daily: Boolean,
             modeLabel: String?,
             adaptiveFinalDifficulty: String? = null,
+            confidenceSummary: ConfidenceRunSummary? = null,
             isNewRecord: Boolean = false,
         ): ShareResultCardContent {
             val total = totalQuestions.coerceAtLeast(0)
@@ -63,6 +66,21 @@ class ShareResultCardContent private constructor(
                     ShareResultCardStat("Clean streak", "$correct"),
                     ShareResultCardStat("Rule", "One life"),
                     ShareResultCardStat("Reward", "2× answer XP"),
+                )
+                ResultCardMode.Confidence -> listOf(
+                    ShareResultCardStat(
+                        "Known",
+                        "${confidenceSummary?.knownAnswers ?: 0}",
+                    ),
+                    ShareResultCardStat(
+                        "Uncertain correct",
+                        "${confidenceSummary?.uncertainCorrect ?: 0}",
+                    ),
+                    ShareResultCardStat(
+                        "Gaps / misconceptions",
+                        "${confidenceSummary?.acknowledgedGaps ?: 0} / " +
+                            "${confidenceSummary?.misconceptions ?: 0}",
+                    ),
                 )
                 ResultCardMode.Blitz -> listOf(
                     ShareResultCardStat("Answered", "$total"),
@@ -199,6 +217,7 @@ private enum class ResultCardMode(
     Daily("DAILY LADDER", "Daily Ladder cleared", "the Daily Ladder"),
     Survival("SURVIVAL REPORT", "Survival run complete", "Survival"),
     SuddenDeath("SUDDEN DEATH REPORT", "One strike ended the run", "Sudden Death"),
+    Confidence("CONFIDENCE REPORT", "What you knew, revealed", "Confidence Mode"),
     Blitz("60-SECOND REPORT", "Blitz complete", "Blitz"),
     Practice("MISTAKE REMATCH", "Practice complete", "a Practice run"),
     Adaptive("ADAPTIVE QUIZ", "Adaptive quiz complete", "an Adaptive Quiz"),
@@ -212,6 +231,7 @@ private fun resultCardMode(
     daily -> ResultCardMode.Daily
     modeLabel.equals("Survival", ignoreCase = true) -> ResultCardMode.Survival
     modeLabel.equals("Sudden Death", ignoreCase = true) -> ResultCardMode.SuddenDeath
+    modeLabel.equals("Confidence", ignoreCase = true) -> ResultCardMode.Confidence
     modeLabel.equals("Blitz", ignoreCase = true) -> ResultCardMode.Blitz
     difficulty.equals("Practice", ignoreCase = true) -> ResultCardMode.Practice
     difficulty.equals("Adaptive", ignoreCase = true) -> ResultCardMode.Adaptive

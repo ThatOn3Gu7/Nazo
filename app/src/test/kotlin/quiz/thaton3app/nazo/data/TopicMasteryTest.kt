@@ -75,6 +75,45 @@ class TopicMasteryTest {
     }
 
     @Test
+    fun confidenceEvidenceSeparatesLuckyAccuracyFromGenuineMastery() {
+        val base = QuizStats(
+            totalQuestionsAnswered = 16,
+            totalCorrect = 16,
+            animeAnswered = mapOf("Known" to 8, "Lucky" to 8),
+            animeCorrect = mapOf("Known" to 8, "Lucky" to 8),
+            animeRecentOutcomes = mapOf("Known" to "11111111", "Lucky" to "11111111"),
+            animeConfidenceEvidence = mapOf("Known" to "KKKKKKKK", "Lucky" to "LLLLLLLL"),
+        )
+
+        val mastery = base.topicMastery().associateBy(TopicMastery::topic)
+        val known = mastery.getValue("Known")
+        val lucky = mastery.getValue("Lucky")
+
+        assertEquals(TopicMasteryStatus.Strong, known.status)
+        assertEquals(TopicMasteryStatus.Building, lucky.status)
+        assertEquals(8, lucky.uncertainCorrect)
+        assertTrue(known.confidencePercent > lucky.confidencePercent)
+    }
+
+    @Test
+    fun confidentlyHeldMissForcesPracticeAndAcknowledgedGapRemainsVisible() {
+        val stats = QuizStats(
+            totalQuestionsAnswered = 12,
+            totalCorrect = 10,
+            animeAnswered = mapOf("Misconception" to 6, "Gap" to 6),
+            animeCorrect = mapOf("Misconception" to 5, "Gap" to 5),
+            animeRecentOutcomes = mapOf("Misconception" to "111110", "Gap" to "111110"),
+            animeConfidenceEvidence = mapOf("Misconception" to "KKKKKM", "Gap" to "KKKKKG"),
+        )
+
+        val mastery = stats.topicMastery().associateBy(TopicMastery::topic)
+
+        assertEquals(TopicMasteryStatus.NeedsPractice, mastery.getValue("Misconception").status)
+        assertEquals(1, mastery.getValue("Misconception").misconceptions)
+        assertEquals(1, mastery.getValue("Gap").acknowledgedGaps)
+    }
+
+    @Test
     fun guessingRoundsFeedTheSameRecentMasteryWindowInPlayedOrder() {
         val stats = QuizStats().recordGuessing(
             difficulty = "Hard",

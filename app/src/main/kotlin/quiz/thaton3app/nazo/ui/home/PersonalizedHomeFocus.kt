@@ -117,6 +117,17 @@ fun personalizedHomeFocus(
 private fun weakTopicFocus(mastery: TopicMastery) = PersonalizedHomeFocus(
     action = HomeFocusAction.TopicQuiz,
     title = "Strengthen ${mastery.topic}",
-    reason = "${mastery.recentAccuracyPercent}% recent accuracy—Adaptive will meet you where you are.",
+    reason = when {
+        mastery.misconceptions > 0 ->
+            "Confidence Mode found ${mastery.misconceptions} confidently held " +
+                (if (mastery.misconceptions == 1) "miss" else "misses") +
+                "—Adaptive can help recalibrate."
+        mastery.acknowledgedGaps > 0 ->
+            "You identified ${mastery.acknowledgedGaps} knowledge " +
+                (if (mastery.acknowledgedGaps == 1) "gap" else "gaps") +
+                "—Adaptive will meet you there."
+        else ->
+            "${mastery.recentAccuracyPercent}% recent accuracy—Adaptive will meet you where you are."
+    },
     topic = mastery.topic,
 )

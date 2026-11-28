@@ -32,6 +32,7 @@ internal enum class GameplayAtmosphereKind {
     Quiz,
     Survival,
     SuddenDeath,
+    Confidence,
     Blitz,
     Versus,
     Guessing,
@@ -43,6 +44,7 @@ internal fun gameplayAtmosphereKind(
     GameplayPresentation.QUIZ -> GameplayAtmosphereKind.Quiz
     GameplayPresentation.SURVIVAL -> GameplayAtmosphereKind.Survival
     GameplayPresentation.SUDDEN_DEATH -> GameplayAtmosphereKind.SuddenDeath
+    GameplayPresentation.CONFIDENCE -> GameplayAtmosphereKind.Confidence
     GameplayPresentation.BLITZ -> GameplayAtmosphereKind.Blitz
     GameplayPresentation.VERSUS -> GameplayAtmosphereKind.Versus
 }
@@ -58,6 +60,7 @@ internal fun gameplayAtmospherePeriodMillis(
         GameplayAtmosphereKind.Quiz -> 18_000
         GameplayAtmosphereKind.Survival -> 2_200
         GameplayAtmosphereKind.SuddenDeath -> 1_700
+        GameplayAtmosphereKind.Confidence -> 7_200
         GameplayAtmosphereKind.Blitz -> 2_800
         GameplayAtmosphereKind.Versus -> 12_000
         GameplayAtmosphereKind.Guessing -> 16_000
@@ -73,6 +76,7 @@ internal fun versusAtmosphereSide(playerLabel: String?): Int =
  * - Quiz breathes through two slow accent halos.
  * - Survival carries a heartbeat-like danger vignette that strengthens as lives fall.
  * - Sudden Death closes four restrained danger rails around the one-life run.
+ * - Confidence breathes through three quiet self-assessment rings.
  * - Blitz moves short speed trails across the field.
  * - Versus balances opposing side glows and emphasizes the active player side.
  * - Guessing turns faint focus rings around the mystery image.
@@ -121,6 +125,7 @@ internal fun GameplayAtmosphere(
                 danger = displayedSurvivalIntensity,
             )
             GameplayAtmosphereKind.SuddenDeath -> drawSuddenDeathAtmosphere(phase)
+            GameplayAtmosphereKind.Confidence -> drawConfidenceAtmosphere(phase)
             GameplayAtmosphereKind.Blitz -> drawBlitzAtmosphere(phase)
             GameplayAtmosphereKind.Versus -> drawVersusAtmosphere(
                 phase = phase,
@@ -172,6 +177,21 @@ private fun DrawScope.drawSurvivalAtmosphere(phase: Float, danger: Float) {
             radius = radius,
         ),
     )
+}
+
+private fun DrawScope.drawConfidenceAtmosphere(phase: Float) {
+    val center = Offset(size.width * 0.5f, size.height * 0.48f)
+    val baseRadius = minOf(size.width, size.height) * 0.19f
+    repeat(3) { index ->
+        val localPhase = phase + index / 3f
+        val pulse = (sin(localPhase * 2f * PI.toFloat()) + 1f) / 2f
+        drawCircle(
+            color = NazoPrimary.copy(alpha = 0.018f + pulse * 0.018f),
+            radius = baseRadius * (1f + index * 0.42f + pulse * 0.04f),
+            center = center,
+            style = Stroke(width = (1.15f - index * 0.18f).dp.toPx()),
+        )
+    }
 }
 
 private fun DrawScope.drawSuddenDeathAtmosphere(phase: Float) {

@@ -36,6 +36,12 @@ data class QuizStats(
     val animeCorrect: Map<String, Int> = emptyMap(),
     /** Last eight outcomes per topic, oldest to newest (`1` correct, `0` missed). */
     val animeRecentOutcomes: Map<String, String> = emptyMap(),
+    /**
+     * Last eight rated Confidence Mode answers per topic. Codes distinguish
+     * known answers, uncertain correct answers, and confident misconceptions;
+     * lowercase codes identify hint-assisted evidence.
+     */
+    val animeConfidenceEvidence: Map<String, String> = emptyMap(),
     /** Most recently played known topics, newest first, for personalized Home actions. */
     val recentTopics: List<String> = emptyList(),
 ) {
@@ -44,11 +50,18 @@ data class QuizStats(
         questions: List<Question>,
         userAnswers: List<String?>,
         bonusXpEarned: Int = 0,
+        confidenceResponses: List<ConfidenceResponse> = emptyList(),
     ): QuizStats {
         val today = localEpochDay()
         val reconciled = withStreakProtection(today)
         if (reconciled != this) {
-            return reconciled.record(difficulty, questions, userAnswers, bonusXpEarned)
+            return reconciled.record(
+                difficulty,
+                questions,
+                userAnswers,
+                bonusXpEarned,
+                confidenceResponses,
+            )
         }
 
         val newStreak = when {
@@ -68,6 +81,7 @@ data class QuizStats(
         val aAnswered = animeAnswered.toMutableMap()
         val aCorrect = animeCorrect.toMutableMap()
         val aRecent = animeRecentOutcomes.toMutableMap()
+        val aConfidence = animeConfidenceEvidence.toMutableMap()
 
         dPlays[difficulty] = dPlays.getOrDefault(difficulty, 0) + 1
 
@@ -96,6 +110,14 @@ data class QuizStats(
                 existing = aRecent[anime].orEmpty(),
                 outcomes = listOf(isCorrect),
             )
+            confidenceResponses.getOrNull(i)?.let { response ->
+                confidenceEvidenceCode(isCorrect, response)?.let { evidence ->
+                    aConfidence[anime] = appendConfidenceEvidence(
+                        existing = aConfidence[anime].orEmpty(),
+                        evidence = evidence,
+                    )
+                }
+            }
         }
 
         return copy(
@@ -116,6 +138,7 @@ data class QuizStats(
             animeAnswered = aAnswered,
             animeCorrect = aCorrect,
             animeRecentOutcomes = aRecent,
+            animeConfidenceEvidence = aConfidence,
             recentTopics = updateRecentTopics(recentTopics, questions.map(Question::anime)),
         )
     }
@@ -234,6 +257,7 @@ data class QuizStats(
     companion object {
         private const val DAY_MS = 86_400_000L
         internal const val RECENT_TOPIC_OUTCOME_LIMIT = 8
+        internal const val RECENT_CONFIDENCE_EVIDENCE_LIMIT = 8
         internal const val RECENT_TOPIC_LIMIT = 6
 
         private fun updateRecentTopics(
@@ -262,6 +286,10 @@ data class QuizStats(
             append(existing.filter { it == '0' || it == '1' })
             outcomes.forEach { append(if (it) '1' else '0') }
         }.takeLast(RECENT_TOPIC_OUTCOME_LIMIT)
+
+        private fun appendConfidenceEvidence(existing: String, evidence: Char): String =
+            (existing.filter { it in CONFIDENCE_EVIDENCE_CODES } + evidence)
+                .takeLast(RECENT_CONFIDENCE_EVIDENCE_LIMIT)
 
         /**
          * Epoch-day in the DEVICE's timezone, so "a new day" starts at local

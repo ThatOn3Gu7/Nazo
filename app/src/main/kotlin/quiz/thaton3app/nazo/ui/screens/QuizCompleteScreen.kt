@@ -30,11 +30,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.challenge.ChallengePackResult
 import quiz.thaton3app.nazo.daily.DailyLadderClearCard
+import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.progression.ProgressionReward
 import quiz.thaton3app.nazo.records.RivalGhostResult
@@ -107,6 +109,7 @@ internal fun quizResultEyebrow(daily: Boolean, modeLabel: String?): String = whe
     daily -> "DAILY LADDER"
     modeLabel == "Survival" -> "SURVIVAL REPORT"
     modeLabel == "Sudden Death" -> "SUDDEN DEATH REPORT"
+    modeLabel == "Confidence" -> "CONFIDENCE REPORT"
     modeLabel == "Blitz" -> "60-SECOND REPORT"
     modeLabel == "Challenge Pack" -> "CURATED PACK REPORT"
     else -> "FOCUSED QUIZ"
@@ -121,6 +124,7 @@ internal fun quizResultHeading(
     daily -> "Daily Ladder Cleared"
     modeLabel == "Survival" -> "Run over — you survived $score!"
     modeLabel == "Sudden Death" -> "One strike. $score cleared."
+    modeLabel == "Confidence" -> "What you knew, revealed"
     modeLabel == "Blitz" -> "Time's up!"
     modeLabel == "Challenge Pack" -> "Challenge Pack Complete"
     difficulty == "Practice" -> "Practice Complete"
@@ -129,12 +133,22 @@ internal fun quizResultHeading(
 }
 
 internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean =
-    daily || modeLabel !in setOf("Survival", "Sudden Death", "Blitz", "Challenge Pack")
+    daily || modeLabel !in setOf(
+        "Survival",
+        "Sudden Death",
+        "Confidence",
+        "Blitz",
+        "Challenge Pack",
+    )
+
+internal fun quizResultUsesCountHero(modeLabel: String?): Boolean =
+    modeLabel in setOf("Survival", "Sudden Death", "Blitz")
 
 internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String = when {
     quizResultReturnsHome(daily, modeLabel) -> "Back to Home"
     modeLabel == "Survival" -> "Try Survival Again"
     modeLabel == "Sudden Death" -> "Risk Another Run"
+    modeLabel == "Confidence" -> "Try Confidence Again"
     modeLabel == "Blitz" -> "Run Another Blitz"
     modeLabel == "Challenge Pack" -> "Replay This Pack"
     else -> "Back to Home"
@@ -155,13 +169,13 @@ fun QuizCompleteScreen(
     suddenDeathBonusXp: Int = 0,
     adaptiveFinalDifficulty: String? = null,
     adaptiveAdjustmentCount: Int = 0,
+    confidenceSummary: ConfidenceRunSummary? = null,
     progressionReward: ProgressionReward? = null,
     rivalGhostResult: RivalGhostResult? = null,
     challengePackResult: ChallengePackResult? = null,
     mistakeCount: Int = 0,
-    // "Survival" | "Sudden Death" | "Blitz" | null (normal quiz). Adjusts the
-    // heading and personal-best caption: these modes track a COUNT (streak / most
-    // correct in 60s) in bestPercent's slot, not a percentage.
+    // Special-mode label used by Survival, Sudden Death, Confidence, Blitz, and
+    // Challenge Packs. Only timed/endless modes replace accuracy with a count.
     modeLabel: String? = null,
     /** True only for the first presentation immediately after gameplay ends. */
     playEntranceSequence: Boolean = true,
@@ -339,6 +353,7 @@ fun QuizCompleteScreen(
                         progressAnim = progressAnim,
                         isSuccess = isSuccess,
                         modeLabel = modeLabel,
+                        confidenceSummary = confidenceSummary,
                         motionAllowed = !reduceMotion,
                     )
                 }
@@ -359,6 +374,8 @@ fun QuizCompleteScreen(
                                         modeLabel == "Survival" -> "Longest run: $bestPercent correct"
                                         modeLabel == "Sudden Death" ->
                                             "Best clean streak: $bestPercent correct"
+                                        modeLabel == "Confidence" ->
+                                            "Best Confidence accuracy: $bestPercent%"
                                         modeLabel == "Blitz" -> "Best blitz: $bestPercent correct"
                                         modeLabel == "Challenge Pack" -> "Previous pack best: $bestPercent%"
                                         else -> "Personal best on $difficulty: $bestPercent%"
@@ -404,6 +421,14 @@ fun QuizCompleteScreen(
                             finalDifficulty = adaptiveFinalDifficulty,
                             adjustmentCount = adaptiveAdjustmentCount,
                         )
+                    }
+                } else if (confidenceSummary != null) {
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedVisibility(
+                        visible = showStats,
+                        enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
+                    ) {
+                        ConfidenceResultCard(summary = confidenceSummary)
                     }
                 }
 
@@ -564,6 +589,7 @@ fun QuizCompleteScreen(
                                 daily = daily,
                                 modeLabel = modeLabel,
                                 adaptiveFinalDifficulty = adaptiveFinalDifficulty,
+                                confidenceSummary = confidenceSummary,
                                 isNewRecord = isNewRecord,
                             ),
                             modifier = Modifier.fillMaxWidth(),
@@ -725,6 +751,118 @@ private fun AdaptiveResultCard(
 }
 
 @Composable
+private fun ConfidenceResultCard(summary: ConfidenceRunSummary) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(NazoPrimary.copy(alpha = 0.09f))
+            .border(1.dp, NazoPrimary.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.PsychologyAlt,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "KNOWLEDGE SIGNAL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = summary.calibration.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.knownAnswers,
+                label = "KNOWN",
+            )
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.uncertainCorrect,
+                label = "UNCERTAIN CORRECT",
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.acknowledgedGaps,
+                label = "ACKNOWLEDGED GAPS",
+            )
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.misconceptions,
+                label = "MISCONCEPTIONS",
+            )
+        }
+        if (summary.assistedAnswers > 0) {
+            Spacer(Modifier.height(9.dp))
+            Text(
+                text = "${summary.assistedAnswers} assisted " +
+                    (if (summary.assistedAnswers == 1) {
+                        "rating carried less mastery weight."
+                    } else {
+                        "ratings carried less mastery weight."
+                    }),
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfidenceSummaryMetric(
+    modifier: Modifier,
+    value: Int,
+    label: String,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(13.dp))
+            .background(NazoSurface)
+            .padding(horizontal = 7.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "$value",
+            style = MaterialTheme.typography.titleMedium,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun ResultRewardsChapter(
     isNewRecord: Boolean,
     dailyBonusXp: Int,
@@ -799,6 +937,7 @@ private fun ScoreCardContent(
     progressAnim: Float,
     isSuccess: Boolean,
     modeLabel: String?,
+    confidenceSummary: ConfidenceRunSummary?,
     motionAllowed: Boolean,
 ) {
     // Keep the trophy alive after the story settles, but do not start an
@@ -830,6 +969,15 @@ private fun ScoreCardContent(
             score >= 5 -> "You walked the edge and kept a disciplined streak alive."
             else -> "One miss ends everything. Read cleanly and risk another run."
         }
+        "Confidence" -> when {
+            (confidenceSummary?.misconceptions ?: 0) > 0 ->
+                "A confident miss is useful evidence — review the explanation and recalibrate."
+            (confidenceSummary?.uncertainCorrect ?: 0) > 0 ->
+                "You knew more than it felt like. Those uncertain clears are worth reinforcing."
+            (confidenceSummary?.acknowledgedGaps ?: 0) > 0 ->
+                "You spotted a real gap before the reveal. Use the explanation to close it."
+            else -> "Your confidence and correctness moved together cleanly."
+        }
         "Blitz" -> when {
             score >= 12 -> "Fast and accurate — you found a strong rhythm against the clock."
             score >= 6 -> "Good pace. Quicker decisions will open up the next sprint."
@@ -846,6 +994,7 @@ private fun ScoreCardContent(
     val icon = when (modeLabel) {
         "Survival" -> Icons.Outlined.LocalFireDepartment
         "Sudden Death" -> Icons.Outlined.HeartBroken
+        "Confidence" -> Icons.Outlined.PsychologyAlt
         "Blitz" -> Icons.Outlined.Bolt
         else -> if (isSuccess) Icons.Outlined.EmojiEvents else Icons.Outlined.FitnessCenter
     }
@@ -930,7 +1079,7 @@ private fun ScoreCardContent(
         // COUNT for Survival/Blitz, matching their heading, record captions
         // and share card.
         Text(
-            text = if (modeLabel != null) "$animatedScore" else "$animatedAccuracy%",
+            text = if (quizResultUsesCountHero(modeLabel)) "$animatedScore" else "$animatedAccuracy%",
             style = MaterialTheme.typography.displayMedium.copy(fontSize = 56.sp),
             color = NazoPrimary,
             fontWeight = FontWeight.ExtraBold

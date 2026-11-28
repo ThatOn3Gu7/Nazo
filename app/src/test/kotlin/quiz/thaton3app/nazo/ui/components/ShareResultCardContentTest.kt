@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.data.ConfidenceCalibration
+import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 
 class ShareResultCardContentTest {
 
@@ -87,6 +89,44 @@ class ShareResultCardContentTest {
         assertEquals(ShareResultCardStat("Reward", "2× answer XP"), suddenDeath.stats[2])
         assertEquals("8", blitz.headline)
         assertEquals(ShareResultCardStat("Window", "60 seconds"), blitz.stats[2])
+    }
+
+    @Test
+    fun confidenceCardSharesOnlyAggregateCalibrationSignals() {
+        val privateInput = "Private Anime user@example.com"
+        val card = ShareResultCardContent.quiz(
+            score = 3,
+            totalQuestions = 5,
+            elapsedMillis = 50_000,
+            difficulty = privateInput,
+            daily = false,
+            modeLabel = "Confidence",
+            confidenceSummary = ConfidenceRunSummary(
+                ratedAnswers = 5,
+                knownAnswers = 2,
+                uncertainCorrect = 1,
+                acknowledgedGaps = 1,
+                misconceptions = 1,
+                assistedAnswers = 1,
+                calibration = ConfidenceCalibration.WELL_CALIBRATED,
+            ),
+        )
+        val visibleText = buildList {
+            add(card.eyebrow)
+            add(card.heading)
+            add(card.headline)
+            add(card.headlineCaption)
+            add(card.shareText)
+            card.stats.forEach { add(it.label); add(it.value) }
+        }.joinToString(" ")
+
+        assertEquals("CONFIDENCE REPORT", card.eyebrow)
+        assertEquals("60%", card.headline)
+        assertEquals(ShareResultCardStat("Known", "2"), card.stats[0])
+        assertEquals(ShareResultCardStat("Uncertain correct", "1"), card.stats[1])
+        assertEquals(ShareResultCardStat("Gaps / misconceptions", "1 / 1"), card.stats[2])
+        assertFalse(visibleText.contains(privateInput))
+        assertFalse(visibleText.contains("user@example.com"))
     }
 
     @Test

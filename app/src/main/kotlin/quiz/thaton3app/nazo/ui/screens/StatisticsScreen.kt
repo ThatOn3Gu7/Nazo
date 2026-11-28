@@ -843,10 +843,21 @@ private fun TopicMasteryRow(row: TopicMastery, animate: Boolean) {
         Text(
             text = buildString {
                 append("${row.answered} answers • ${row.accuracyPercent}% accuracy")
-                if (row.status == TopicMasteryStatus.Improving) {
-                    append(" • +${row.trendDeltaPercent} recent")
-                } else if (row.recentAccuracyPercent != row.accuracyPercent) {
-                    append(" • ${row.recentAccuracyPercent}% recent")
+                when {
+                    row.misconceptions > 0 -> append(
+                        " • ${row.misconceptions} misconception${if (row.misconceptions == 1) "" else "s"}"
+                    )
+                    row.acknowledgedGaps > 0 -> append(
+                        " • ${row.acknowledgedGaps} acknowledged " +
+                            (if (row.acknowledgedGaps == 1) "gap" else "gaps")
+                    )
+                    row.uncertainCorrect > 0 -> append(
+                        " • ${row.uncertainCorrect} uncertain correct"
+                    )
+                    row.status == TopicMasteryStatus.Improving ->
+                        append(" • +${row.trendDeltaPercent} recent")
+                    row.recentAccuracyPercent != row.accuracyPercent ->
+                        append(" • ${row.recentAccuracyPercent}% recent")
                 }
             },
             style = MaterialTheme.typography.bodySmall,

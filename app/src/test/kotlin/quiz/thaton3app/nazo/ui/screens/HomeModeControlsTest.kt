@@ -14,6 +14,7 @@ class HomeModeControlsTest {
     @Test
     fun eachModeGetsTheExpectedCountControls() {
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.QUIZ))
+        assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.CONFIDENCE))
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.VERSUS))
         assertEquals(HomeCountControls.Rounds, homeCountControls(NazoMode.GUESSING))
         assertEquals(HomeCountControls.None, homeCountControls(NazoMode.SURVIVAL))
@@ -27,6 +28,7 @@ class HomeModeControlsTest {
         assertTrue(homeLaunchUsesPortal(NazoMode.QUIZ, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = true))
+        assertTrue(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.VERSUS, offline = true))
 
         // Their online path may need AI Loading, which is already the correct
@@ -34,6 +36,7 @@ class HomeModeControlsTest {
         assertFalse(homeLaunchUsesPortal(NazoMode.QUIZ, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = false))
+        assertFalse(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.VERSUS, offline = false))
 
         // Blitz is always local. Guessing always has its own preparation flow.
@@ -110,6 +113,10 @@ class HomeModeControlsTest {
             homeCollectionSetup("Naruto", NazoMode.QUIZ, Difficulty.HARD, 15, 3).amount,
         )
         assertEquals(
+            10,
+            homeCollectionSetup("Naruto", NazoMode.CONFIDENCE, Difficulty.HARD, 10, 3).amount,
+        )
+        assertEquals(
             5,
             homeCollectionSetup("Luffy", NazoMode.GUESSING, Difficulty.EASY, 15, 5).amount,
         )
@@ -131,6 +138,10 @@ class HomeModeControlsTest {
 
         assertEquals("Mixed anime", quizCollectionHeadline(collection("QUIZ", 10)))
         assertEquals("Quiz • Medium • 10 questions", quizCollectionDetail(collection("QUIZ", 10)))
+        assertEquals(
+            "Confidence • Medium • 5 questions",
+            quizCollectionDetail(collection("CONFIDENCE", 5)),
+        )
         assertEquals(
             "Guessing Game • Medium • 1 round",
             quizCollectionDetail(collection("GUESSING", 1)),
@@ -168,6 +179,7 @@ class HomeModeControlsTest {
         assertEquals("Start Guessing Game", homePrimaryLaunchLabel(NazoMode.GUESSING, false))
         assertEquals("Start Survival Run", homePrimaryLaunchLabel(NazoMode.SURVIVAL, false))
         assertEquals("Enter Sudden Death", homePrimaryLaunchLabel(NazoMode.SUDDEN_DEATH, false))
+        assertEquals("Start Confidence Quiz", homePrimaryLaunchLabel(NazoMode.CONFIDENCE, false))
         assertEquals("Start 60-Second Blitz", homePrimaryLaunchLabel(NazoMode.BLITZ, false))
         assertEquals("Start Versus Match", homePrimaryLaunchLabel(NazoMode.VERSUS, false))
     }
@@ -197,6 +209,10 @@ class HomeModeControlsTest {
         assertEquals(
             "Hard • one-life streak",
             challengeSummary(NazoMode.SUDDEN_DEATH, Difficulty.HARD, 5, 3),
+        )
+        assertEquals(
+            "Hard • 10 questions",
+            challengeSummary(NazoMode.CONFIDENCE, Difficulty.HARD, 10, 3),
         )
         assertEquals(
             "Easy • 60-second run",

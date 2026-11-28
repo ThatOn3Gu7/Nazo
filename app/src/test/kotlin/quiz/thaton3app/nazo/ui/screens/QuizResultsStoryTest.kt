@@ -143,6 +143,29 @@ class QuizResultsStoryTest {
     }
 
     @Test
+    fun confidenceResultUsesAccuracyAndOffersADedicatedReplay() {
+        assertEquals(
+            "CONFIDENCE REPORT",
+            quizResultEyebrow(daily = false, modeLabel = "Confidence"),
+        )
+        assertEquals(
+            "What you knew, revealed",
+            quizResultHeading(
+                daily = false,
+                modeLabel = "Confidence",
+                difficulty = "Hard",
+                score = 4,
+            ),
+        )
+        assertFalse(quizResultUsesCountHero("Confidence"))
+        assertFalse(quizResultReturnsHome(daily = false, modeLabel = "Confidence"))
+        assertEquals(
+            "Try Confidence Again",
+            quizResultReturnLabel(daily = false, modeLabel = "Confidence"),
+        )
+    }
+
+    @Test
     fun curatedPackResultKeepsItsOwnIdentityAndReplayAction() {
         assertEquals(
             "CURATED PACK REPORT",

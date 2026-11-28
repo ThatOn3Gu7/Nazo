@@ -14,6 +14,7 @@ import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
 import quiz.thaton3app.nazo.challenge.ChallengePackProgressStore
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.records.RecordsStore
 import quiz.thaton3app.nazo.records.RivalGhostSetup
 import quiz.thaton3app.nazo.records.RivalGhostStore
 
@@ -133,6 +134,27 @@ class BackupRestoreTest {
         BackupRepository.applyValidated({ target }, parsed.stores)
 
         assertEquals(saved, QuizCollectionStore(target).get().single())
+    }
+
+    @Test
+    fun confidenceRecordRoundTripsWithoutTouchingOrdinaryQuizBest() {
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    "nazo_records" to mapOf(
+                        "quiz_best_Hard" to tag("int", 80),
+                        "confidence_best_Hard" to tag("int", 60),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        val records = RecordsStore(target)
+        assertEquals(80, records.quizBestPercent("Hard"))
+        assertEquals(60, records.confidenceBestPercent("Hard"))
     }
 
     @Test
@@ -457,6 +479,7 @@ class BackupRestoreTest {
         assertEquals(0, restored.streakProtectionTokens)
         assertEquals(0, restored.streakProtectionProgress)
         assertTrue(restored.animeRecentOutcomes.isEmpty())
+        assertTrue(restored.animeConfidenceEvidence.isEmpty())
         assertTrue(restored.recentTopics.isEmpty())
     }
 
@@ -471,6 +494,7 @@ class BackupRestoreTest {
             """{"difficultyAnswered":{"Easy":"many"}}""",
             """{"animeAnswered":{"Naruto":1.5}}""",
             """{"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeRecentOutcomes":{"Naruto":"12"}}""",
+            """{"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeConfidenceEvidence":{"Naruto":"X"}}""",
             """{"recentTopics":["Naruto","naruto"]}""",
             """{"recentTopics":"Naruto"}""",
             """{"streakProtectionTokens":3}""",
@@ -502,6 +526,7 @@ class BackupRestoreTest {
             """{"totalQuizzes":1,"difficultyPlays":{"Easy":-1}}""",
             """{"totalQuizzes":1,"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeCorrect":{"Naruto":2}}""",
             """{"totalQuestionsAnswered":2,"totalCorrect":1,"animeAnswered":{"Naruto":2},"animeCorrect":{"Naruto":1},"animeRecentOutcomes":{"Naruto":"11"}}""",
+            """{"totalQuestionsAnswered":2,"totalCorrect":1,"animeAnswered":{"Naruto":2},"animeCorrect":{"Naruto":1},"animeConfidenceEvidence":{"Naruto":"KQ"}}""",
         )
 
         invalidValues.forEach { statsJson ->
@@ -549,6 +574,7 @@ class BackupRestoreTest {
             animeAnswered = mapOf("Naruto" to 4),
             animeCorrect = mapOf("Naruto" to 3),
             animeRecentOutcomes = mapOf("Naruto" to "1011"),
+            animeConfidenceEvidence = mapOf("Naruto" to "KLGm"),
             recentTopics = listOf("Naruto", "Bleach"),
         )
         QuizStatsStore(source).save(fixture)

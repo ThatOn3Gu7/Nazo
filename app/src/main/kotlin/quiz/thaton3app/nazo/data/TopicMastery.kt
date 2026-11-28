@@ -12,6 +12,9 @@ data class TopicMastery(
     val confidencePercent: Int,
     val trendDeltaPercent: Int,
     val status: TopicMasteryStatus,
+    val uncertainCorrect: Int = 0,
+    val acknowledgedGaps: Int = 0,
+    val misconceptions: Int = 0,
 )
 
 enum class TopicMasteryStatus {
@@ -49,14 +52,35 @@ fun QuizStats.topicMastery(): List<TopicMastery> = animeAnswered.mapNotNull { (s
     } else {
         accuracy * 0.55f + recentAccuracy * 0.45f
     }
-    val confidence = (
+    val baseConfidence = (
         blendedAccuracy * (0.55f + evidence * 0.45f)
     ).roundToInt().coerceIn(0, 100)
+    val selfAssessmentEvidence = animeConfidenceEvidence[storedTopic].orEmpty()
+        .filter { it in CONFIDENCE_EVIDENCE_CODES }
+        .takeLast(QuizStats.RECENT_CONFIDENCE_EVIDENCE_LIMIT)
+    val selfAssessmentMastery = confidenceEvidenceMasteryPercent(selfAssessmentEvidence)
+    val uncertainCorrect = confidenceEvidenceUncertainCorrect(selfAssessmentEvidence)
+    val acknowledgedGaps = confidenceEvidenceAcknowledgedGaps(selfAssessmentEvidence)
+    val misconceptions = confidenceEvidenceMisconceptions(selfAssessmentEvidence)
+    val confidence = if (selfAssessmentEvidence.isEmpty()) {
+        baseConfidence
+    } else {
+        val assessmentWeight =
+            (selfAssessmentEvidence.length / QuizStats.RECENT_CONFIDENCE_EVIDENCE_LIMIT.toFloat()) * 0.45f
+        (
+            baseConfidence * (1f - assessmentWeight) +
+                selfAssessmentMastery * assessmentWeight
+        ).roundToInt().coerceIn(0, 100)
+    }
 
     val status = when {
+        misconceptions > 0 ||
+            (selfAssessmentEvidence.length >= 2 && selfAssessmentMastery < 40) ->
+            TopicMasteryStatus.NeedsPractice
         comparisonSize >= 2 && trendDelta >= 20 && recentAccuracy >= 60 ->
             TopicMasteryStatus.Improving
-        answered >= 5 && accuracy >= 75 && recentAccuracy >= 70 && confidence >= 65 ->
+        answered >= 5 && accuracy >= 75 && recentAccuracy >= 70 && confidence >= 65 &&
+            (selfAssessmentEvidence.isEmpty() || selfAssessmentMastery >= 70) ->
             TopicMasteryStatus.Strong
         answered >= 3 && (accuracy < 55 || recentAccuracy < 60) ->
             TopicMasteryStatus.NeedsPractice
@@ -72,6 +96,9 @@ fun QuizStats.topicMastery(): List<TopicMastery> = animeAnswered.mapNotNull { (s
         confidencePercent = confidence,
         trendDeltaPercent = trendDelta,
         status = status,
+        uncertainCorrect = uncertainCorrect,
+        acknowledgedGaps = acknowledgedGaps,
+        misconceptions = misconceptions,
     )
 }.sortedWith(
     compareByDescending<TopicMastery> { it.confidencePercent }

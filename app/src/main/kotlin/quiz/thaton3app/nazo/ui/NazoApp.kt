@@ -88,6 +88,9 @@ import quiz.thaton3app.nazo.data.AdaptiveDifficulty
 import quiz.thaton3app.nazo.data.AdaptiveQuizState
 import quiz.thaton3app.nazo.data.BossQuestion
 import quiz.thaton3app.nazo.data.LocalQuestionBank
+import quiz.thaton3app.nazo.data.ConfidenceMode
+import quiz.thaton3app.nazo.data.ConfidenceResponse
+import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizEngine
 import quiz.thaton3app.nazo.data.QuizStats
@@ -1162,6 +1165,31 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
     var questions by remember { mutableStateOf(restoredQuiz?.questions ?: emptyList()) }
     var userAnswers by remember { mutableStateOf(restoredQuiz?.userAnswers ?: emptyList()) }
+    var confidenceResponses by remember {
+        mutableStateOf(restoredQuiz?.confidenceResponses ?: emptyList())
+    }
+    var confidenceHintsRemaining by remember {
+        mutableIntStateOf(restoredQuiz?.confidenceHintsRemaining ?: -1)
+    }
+    var confidenceCurrentHintUsed by remember {
+        mutableStateOf(restoredQuiz?.confidenceCurrentHintUsed == true)
+    }
+    var pendingConfidenceAnswer by remember {
+        mutableStateOf(restoredQuiz?.confidencePendingAnswer)
+    }
+    var pendingConfidenceRemainingMs by remember {
+        mutableLongStateOf(
+            restoredQuiz?.takeIf { it.confidencePendingAnswer != null }
+                ?.questionRemainingMs ?: 0L
+        )
+    }
+    var pendingConfidenceAssisted by remember {
+        mutableStateOf(restoredQuiz?.confidencePendingAssisted == true)
+    }
+    var pendingConfidenceResponse by remember {
+        mutableStateOf(restoredQuiz?.confidencePendingResponse)
+    }
+    var lastConfidenceSummary by remember { mutableStateOf<ConfidenceRunSummary?>(null) }
     var currentQuestionIndex by remember {
         mutableIntStateOf(restoredQuiz?.currentQuestionIndex ?: 0)
     }
@@ -1192,7 +1220,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var questionDeadline by remember {
         mutableLongStateOf(
             restoredQuiz?.let {
-                restoredAtElapsedMs + remainingFrom(it.questionRemainingMs, it.savedAtEpochMs)
+                val remaining = if (it.confidencePendingAnswer != null) {
+                    it.questionRemainingMs
+                } else {
+                    remainingFrom(it.questionRemainingMs, it.savedAtEpochMs)
+                }
+                restoredAtElapsedMs + remaining
             } ?: 0L
         )
     }
@@ -1208,9 +1241,17 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         questionDeadline = SystemClock.elapsedRealtime() + seconds * 1_000L
         pendingQuizAnswer = null
         pendingQuizTimeUp = false
+        confidenceCurrentHintUsed = false
+        pendingConfidenceAnswer = null
+        pendingConfidenceRemainingMs = 0L
+        pendingConfidenceAssisted = false
+        pendingConfidenceResponse = null
     }
 
     fun restartQuizClock() {
+        confidenceResponses = emptyList()
+        confidenceHintsRemaining = -1
+        lastConfidenceSummary = null
         quizElapsedBaseMs = 0L
         quizStartedAt = SystemClock.elapsedRealtime()
         quizFinishedAt = 0L
@@ -1758,6 +1799,45 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
 
+    fun startConfidence(topic: String, difficulty: String, count: Int) {
+        themePrefs.lastMode = NazoMode.CONFIDENCE.name
+        clearChallengePack()
+        clearFriendlyRival()
+        isDailyQuiz = false
+        quizMode = ConfidenceMode.MODE
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = difficulty
+        restartQuizClock()
+        if (isOfflineMode) {
+            runLocal(topic, difficulty, count)
+            return
+        }
+        if (networkOffline) {
+            offlineDialogMode = StartupMode.OFFLINE
+            runLocal(topic, difficulty, count)
+            return
+        }
+        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
+        val key = provider?.let { apiKeyStore.getKey(it) }
+        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
+        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
+            val request = GenerationRequest(
+                topic = topic,
+                difficulty = difficulty,
+                count = count,
+                provider = provider,
+                key = key,
+                model = model,
+            )
+            generationRequest = request
+            launchGeneration(request)
+        } else {
+            pendingQuizRequest = Triple(topic, difficulty, count)
+            showAiMissingDialog = true
+        }
+    }
+
     /**
      * Daily Challenge (Phase 5): a fixed, date-seeded 5-question set from the
      * local bank — bypasses AI generation entirely, so it works offline and
@@ -2171,6 +2251,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             }
         }
         userAnswers = userAnswers + selected
+        if (quizMode == ConfidenceMode.MODE) {
+            confidenceResponses = confidenceResponses +
+                (pendingConfidenceResponse ?: ConfidenceResponse(rating = null))
+        }
         if (isCorrect) score++
 
         // ---- SUDDEN DEATH: one miss ends the streak ----
@@ -2288,6 +2372,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // Quiz finished — fold the result into the persisted stats.
             val finishedQuestions = questions
             val finishedAnswers = userAnswers
+            val finishedConfidenceResponses = confidenceResponses
             val finishedDifficulty = quizDifficulty
             val beforeStats = quizStats
             val beforeBonusXp = dailyStore.totalBonusXp()
@@ -2298,6 +2383,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 questions = finishedQuestions,
                 userAnswers = finishedAnswers,
                 bonusXpEarned = bossBonus,
+                confidenceResponses = finishedConfidenceResponses,
             )
             scope.launch {
                 statsStore.record(
@@ -2305,6 +2391,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     questions = finishedQuestions,
                     userAnswers = finishedAnswers,
                     bonusXpEarned = bossBonus,
+                    confidenceResponses = finishedConfidenceResponses,
                 )
                 quizStats = statsStore.get()
                 // Home-screen widget shows streak + daily status — keep it live.
@@ -2323,12 +2410,21 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 quizNewRecord = false
             } else {
                 lastChallengePackResult = null
-                quizPrevBest = recordsStore.quizBestPercent(finishedDifficulty)
-                quizNewRecord = recordsStore.submitQuiz(
-                    finishedDifficulty,
-                    score,
-                    finishedQuestions.size,
-                )
+                if (quizMode == ConfidenceMode.MODE) {
+                    quizPrevBest = recordsStore.confidenceBestPercent(finishedDifficulty)
+                    quizNewRecord = recordsStore.submitConfidence(
+                        finishedDifficulty,
+                        score,
+                        finishedQuestions.size,
+                    )
+                } else {
+                    quizPrevBest = recordsStore.quizBestPercent(finishedDifficulty)
+                    quizNewRecord = recordsStore.submitQuiz(
+                        finishedDifficulty,
+                        score,
+                        finishedQuestions.size,
+                    )
+                }
             }
             // Daily challenge completion banks its bonus XP (0 for normal quizzes).
             lastDailyBonus = if (isDailyQuiz) {
@@ -2338,6 +2434,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             }
             lastBossBonus = bossBonus
             lastSuddenDeathBonus = 0
+            lastConfidenceSummary = if (quizMode == ConfidenceMode.MODE) {
+                ConfidenceRunSummary.from(
+                    questions = finishedQuestions,
+                    userAnswers = finishedAnswers,
+                    responses = finishedConfidenceResponses,
+                )
+            } else {
+                null
+            }
             freezeQuizClock()
             lastRivalGhostResult = activeRivalSetup?.let { setup ->
                 rivalGhostStore.submit(
@@ -2717,11 +2822,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     // Persist only authoritative gameplay state. Decorative animation, open
-    // dialogs, hints, image bitmaps and prefetch jobs are intentionally absent.
+    // dialogs, ordinary hint presentation, image bitmaps and prefetch jobs are absent;
+    // Confidence hint use is retained because it changes assisted mastery evidence.
     LaunchedEffect(
         currentScreen,
         questions,
         userAnswers,
+        confidenceResponses,
+        confidenceHintsRemaining,
+        confidenceCurrentHintUsed,
+        pendingConfidenceAnswer,
+        pendingConfidenceRemainingMs,
+        pendingConfidenceAssisted,
+        pendingConfidenceResponse,
         currentQuestionIndex,
         score,
         quizDifficulty,
@@ -2776,7 +2889,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         daily = isDailyQuiz,
                         pendingAnswer = pendingQuizAnswer,
                         pendingTimeUp = pendingQuizTimeUp,
-                        questionRemainingMs = (questionDeadline - nowElapsed).coerceAtLeast(0L),
+                        questionRemainingMs = if (pendingConfidenceAnswer != null) {
+                            pendingConfidenceRemainingMs
+                        } else {
+                            (questionDeadline - nowElapsed).coerceAtLeast(0L)
+                        },
                         quizElapsedMs = elapsed,
                         survivalWrongs = survivalWrongs,
                         blitzRemainingMs = (blitzDeadline - nowElapsed).coerceAtLeast(0L),
@@ -2789,6 +2906,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         bossEnabled = bossEnabled,
                         rivalSetup = activeRivalSetup?.copy(questionCount = questions.size),
                         challengePackId = activeChallengePackId,
+                        confidenceResponses = confidenceResponses,
+                        confidenceHintsRemaining = confidenceHintsRemaining,
+                        confidenceCurrentHintUsed = confidenceCurrentHintUsed,
+                        confidencePendingAnswer = pendingConfidenceAnswer,
+                        confidencePendingAssisted = pendingConfidenceAssisted,
+                        confidencePendingResponse = pendingConfidenceResponse,
                     )
                 )
             }
@@ -2948,6 +3071,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onStartSurvival = { topic, difficulty -> startSurvival(topic, difficulty) },
                         onStartSuddenDeath = { topic, difficulty ->
                             startSuddenDeath(topic, difficulty)
+                        },
+                        onStartConfidence = { topic, difficulty, count ->
+                            startConfidence(topic, difficulty, count)
                         },
                         onStartBlitz = { topic, difficulty -> startBlitz(topic, difficulty) },
                         onStartVersus = { topic, difficulty, count -> startVersus(topic, difficulty, count) },
@@ -3289,6 +3415,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         restoredAnswer = pendingQuizAnswer,
                         restoredTimeUp = pendingQuizTimeUp,
                         totalQuestions = questions.size,
+                        restoredConfidenceAnswer = pendingConfidenceAnswer,
+                        restoredConfidenceAssisted = pendingConfidenceAssisted,
+                        restoredConfidenceHintsLeft = confidenceHintsRemaining.takeIf { it >= 0 },
+                        restoredConfidenceHintUsed = confidenceCurrentHintUsed,
+                        restoredConfidenceResponse = pendingConfidenceResponse,
                         currentScore = score,
                         // Build the first question under the opaque portal, but
                         // do not run its decorative infinite clocks until the
@@ -3318,6 +3449,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             3 - survivalWrongs
                         },
                         suddenDeath = quizMode == SuddenDeath.MODE,
+                        confidenceMode = quizMode == ConfidenceMode.MODE,
                         playerLabel = if (quizMode == "versus") "P$versusStage" else null,
                         daily = isDailyQuiz,
                         blitzDeadlineMs = if (quizMode == "blitz") blitzDeadline else null,
@@ -3331,7 +3463,18 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 survivalWrongs++
                             }
                         },
-                        onQuestionGraded = { selected, timeUp, hintUsed, remainingFraction ->
+                        onConfidenceHintStateChanged = { remaining, usedOnCurrentQuestion ->
+                            confidenceHintsRemaining = remaining
+                            confidenceCurrentHintUsed = usedOnCurrentQuestion
+                        },
+                        onConfidenceAnswerLocked = { answer, remainingMs, assisted ->
+                            pendingConfidenceAnswer = answer
+                            pendingConfidenceRemainingMs = remainingMs
+                            pendingConfidenceAssisted = assisted
+                            pendingConfidenceResponse = null
+                        },
+                        onQuestionGraded = {
+                                selected, timeUp, hintUsed, remainingFraction, confidenceResponse ->
                             val firstGrade = pendingQuizAnswer == null && !pendingQuizTimeUp
                             if (firstGrade && AdaptiveDifficulty.isAdaptive(quizDifficulty)) {
                                 adaptiveQuizState = AdaptiveDifficulty.recordAttempt(
@@ -3347,6 +3490,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             }
                             pendingQuizAnswer = selected
                             pendingQuizTimeUp = timeUp
+                            pendingConfidenceAnswer = null
+                            pendingConfidenceRemainingMs = 0L
+                            pendingConfidenceAssisted = false
+                            pendingConfidenceResponse = confidenceResponse
                         },
                         onNextQuestion = { ticket, isCorrect, selected ->
                             answer(ticket, isCorrect, selected)
@@ -3393,6 +3540,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             AdaptiveDifficulty.isAdaptive(quizDifficulty)
                         },
                         adaptiveAdjustmentCount = adaptiveQuizState.shiftCount,
+                        confidenceSummary = lastConfidenceSummary,
                         progressionReward = lastProgressionReward,
                         rivalGhostResult = lastRivalGhostResult,
                         challengePackResult = lastChallengePackResult,
@@ -3403,6 +3551,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         modeLabel = when (quizMode) {
                             "survival", "survival-done" -> "Survival"
                             SuddenDeath.MODE, SuddenDeath.DONE_MODE -> SuddenDeath.LABEL
+                            ConfidenceMode.MODE -> ConfidenceMode.LABEL
                             "blitz", "blitz-done" -> "Blitz"
                             else -> "Challenge Pack".takeIf { activeChallengePackId != null }
                         },
@@ -3417,6 +3566,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                     startSurvival(homeTopic, quizDifficulty)
                                 SuddenDeath.MODE, SuddenDeath.DONE_MODE ->
                                     startSuddenDeath(homeTopic, quizDifficulty)
+                                ConfidenceMode.MODE ->
+                                    startConfidence(homeTopic, quizDifficulty, questions.size)
                                 "blitz", "blitz-done" ->
                                     startBlitz(homeTopic, homeDifficultyForMode(
                                         NazoMode.BLITZ,
@@ -3989,6 +4140,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             } else if (mode == "SUDDEN_DEATH") {
                                 homeMode = NazoMode.SUDDEN_DEATH.name
                                 startSuddenDeath(topic, "Medium")
+                            } else if (mode == "CONFIDENCE") {
+                                homeMode = NazoMode.CONFIDENCE.name
+                                startConfidence(topic, "Medium", 5)
                             } else if (mode == "BLITZ") {
                                 homeMode = NazoMode.BLITZ.name
                                 startBlitz(topic, "Medium")

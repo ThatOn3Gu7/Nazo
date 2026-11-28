@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Confidence Mode asks for **Guessing**, **Pretty sure**, or **Certain** only after an answer is locked and its timer stops, but before correctness is revealed. Dedicated calibration Results distinguish known answers, uncertain or lucky clears, acknowledged gaps, confidently held misconceptions, and hint-assisted evidence; those bounded signals now refine Topic Mastery and recommendations without changing answer truth, normal XP, accuracy, misses, or ordinary Quiz records. Local and AI finite launches, saved Collections, exact process recovery, backward-compatible statistics and backups, separate personal bests, accessibility settings, and privacy-safe result cards all carry the mode end to end.
+
 - **Added** — Sudden Death brings a true one-strike hardcore run to Home: one wrong answer or timeout ends the streak, hints are disabled, every correct answer earns double answer XP, and durable personal records unlock dedicated first-run, five-streak, and ten-streak achievements. Its one-life state, process restoration, saved Collections, backups, Results rewards, and privacy-safe result cards preserve the same integrity and accessibility guarantees as Nazo's existing modes.
 
 - **Fixed** — Update checks now identify Nazo explicitly to GitHub and fall back to GitHub's stable-release redirect when the public API is unavailable or its shared-IP rate limit is exhausted, instead of reporting a generic failure on otherwise working connections.

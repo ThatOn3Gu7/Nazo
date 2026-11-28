@@ -29,6 +29,10 @@ class ModeIdentityTest {
             gameplayPresentation(true, false, null, suddenDeath = true),
         )
         assertEquals(
+            GameplayPresentation.CONFIDENCE,
+            gameplayPresentation(false, false, null, confidence = true),
+        )
+        assertEquals(
             GameplayPresentation.BLITZ,
             gameplayPresentation(true, true, "P2", suddenDeath = true),
         )

@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import quiz.thaton3app.nazo.data.CONFIDENCE_EVIDENCE_CODES
+import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.StreakProtection
@@ -72,8 +74,17 @@ class QuizStatsStore internal constructor(
         questions: List<Question>,
         userAnswers: List<String?>,
         bonusXpEarned: Int = 0,
+        confidenceResponses: List<ConfidenceResponse> = emptyList(),
     ) {
-        save(get().record(difficulty, questions, userAnswers, bonusXpEarned))
+        save(
+            get().record(
+                difficulty,
+                questions,
+                userAnswers,
+                bonusXpEarned,
+                confidenceResponses,
+            )
+        )
     }
 
     /** Folds a completed guessing game into the same stats (see [QuizStats.recordGuessing]). */
@@ -121,6 +132,7 @@ internal object QuizStatsJson {
         put("animeAnswered", JSONObject(stats.animeAnswered))
         put("animeCorrect", JSONObject(stats.animeCorrect))
         put("animeRecentOutcomes", JSONObject(stats.animeRecentOutcomes))
+        put("animeConfidenceEvidence", JSONObject(stats.animeConfidenceEvidence))
         put("recentTopics", JSONArray(stats.recentTopics))
     }.toString()
 
@@ -146,6 +158,7 @@ internal object QuizStatsJson {
             animeAnswered = intMap(o, "animeAnswered"),
             animeCorrect = intMap(o, "animeCorrect"),
             animeRecentOutcomes = stringMap(o, "animeRecentOutcomes"),
+            animeConfidenceEvidence = stringMap(o, "animeConfidenceEvidence"),
             recentTopics = stringList(o, "recentTopics"),
         )
         validate(stats)
@@ -295,6 +308,14 @@ internal object QuizStatsJson {
                 outcomes.count { it == '0' } <= answered - correct
         }) {
             "Anime recent outcomes are invalid"
+        }
+        require(stats.animeConfidenceEvidence.all { (name, evidence) ->
+            val answered = stats.animeAnswered.getOrDefault(name, 0)
+            evidence.length <= QuizStats.RECENT_CONFIDENCE_EVIDENCE_LIMIT &&
+                evidence.all { it in CONFIDENCE_EVIDENCE_CODES } &&
+                evidence.length <= answered
+        }) {
+            "Anime confidence evidence is invalid"
         }
         require(
             stats.recentTopics.size <= QuizStats.RECENT_TOPIC_LIMIT &&

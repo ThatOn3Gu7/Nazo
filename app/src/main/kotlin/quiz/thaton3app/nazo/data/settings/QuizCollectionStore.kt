@@ -13,7 +13,7 @@ data class QuizCollectionSetup(
     val topic: String,
     val mode: String,
     val difficulty: String,
-    /** Questions for Quiz/Versus, rounds for Guessing, and zero for timed/endless modes. */
+    /** Questions for Quiz/Confidence/Versus, rounds for Guessing, zero for timed/endless. */
     val amount: Int,
 )
 
@@ -39,6 +39,7 @@ object QuizCollectionPolicy {
         "GUESSING",
         "SURVIVAL",
         "SUDDEN_DEATH",
+        "CONFIDENCE",
         "BLITZ",
         "VERSUS",
     )
@@ -54,7 +55,7 @@ object QuizCollectionPolicy {
             "Adaptive collections are Quiz-only"
         }
         val amount = when (mode) {
-            "QUIZ", "VERSUS" -> setup.amount.also {
+            "QUIZ", "CONFIDENCE", "VERSUS" -> setup.amount.also {
                 require(it in setOf(5, 10, 15)) { "Invalid question count" }
             }
             "GUESSING" -> setup.amount.also {

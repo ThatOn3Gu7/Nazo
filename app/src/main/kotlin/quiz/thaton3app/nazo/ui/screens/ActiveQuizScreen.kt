@@ -42,13 +42,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HeartBroken
+import androidx.compose.material.icons.filled.PsychologyAlt
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +77,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,6 +89,11 @@ import kotlinx.coroutines.launch
 import quiz.thaton3app.nazo.challenge.ChallengePack
 import quiz.thaton3app.nazo.daily.DailyLadder
 import quiz.thaton3app.nazo.daily.DailyLadderRail
+import quiz.thaton3app.nazo.data.ConfidenceQuestionStage
+import quiz.thaton3app.nazo.data.ConfidenceRating
+import quiz.thaton3app.nazo.data.ConfidenceResponse
+import quiz.thaton3app.nazo.data.confidenceCanReveal
+import quiz.thaton3app.nazo.data.confidenceQuestionStage
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizEngine
 import quiz.thaton3app.nazo.data.settings.AccessibilityPolicy
@@ -104,6 +113,7 @@ import quiz.thaton3app.nazo.ui.components.gameplayAtmosphereKind
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberGameplayQuitPauseState
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.components.versusAtmosphereSide
 import quiz.thaton3app.nazo.ui.mode.BlitzUrgency
@@ -118,7 +128,11 @@ import quiz.thaton3app.nazo.ui.mode.survivalDangerLabel
 import quiz.thaton3app.nazo.ui.theme.*
 
 /** A question's graded state, frozen the moment it is revealed. */
-private data class GradedAnswer(val selected: String?, val timeUp: Boolean)
+private data class GradedAnswer(
+    val selected: String?,
+    val timeUp: Boolean,
+    val confidenceResponse: ConfidenceResponse? = null,
+)
 
 /**
  * AnimatedContent identity for one question. Grading does NOT change this
@@ -602,6 +616,11 @@ internal fun ActiveQuizScreen(
     restoredAnswer: String?,
     restoredTimeUp: Boolean,
     totalQuestions: Int,
+    restoredConfidenceAnswer: String? = null,
+    restoredConfidenceAssisted: Boolean = false,
+    restoredConfidenceHintsLeft: Int? = null,
+    restoredConfidenceHintUsed: Boolean = false,
+    restoredConfidenceResponse: ConfidenceResponse? = null,
     /** Read-only score used by mode chrome; grading remains owned by the host. */
     currentScore: Int = 0,
     /** False only while an opaque launch portal is settling this first frame. */
@@ -626,6 +645,8 @@ internal fun ActiveQuizScreen(
     livesLeft: Int = 0,
     /** Hardcore one-life endless run. Hints are disabled and the first miss is fatal. */
     suddenDeath: Boolean = false,
+    /** Answer first, self-rate before reveal, then persist calibrated mastery evidence. */
+    confidenceMode: Boolean = false,
     // Versus mode: whose turn it is ("P1" / "P2"), shown as a header badge.
     playerLabel: String? = null,
     // Daily Challenge: a header badge marking the once-a-day run.
@@ -639,12 +660,22 @@ internal fun ActiveQuizScreen(
     // before the player advances — so the lost heart is redacted immediately
     // and the button can say "Finish Quiz" on the fatal question.
     onLifeLost: () -> Unit = {},
+    onConfidenceHintStateChanged: (
+        remaining: Int,
+        usedOnCurrentQuestion: Boolean,
+    ) -> Unit = { _, _ -> },
+    onConfidenceAnswerLocked: (
+        answer: String,
+        remainingMs: Long,
+        assisted: Boolean,
+    ) -> Unit = { _, _, _ -> },
     onQuestionGraded: (
         selected: String?,
         timeUp: Boolean,
         hintUsed: Boolean,
         remainingFraction: Float,
-    ) -> Unit = { _, _, _, _ -> },
+        confidenceResponse: ConfidenceResponse?,
+    ) -> Unit = { _, _, _, _, _ -> },
     onNextQuestion: (QuizProgressionTicket, Boolean, String?) -> Unit,
     /** Excludes a completed quit-dialog pause from the host's elapsed clock. */
     onTimerResumed: (pausedMillis: Long) -> Unit = {},
@@ -652,6 +683,9 @@ internal fun ActiveQuizScreen(
 ) {
     var selectedAnswer by remember { mutableStateOf(restoredAnswer) }
     var isTimeUp by remember { mutableStateOf(restoredTimeUp) }
+    var confidenceAnswer by remember { mutableStateOf(restoredConfidenceAnswer) }
+    var confidenceAnswerAssisted by remember { mutableStateOf(restoredConfidenceAssisted) }
+    var confidenceCurrentHintUsed by remember { mutableStateOf(restoredConfidenceHintUsed) }
     // Frozen grade record, keyed by question index. The question body reads its
     // grade from HERE, not from the live vars above: when the Next button (or
     // blitz auto-advance) resets the live state and the next question slides
@@ -684,8 +718,15 @@ internal fun ActiveQuizScreen(
         stateQuestionIndex = currentQuestionIndex
         selectedAnswer = restoredAnswer
         isTimeUp = restoredTimeUp
+        confidenceAnswer = restoredConfidenceAnswer
+        confidenceAnswerAssisted = restoredConfidenceAssisted
+        confidenceCurrentHintUsed = restoredConfidenceHintUsed
         if (restoredAnswer != null || restoredTimeUp) {
-            gradedByIndex[currentQuestionIndex] = GradedAnswer(restoredAnswer, restoredTimeUp)
+            gradedByIndex[currentQuestionIndex] = GradedAnswer(
+                selected = restoredAnswer,
+                timeUp = restoredTimeUp,
+                confidenceResponse = restoredConfidenceResponse,
+            )
             recordVisualGrade(currentQuestionIndex, restoredAnswer == question.correctAnswer)
         }
     }
@@ -696,6 +737,7 @@ internal fun ActiveQuizScreen(
         blitz = isBlitz,
         playerLabel = playerLabel,
         suddenDeath = suddenDeath,
+        confidence = confidenceMode,
     )
     val secondsPerQuestion = AccessibilityPolicy.seconds(
         QuizEngine.specFor(difficulty).secondsPerQuestion,
@@ -770,12 +812,18 @@ internal fun ActiveQuizScreen(
     // Lifelines (Phase 4): a small supply shared across the whole quiz (this
     // composable stays alive for all questions), one use per question.
     // Easy/Medium: fades out 2 wrong options. Hard/Otaku: first-letter hint.
-    var hintsLeft by remember { mutableStateOf(HintEngine.quizSupply(totalQuestions)) }
+    var hintsLeft by remember {
+        mutableStateOf(restoredConfidenceHintsLeft ?: HintEngine.quizSupply(totalQuestions))
+    }
     var hiddenOptions by remember { mutableStateOf<Set<String>>(emptySet()) }
     var letterHint by remember { mutableStateOf<String?>(null) }
     fun useHint() {
         Haptics.light(context)
-        hintsLeft--
+        hintsLeft = (hintsLeft - 1).coerceAtLeast(0)
+        if (confidenceMode) {
+            confidenceCurrentHintUsed = true
+            onConfidenceHintStateChanged(hintsLeft, true)
+        }
         if (HintEngine.usesLetterHint(difficulty)) {
             letterHint = HintEngine.firstLetter(question.correctAnswer)
         } else {
@@ -800,8 +848,21 @@ internal fun ActiveQuizScreen(
     // In BLITZ mode this effect only resets the per-question state — the
     // clock is the single global deadline handled below.
     LaunchedEffect(currentQuestionIndex) {
-        hiddenOptions = emptySet()
-        letterHint = null
+        val restoreConfidenceHint = confidenceMode && confidenceCurrentHintUsed
+        hiddenOptions = if (restoreConfidenceHint && !HintEngine.usesLetterHint(difficulty)) {
+            HintEngine.optionsToHide(
+                options = question.options,
+                correctAnswer = question.correctAnswer,
+                seed = currentQuestionIndex,
+            )
+        } else {
+            emptySet()
+        }
+        letterHint = if (restoreConfidenceHint && HintEngine.usesLetterHint(difficulty)) {
+            HintEngine.firstLetter(question.correctAnswer)
+        } else {
+            null
+        }
         if (choreographyIndex != currentQuestionIndex) {
             choreographyIndex = -1
             choreographyStage = AnswerChoreographyStage.Choosing
@@ -825,7 +886,11 @@ internal fun ActiveQuizScreen(
         val pauseMillisAtStart = quitPauseState.accumulatedPauseMillis
         var lastDisplayedSecond = remainingSeconds
 
-        while (remainingSeconds > 0 && selectedAnswer == null) {
+        while (
+            remainingSeconds > 0 &&
+            selectedAnswer == null &&
+            confidenceAnswer == null
+        ) {
             if (quitPauseState.timerPaused) {
                 delay(50)
                 continue
@@ -857,19 +922,33 @@ internal fun ActiveQuizScreen(
             if (nextSecond <= 0) break
             delay(50)
         }
-        if (remainingSeconds == 0 && selectedAnswer == null) {
+        if (remainingSeconds == 0 && selectedAnswer == null && confidenceAnswer == null) {
             isTimeUp = true
             // A timeout is graded on the spot: it costs a survival heart at
             // once (not at the Next tap) and freezes the "Time's up!" outcome
             // for the exit transition.
-            gradedByIndex[currentQuestionIndex] = GradedAnswer(selected = null, timeUp = true)
+            val hintUsed = if (confidenceMode) {
+                confidenceCurrentHintUsed
+            } else {
+                hiddenOptions.isNotEmpty() || letterHint != null
+            }
+            val timeoutResponse = ConfidenceResponse(
+                rating = null,
+                assisted = hintUsed,
+            )
+            gradedByIndex[currentQuestionIndex] = GradedAnswer(
+                selected = null,
+                timeUp = true,
+                confidenceResponse = timeoutResponse.takeIf { confidenceMode },
+            )
             recordVisualGrade(currentQuestionIndex, correct = false)
             beginAnswerChoreography(currentQuestionIndex)
             onQuestionGraded(
                 null,
                 true,
-                hiddenOptions.isNotEmpty() || letterHint != null,
+                hintUsed,
                 0f,
+                timeoutResponse.takeIf { confidenceMode },
             )
             onLifeLost()
         }
@@ -996,7 +1075,8 @@ internal fun ActiveQuizScreen(
     }
     val timerUrgency = quizTimerUrgency(
         seconds = remainingSeconds,
-        timerRunning = (isBlitz || !reveal) && !quitPauseState.timerPaused,
+        timerRunning = (isBlitz || (!reveal && confidenceAnswer == null)) &&
+            !quitPauseState.timerPaused,
         timeUp = isTimeUp,
     )
 
@@ -1083,6 +1163,7 @@ internal fun ActiveQuizScreen(
                             when (presentation) {
                                 GameplayPresentation.SURVIVAL -> append("SURVIVAL • ")
                                 GameplayPresentation.SUDDEN_DEATH -> append("SUDDEN DEATH • ")
+                                GameplayPresentation.CONFIDENCE -> append("CONFIDENCE • ")
                                 GameplayPresentation.BLITZ -> append("BLITZ • ")
                                 GameplayPresentation.VERSUS -> append("HEAD-TO-HEAD • ")
                                 GameplayPresentation.QUIZ -> Unit
@@ -1161,7 +1242,8 @@ internal fun ActiveQuizScreen(
                     } else {
                         HintPill(
                             remaining = hintsLeft,
-                            enabled = hintsLeft > 0 && !reveal && hiddenOptions.isEmpty(),
+                            enabled = hintsLeft > 0 && !reveal &&
+                                confidenceAnswer == null && hiddenOptions.isEmpty(),
                             onClick = { useHint() },
                         )
                     }
@@ -1188,6 +1270,17 @@ internal fun ActiveQuizScreen(
                         seconds = remainingSeconds,
                         motionAllowed = motionAllowed,
                         suddenDeath = presentation == GameplayPresentation.SUDDEN_DEATH,
+                        modifier = Modifier.questionStageEntrance(
+                            questionIndex = currentQuestionIndex,
+                            layer = QuestionEntranceLayer.Timer,
+                            enabled = stageEntranceActive,
+                        ),
+                    )
+                }
+                GameplayPresentation.CONFIDENCE -> {
+                    Spacer(Modifier.height(chromeGap))
+                    ConfidenceStatusPanel(
+                        score = currentScore,
                         modifier = Modifier.questionStageEntrance(
                             questionIndex = currentQuestionIndex,
                             layer = QuestionEntranceLayer.Timer,
@@ -1405,7 +1498,7 @@ internal fun ActiveQuizScreen(
                     Spacer(Modifier.weight(1f))
                     HintPill(
                         remaining = hintsLeft,
-                        enabled = hintsLeft > 0 && !reveal &&
+                        enabled = hintsLeft > 0 && !reveal && confidenceAnswer == null &&
                             hiddenOptions.isEmpty() && letterHint == null,
                         onClick = { useHint() },
                     )
@@ -1454,9 +1547,19 @@ internal fun ActiveQuizScreen(
                 val q = slot.question
                 // Frozen display state for THIS question (see gradedByIndex).
                 val graded = gradedByIndex[slot.index]
-                val shownAnswer = graded?.selected
+                val lockedConfidenceAnswer = confidenceAnswer.takeIf {
+                    slot.index == currentQuestionIndex
+                }
+                // Keep the chosen option visibly locked while correctness is
+                // still private; after grading, the frozen grade owns display.
+                val shownAnswer = graded?.selected ?: lockedConfidenceAnswer
                 val isTimeUp = graded?.timeUp == true
                 val reveal = graded != null
+                val confidenceStage = confidenceQuestionStage(
+                    confidenceMode = confidenceMode,
+                    lockedAnswer = lockedConfidenceAnswer,
+                    graded = reveal,
+                )
                 val isCorrect = shownAnswer == q.correctAnswer
                 val shownCombo = comboByIndex[slot.index] ?: 0
                 val answerStage = when {
@@ -1480,6 +1583,44 @@ internal fun ActiveQuizScreen(
                     correct = isCorrect && !isTimeUp,
                     livesLeft = livesLeft,
                 )
+                fun gradeAnswer(optionText: String, rating: ConfidenceRating?) {
+                    if (selectedAnswer != null || gradedByIndex.containsKey(slot.index)) return
+                    if (!confidenceCanReveal(confidenceMode, rating)) return
+                    val wasCorrect = optionText == q.correctAnswer
+                    val hintUsed = if (confidenceMode) {
+                        confidenceAnswerAssisted
+                    } else {
+                        hiddenOptions.isNotEmpty() || letterHint != null
+                    }
+                    val response = rating?.let {
+                        ConfidenceResponse(rating = it, assisted = hintUsed)
+                    }
+                    if (wasCorrect) {
+                        Haptics.light(context)
+                        Sounds.correct(context)
+                    } else {
+                        Haptics.doubleLight(context)
+                        Sounds.wrong(context)
+                        onLifeLost()
+                    }
+                    confidenceAnswer = null
+                    confidenceAnswerAssisted = false
+                    selectedAnswer = optionText
+                    gradedByIndex[slot.index] = GradedAnswer(
+                        selected = optionText,
+                        timeUp = false,
+                        confidenceResponse = response,
+                    )
+                    recordVisualGrade(slot.index, wasCorrect)
+                    beginAnswerChoreography(slot.index)
+                    onQuestionGraded(
+                        optionText,
+                        false,
+                        hintUsed,
+                        remainingSeconds.toFloat() / secondsPerQuestion.coerceAtLeast(1),
+                        response,
+                    )
+                }
                 TwoPaneQuizBody(
                     landscape = landscape,
                     question = {
@@ -1504,6 +1645,8 @@ internal fun ActiveQuizScreen(
                                         )
                                         GameplayPresentation.SUDDEN_DEATH ->
                                             NazoError.copy(alpha = 0.48f)
+                                        GameplayPresentation.CONFIDENCE ->
+                                            NazoPrimary.copy(alpha = 0.30f)
                                         GameplayPresentation.BLITZ -> NazoPrimary.copy(alpha = 0.34f)
                                         GameplayPresentation.VERSUS -> NazoPrimary.copy(alpha = 0.26f)
                                         GameplayPresentation.QUIZ -> Color.Transparent
@@ -1517,6 +1660,15 @@ internal fun ActiveQuizScreen(
                                 playerLabel = playerLabel,
                                 livesLeft = livesLeft,
                             )
+                            graded?.confidenceResponse?.let { response ->
+                                response.rating?.let { rating ->
+                                    Spacer(Modifier.height(8.dp))
+                                    ConfidenceRatingBadge(
+                                        rating = rating,
+                                        assisted = response.assisted,
+                                    )
+                                }
+                            }
                             Text(
                                 text = q.text,
                                 style = MaterialTheme.typography.headlineSmall,
@@ -1590,6 +1742,7 @@ internal fun ActiveQuizScreen(
 
                                 val bgColor by animateColorAsState(
                                     targetValue = when {
+                                        !reveal && isThisSelected -> NazoPrimary.copy(alpha = 0.14f)
                                         !reveal -> NazoSurfaceVariant
                                         isThisCorrectAnswer -> NazoSuccessBg
                                         isThisSelected && !isThisCorrectAnswer -> NazoErrorBg
@@ -1603,6 +1756,7 @@ internal fun ActiveQuizScreen(
                                 )
                                 val borderColor by animateColorAsState(
                                     targetValue = when {
+                                        !reveal && isThisSelected -> NazoPrimary.copy(alpha = 0.72f)
                                         !reveal -> Color.Transparent
                                         isThisCorrectAnswer -> NazoSuccess
                                         isThisSelected && !isThisCorrectAnswer -> NazoError
@@ -1627,36 +1781,35 @@ internal fun ActiveQuizScreen(
                                     label = labels[index],
                                     text = optionText,
                                     motionAllowed = motionAllowed,
+                                    enabled = confidenceStage == ConfidenceQuestionStage.ANSWERING,
                                     onClick = {
-                                        // Idempotence guard: `reveal` only flips on the
-                                        // next recomposition, so two taps landing in the
-                                        // same frame both pass `enabled`. `graded` also
-                                        // closes the timeout race.
-                                        if (selectedAnswer == null && graded == null) {
-                                            val wasCorrect = optionText == q.correctAnswer
-                                            if (wasCorrect) {
-                                                Haptics.light(context)
-                                                Sounds.correct(context)
+                                        if (
+                                            selectedAnswer == null &&
+                                            graded == null &&
+                                            confidenceAnswer == null
+                                        ) {
+                                            if (confidenceMode) {
+                                                val remainingMs = (
+                                                    questionDeadlineMs - SystemClock.elapsedRealtime()
+                                                ).coerceIn(
+                                                    0L,
+                                                    secondsPerQuestion * 1_000L,
+                                                )
+                                                if (remainingMs > 0L) {
+                                                    Haptics.light(context)
+                                                    val assisted = confidenceCurrentHintUsed ||
+                                                        hiddenOptions.isNotEmpty() || letterHint != null
+                                                    confidenceAnswer = optionText
+                                                    confidenceAnswerAssisted = assisted
+                                                    onConfidenceAnswerLocked(
+                                                        optionText,
+                                                        remainingMs,
+                                                        assisted,
+                                                    )
+                                                }
                                             } else {
-                                                Haptics.doubleLight(context)
-                                                Sounds.wrong(context)
-                                                // Grading time — not Next-tap time: the
-                                                // survival heart is redacted immediately.
-                                                onLifeLost()
+                                                gradeAnswer(optionText, rating = null)
                                             }
-                                            selectedAnswer = optionText
-                                            // Freeze result + visual streak for this outgoing
-                                            // slot. Neither participates in answer evaluation.
-                                            gradedByIndex[slot.index] =
-                                                GradedAnswer(selected = optionText, timeUp = false)
-                                            recordVisualGrade(slot.index, wasCorrect)
-                                            beginAnswerChoreography(slot.index)
-                                            onQuestionGraded(
-                                                optionText,
-                                                false,
-                                                hiddenOptions.isNotEmpty() || letterHint != null,
-                                                remainingSeconds.toFloat() / secondsPerQuestion.coerceAtLeast(1),
-                                            )
                                         }
                                     },
                                     tetherContent = if (isTetherAnchor) {
@@ -1681,6 +1834,25 @@ internal fun ActiveQuizScreen(
                                         null
                                     },
                                 )
+                            }
+                            AnimatedVisibility(
+                                visible = confidenceStage == ConfidenceQuestionStage.RATING,
+                                enter = fadeIn(tween(if (motionAllowed) 180 else 0)) +
+                                    expandVertically(tween(if (motionAllowed) 220 else 0)),
+                                exit = fadeOut(tween(if (motionAllowed) 120 else 0)) +
+                                    shrinkVertically(tween(if (motionAllowed) 160 else 0)),
+                            ) {
+                                Column {
+                                    Spacer(Modifier.height(12.dp))
+                                    ConfidenceRatingPrompt(
+                                        assisted = confidenceAnswerAssisted,
+                                        onSelect = { rating ->
+                                            confidenceAnswer?.let { answer ->
+                                                gradeAnswer(answer, rating)
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
 
@@ -2076,6 +2248,50 @@ private fun SurvivalStatusPanel(
 }
 
 @Composable
+private fun ConfidenceStatusPanel(
+    score: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NazoSurface)
+            .border(1.dp, NazoPrimary.copy(alpha = 0.24f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PsychologyAlt,
+            contentDescription = null,
+            tint = NazoPrimary,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "CONFIDENCE MODE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.1.sp,
+            )
+            Text(
+                text = "Correctness stays hidden until you rate it",
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+        Text(
+            text = "$score correct",
+            style = MaterialTheme.typography.labelMedium,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
 private fun BlitzStatusPanel(
     seconds: Int,
     score: Int,
@@ -2263,6 +2479,116 @@ private fun VersusPlayerTurnCard(
 }
 
 @Composable
+private fun ConfidenceRatingPrompt(
+    assisted: Boolean,
+    onSelect: (ConfidenceRating) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NazoPrimary.copy(alpha = 0.08f))
+            .border(1.dp, NazoPrimary.copy(alpha = 0.28f), RoundedCornerShape(20.dp))
+            .padding(14.dp),
+    ) {
+        Text(
+            text = "How sure were you?",
+            style = MaterialTheme.typography.titleSmall,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+            text = if (assisted) {
+                "Rate before the reveal • this answer will be marked assisted"
+            } else {
+                "Rate before the reveal — your score will not change"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            ConfidenceRating.entries.forEach { rating ->
+                val icon = when (rating) {
+                    ConfidenceRating.GUESSING -> Icons.Filled.Casino
+                    ConfidenceRating.PRETTY_SURE -> Icons.Filled.PsychologyAlt
+                    ConfidenceRating.CERTAIN -> Icons.Filled.Verified
+                }
+                val interaction = remember(rating) { MutableInteractionSource() }
+                val shape = rememberNazoRoundedCornerMorphShape(
+                    interactionSource = interaction,
+                    restingCorner = 14.dp,
+                    pressedCorner = 7.dp,
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(shape)
+                        .background(NazoSurface, shape)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                        ) { onSelect(rating) }
+                        .padding(horizontal = 5.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = NazoPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = rating.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NazoTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfidenceRatingBadge(
+    rating: ConfidenceRating,
+    assisted: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(NazoPrimary.copy(alpha = 0.10f))
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.PsychologyAlt,
+            contentDescription = null,
+            tint = NazoPrimary,
+            modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = buildString {
+                append("RATED ${rating.shortLabel}")
+                if (assisted) append(" • ASSISTED")
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoPrimary,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.5.sp,
+        )
+    }
+}
+
+@Composable
 private fun ModeQuestionKicker(
     presentation: GameplayPresentation,
     playerLabel: String?,
@@ -2274,6 +2600,8 @@ private fun ModeQuestionKicker(
             if (livesLeft <= 1) "LAST LIFE • STAY ALIVE" else "STAY ALIVE"
         GameplayPresentation.SUDDEN_DEATH -> Icons.Filled.HeartBroken to
             "ONE LIFE • NO HINTS • 2× XP"
+        GameplayPresentation.CONFIDENCE -> Icons.Filled.PsychologyAlt to
+            "ANSWER • RATE • REVEAL"
         GameplayPresentation.BLITZ -> Icons.Filled.Bolt to "QUICK READ • KEEP MOVING"
         GameplayPresentation.VERSUS -> Icons.Filled.Groups to
             "${playerLabel.orEmpty()} • LOCK IN YOUR ANSWER"
@@ -3083,6 +3411,7 @@ private fun PremiumAnswerOption(
     label: String,
     text: String,
     motionAllowed: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     tetherContent: (@Composable () -> Unit)? = null,
 ) {
@@ -3158,7 +3487,10 @@ private fun PremiumAnswerOption(
                         borderColor,
                         RoundedCornerShape(50),
                     )
-                    .clickable(enabled = !reveal && !isHiddenByHint, onClick = onClick)
+                    .clickable(
+                        enabled = enabled && !reveal && !isHiddenByHint,
+                        onClick = onClick,
+                    )
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
