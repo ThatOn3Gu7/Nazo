@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MilitaryTech
@@ -99,6 +100,7 @@ object AchievementEngine {
         stats: QuizStats,
         hasPerfectQuiz: Boolean,
         dailiesCompleted: Int,
+        suddenDeathBest: Int = -1,
     ): List<Achievement> {
         fun frac(cur: Int, target: Int) = (cur.toFloat() / target).coerceIn(0f, 1f)
         val games = stats.totalQuizzes
@@ -110,10 +112,17 @@ object AchievementEngine {
         val sharpReady = answered >= 20
         val best = stats.bestStreakDays
         val bestCombo = stats.bestCorrectCombo
+        val suddenStreak = suddenDeathBest.coerceAtLeast(0)
         return listOf(
             Achievement(
                 "first_game", "First Steps", "Finish your first game in any mode.",
                 Icons.Filled.TaskAlt, games >= 1, frac(games, 1), "$games / 1 game",
+            ),
+            Achievement(
+                "sudden_first", "No Second Chances", "Finish your first Sudden Death run.",
+                Icons.Filled.HeartBroken, suddenDeathBest >= 0,
+                if (suddenDeathBest >= 0) 1f else 0f,
+                if (suddenDeathBest >= 0) "Run completed" else "No run yet",
             ),
             Achievement(
                 "combo_3", "Combo Spark", "Get 3 correct answers in a row in one quiz run.",
@@ -151,6 +160,11 @@ object AchievementEngine {
                 Icons.Filled.Star, bestCombo >= 5, frac(bestCombo, 5), "$bestCombo / 5 combo",
             ),
             Achievement(
+                "sudden_5", "Walking the Edge", "Reach a 5-answer Sudden Death streak.",
+                Icons.Filled.Whatshot, suddenStreak >= 5,
+                frac(suddenStreak, 5), "$suddenStreak / 5 streak",
+            ),
+            Achievement(
                 "elite", "Elite Challenger", "Finish a game on Hard or Otaku Master.",
                 Icons.Filled.School, elitePlays >= 1, frac(elitePlays, 1), "$elitePlays / 1 game",
             ),
@@ -176,6 +190,11 @@ object AchievementEngine {
             Achievement(
                 "combo_10", "Unbroken Ten", "Get 10 correct answers in a row in one quiz run.",
                 Icons.Filled.Bolt, bestCombo >= 10, frac(bestCombo, 10), "$bestCombo / 10 combo",
+            ),
+            Achievement(
+                "sudden_10", "Untouchable", "Reach a 10-answer Sudden Death streak.",
+                Icons.Filled.WorkspacePremium, suddenStreak >= 10,
+                frac(suddenStreak, 10), "$suddenStreak / 10 streak",
             ),
             Achievement(
                 "hundred_games", "Nazo Veteran", "Finish 100 games across Nazo's solo modes.",

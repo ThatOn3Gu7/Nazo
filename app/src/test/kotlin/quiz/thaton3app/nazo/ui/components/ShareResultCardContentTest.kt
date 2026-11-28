@@ -53,7 +53,7 @@ class ShareResultCardContentTest {
     }
 
     @Test
-    fun survivalAndBlitzLeadWithCorrectCountInsteadOfPercentage() {
+    fun endlessAndTimedRunsLeadWithCorrectCountInsteadOfPercentage() {
         val survival = ShareResultCardContent.quiz(
             score = 7,
             totalQuestions = 9,
@@ -61,6 +61,14 @@ class ShareResultCardContentTest {
             difficulty = "Otaku Master",
             daily = false,
             modeLabel = "Survival",
+        )
+        val suddenDeath = ShareResultCardContent.quiz(
+            score = 5,
+            totalQuestions = 6,
+            elapsedMillis = 40_000,
+            difficulty = "Hard",
+            daily = false,
+            modeLabel = "Sudden Death",
         )
         val blitz = ShareResultCardContent.quiz(
             score = 8,
@@ -74,6 +82,9 @@ class ShareResultCardContentTest {
         assertEquals("7", survival.headline)
         assertEquals("correct", survival.headlineCaption)
         assertEquals(ShareResultCardStat("Accuracy", "77%"), survival.stats[1])
+        assertEquals("5", suddenDeath.headline)
+        assertEquals("SUDDEN DEATH REPORT", suddenDeath.eyebrow)
+        assertEquals(ShareResultCardStat("Reward", "2× answer XP"), suddenDeath.stats[2])
         assertEquals("8", blitz.headline)
         assertEquals(ShareResultCardStat("Window", "60 seconds"), blitz.stats[2])
     }

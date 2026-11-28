@@ -28,13 +28,21 @@ import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 
 /** Visual identities are deliberately quiet so gameplay content remains dominant. */
-internal enum class GameplayAtmosphereKind { Quiz, Survival, Blitz, Versus, Guessing }
+internal enum class GameplayAtmosphereKind {
+    Quiz,
+    Survival,
+    SuddenDeath,
+    Blitz,
+    Versus,
+    Guessing,
+}
 
 internal fun gameplayAtmosphereKind(
     presentation: GameplayPresentation,
 ): GameplayAtmosphereKind = when (presentation) {
     GameplayPresentation.QUIZ -> GameplayAtmosphereKind.Quiz
     GameplayPresentation.SURVIVAL -> GameplayAtmosphereKind.Survival
+    GameplayPresentation.SUDDEN_DEATH -> GameplayAtmosphereKind.SuddenDeath
     GameplayPresentation.BLITZ -> GameplayAtmosphereKind.Blitz
     GameplayPresentation.VERSUS -> GameplayAtmosphereKind.Versus
 }
@@ -49,6 +57,7 @@ internal fun gameplayAtmospherePeriodMillis(
     when (kind) {
         GameplayAtmosphereKind.Quiz -> 18_000
         GameplayAtmosphereKind.Survival -> 2_200
+        GameplayAtmosphereKind.SuddenDeath -> 1_700
         GameplayAtmosphereKind.Blitz -> 2_800
         GameplayAtmosphereKind.Versus -> 12_000
         GameplayAtmosphereKind.Guessing -> 16_000
@@ -63,6 +72,7 @@ internal fun versusAtmosphereSide(playerLabel: String?): Int =
  *
  * - Quiz breathes through two slow accent halos.
  * - Survival carries a heartbeat-like danger vignette that strengthens as lives fall.
+ * - Sudden Death closes four restrained danger rails around the one-life run.
  * - Blitz moves short speed trails across the field.
  * - Versus balances opposing side glows and emphasizes the active player side.
  * - Guessing turns faint focus rings around the mystery image.
@@ -110,6 +120,7 @@ internal fun GameplayAtmosphere(
                 phase = phase,
                 danger = displayedSurvivalIntensity,
             )
+            GameplayAtmosphereKind.SuddenDeath -> drawSuddenDeathAtmosphere(phase)
             GameplayAtmosphereKind.Blitz -> drawBlitzAtmosphere(phase)
             GameplayAtmosphereKind.Versus -> drawVersusAtmosphere(
                 phase = phase,
@@ -160,6 +171,59 @@ private fun DrawScope.drawSurvivalAtmosphere(phase: Float, danger: Float) {
             center = Offset(size.width / 2f, size.height / 2f),
             radius = radius,
         ),
+    )
+}
+
+private fun DrawScope.drawSuddenDeathAtmosphere(phase: Float) {
+    val pulse = 0.82f + ((sin(phase * 2f * PI.toFloat()) + 1f) / 2f) * 0.18f
+    val railLength = minOf(size.width, size.height) * 0.20f
+    val inset = 18.dp.toPx()
+    val color = NazoError.copy(alpha = 0.055f * pulse)
+    val stroke = 1.2.dp.toPx()
+
+    drawLine(color, Offset(inset, inset), Offset(inset + railLength, inset), stroke, StrokeCap.Round)
+    drawLine(color, Offset(inset, inset), Offset(inset, inset + railLength), stroke, StrokeCap.Round)
+    drawLine(
+        color,
+        Offset(size.width - inset, inset),
+        Offset(size.width - inset - railLength, inset),
+        stroke,
+        StrokeCap.Round,
+    )
+    drawLine(
+        color,
+        Offset(size.width - inset, inset),
+        Offset(size.width - inset, inset + railLength),
+        stroke,
+        StrokeCap.Round,
+    )
+    drawLine(
+        color,
+        Offset(inset, size.height - inset),
+        Offset(inset + railLength, size.height - inset),
+        stroke,
+        StrokeCap.Round,
+    )
+    drawLine(
+        color,
+        Offset(inset, size.height - inset),
+        Offset(inset, size.height - inset - railLength),
+        stroke,
+        StrokeCap.Round,
+    )
+    drawLine(
+        color,
+        Offset(size.width - inset, size.height - inset),
+        Offset(size.width - inset - railLength, size.height - inset),
+        stroke,
+        StrokeCap.Round,
+    )
+    drawLine(
+        color,
+        Offset(size.width - inset, size.height - inset),
+        Offset(size.width - inset, size.height - inset - railLength),
+        stroke,
+        StrokeCap.Round,
     )
 }
 

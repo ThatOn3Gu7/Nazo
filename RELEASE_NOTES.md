@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Sudden Death brings a true one-strike hardcore run to Home: one wrong answer or timeout ends the streak, hints are disabled, every correct answer earns double answer XP, and durable personal records unlock dedicated first-run, five-streak, and ten-streak achievements. Its one-life state, process restoration, saved Collections, backups, Results rewards, and privacy-safe result cards preserve the same integrity and accessibility guarantees as Nazo's existing modes.
+
 - **Fixed** — Update checks now identify Nazo explicitly to GitHub and fall back to GitHub's stable-release redirect when the public API is unavailable or its shared-IP rate limit is exhausted, instead of reporting a generic failure on otherwise working connections.
 - **Fixed** — The default docked navigation bar now sits completely above Android's tappable three-button controls in portrait and landscape, while gesture-navigation devices retain the intentional edge-to-edge surface behind the gesture handle.
 - **Improved** — Android's three-button navigation area now has an opaque background matched to the active Nazo theme, preventing app content from showing through behind the system buttons.

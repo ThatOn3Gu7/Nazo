@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -74,6 +75,7 @@ internal enum class RewardConstellationNodeKind {
     Record,
     DailyBonus,
     BossBonus,
+    SuddenDeathBonus,
     StreakShield,
 }
 
@@ -102,6 +104,7 @@ internal fun rewardConstellationSummary(
     isNewRecord: Boolean = false,
     dailyBonusXp: Int = 0,
     bossBonusXp: Int = 0,
+    suddenDeathBonusXp: Int = 0,
 ): RewardConstellationSummary {
     val nodes = buildList {
         if (reward?.leveledUp == true) {
@@ -137,6 +140,15 @@ internal fun rewardConstellationSummary(
                     kind = RewardConstellationNodeKind.BossBonus,
                     title = "+$bossBonusXp XP",
                     detail = "BOSS CLEAR",
+                )
+            )
+        }
+        if (suddenDeathBonusXp > 0) {
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.SuddenDeathBonus,
+                    title = "+$suddenDeathBonusXp XP",
+                    detail = "HARDCORE BONUS",
                 )
             )
         }
@@ -221,15 +233,23 @@ fun RewardConstellation(
     isNewRecord: Boolean = false,
     dailyBonusXp: Int = 0,
     bossBonusXp: Int = 0,
+    suddenDeathBonusXp: Int = 0,
 ) {
     val reduceMotion = rememberSystemReduceMotion()
     val motionAllowed = animateEntrance && !reduceMotion
-    val summary = remember(reward, isNewRecord, dailyBonusXp, bossBonusXp) {
+    val summary = remember(
+        reward,
+        isNewRecord,
+        dailyBonusXp,
+        bossBonusXp,
+        suddenDeathBonusXp,
+    ) {
         rewardConstellationSummary(
             reward = reward,
             isNewRecord = isNewRecord,
             dailyBonusXp = dailyBonusXp,
             bossBonusXp = bossBonusXp,
+            suddenDeathBonusXp = suddenDeathBonusXp,
         )
     }
     val gatherProgress = remember(summary) {
@@ -599,6 +619,8 @@ private fun rewardConstellationNodeStyle(
     RewardConstellationNodeKind.Record -> Icons.Filled.EmojiEvents to NazoSuccess
     RewardConstellationNodeKind.DailyBonus -> Icons.Filled.CalendarMonth to NazoPrimary
     RewardConstellationNodeKind.BossBonus -> Icons.Filled.Bolt to MaterialTheme.colorScheme.tertiary
+    RewardConstellationNodeKind.SuddenDeathBonus ->
+        Icons.Filled.HeartBroken to MaterialTheme.colorScheme.error
     RewardConstellationNodeKind.StreakShield -> Icons.Filled.Shield to NazoPrimary
 }
 

@@ -100,6 +100,23 @@ class ActiveSessionStoreTest {
     }
 
     @Test
+    fun suddenDeathRoundTripPreservesOneLifeModeAndPendingGrade() {
+        val original = quiz(mode = "sudden-death").copy(
+            survivalWrongs = 1,
+            pendingAnswer = "B2",
+        )
+        val store = ActiveSessionStore(FakeSharedPreferences()) { now }
+
+        store.save(original)
+        val restored = store.load() as ActiveQuizSession
+
+        assertEquals("sudden-death", restored.mode)
+        assertEquals(1, restored.survivalWrongs)
+        assertEquals("B2", restored.pendingAnswer)
+        assertEquals(original, restored)
+    }
+
+    @Test
     fun friendlyRivalSetupSurvivesProcessRestore() {
         val original = quiz().copy(
             rivalSetup = RivalGhostSetup("Naruto", "Hard", 3),

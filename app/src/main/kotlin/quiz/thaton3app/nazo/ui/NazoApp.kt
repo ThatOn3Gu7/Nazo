@@ -91,6 +91,7 @@ import quiz.thaton3app.nazo.data.LocalQuestionBank
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizEngine
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.data.topicMastery
 import quiz.thaton3app.nazo.data.backup.BackupScheduler
 import quiz.thaton3app.nazo.data.remote.ApiClient
@@ -559,6 +560,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var isDailyQuiz by remember { mutableStateOf(restoredQuiz?.daily ?: false) }
     var lastDailyBonus by remember { mutableIntStateOf(0) }
     var lastBossBonus by remember { mutableIntStateOf(0) }
+    var lastSuddenDeathBonus by remember { mutableIntStateOf(0) }
     // Accessibility Studio: all assists are durable, local, and applied live.
     var appReduceMotion by remember { mutableStateOf(accessibilityPrefs.reduceMotion) }
     var highContrast by remember { mutableStateOf(accessibilityPrefs.highContrast) }
@@ -1373,6 +1375,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         hasPerfectQuiz = listOf("Easy", "Medium", "Hard", "Otaku Master", "Adaptive", "Daily")
             .any { recordsStore.quizBestPercent(it) >= 100 },
         dailiesCompleted = dailyStore.completedCount(),
+        suddenDeathBest = recordsStore.suddenDeathBest(),
     )
 
     fun captureProgressionReward(
@@ -1450,7 +1453,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // while a provider or local deck is still being prepared.
         restartQuizClock()
         quizProgressionGate.startSession()
-        if (navigationStack.last() == Screen.Loading) replace(Screen.Quiz) else navigate(Screen.Quiz)
+        if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+            replace(Screen.Quiz)
+        } else {
+            navigate(Screen.Quiz)
+        }
     }
 
     fun launchGeneration(req: GenerationRequest) {
@@ -1500,7 +1507,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         Toast.LENGTH_LONG,
                     ).show()
                 }
-                if (navigationStack.last() == Screen.Loading) replace(Screen.Quiz) else navigate(Screen.Quiz)
+                if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+                    replace(Screen.Quiz)
+                } else {
+                    navigate(Screen.Quiz)
+                }
                 return
             }
         }
@@ -1515,7 +1526,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // The auto-fallback re-enters here mid-flight; restarting it there would
         // stack a second delay onto one user-visible loading period.
         if (!req.isFallback) loadingShownAt = SystemClock.elapsedRealtime()
-        if (navigationStack.last() != Screen.Loading) navigate(Screen.Loading)
+        if (navigationStack.last() != Screen.Loading) {
+            if (navigationStack.last() == Screen.Results) replace(Screen.Loading)
+            else navigate(Screen.Loading)
+        }
         // Supersede any previous attempt (a retry tapped while one was still
         // running) so only the newest request can settle the state.
         // Claim this attempt. ApiClient wraps its work in runCatching, which
@@ -1677,7 +1691,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         generationState = GenerationState.Idle
         restartQuizClock()
         quizProgressionGate.startSession()
-        if (navigationStack.last() == Screen.Loading) replace(Screen.Quiz) else navigate(Screen.Quiz)
+        if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+            replace(Screen.Quiz)
+        } else {
+            navigate(Screen.Quiz)
+        }
     }
 
     fun startQuiz(topic: String, difficulty: String, count: Int) {
@@ -1814,7 +1832,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         replace(Screen.Quiz)
     }
 
-    // ---- Survival / Blitz / Versus (all reuse the quiz screen + answer flow) ----
+    // ---- Survival / Sudden Death / Blitz / Versus (reuse quiz play + grading) ----
+
+    fun endlessQuestionModeActive(): Boolean =
+        quizMode == "survival" || quizMode == SuddenDeath.MODE
 
     /** Appends a fresh batch of local-bank questions, skipping anything already loaded or seen. */
     fun appendLocalSurvivalBatch() {
@@ -1828,7 +1849,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     /**
-     * Survival top-up: keeps the horizon at least a batch ahead. Online with
+     * Endless-mode top-up: keeps Survival and Sudden Death a batch ahead. Online with
      * a provider it fetches 5 more AI questions in the background; otherwise
      * (or on failure) the local bank fills in — a run never starves.
      */
@@ -1844,7 +1865,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         .distinct().takeLast(40),
                 )
                     .onSuccess { qs ->
-                        if (quizMode == "survival") {
+                        if (endlessQuestionModeActive()) {
                             val loaded = questions.map { it.identity }.toSet()
                             val fresh = qs.filter {
                                 it.identity !in loaded && !SessionMemory.isQuestionSeen(it.text)
@@ -1858,7 +1879,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         survivalFetching = false
                     }
                     .onFailure {
-                        if (quizMode == "survival") appendLocalSurvivalBatch()
+                        if (endlessQuestionModeActive()) appendLocalSurvivalBatch()
                         survivalFetching = false
                     }
             }
@@ -1892,6 +1913,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizNewRecord = recordsStore.submitSurvival(score)
         lastDailyBonus = 0
         lastBossBonus = 0
+        lastSuddenDeathBonus = 0
         captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
         freezeQuizClock()
         quizCompleteEntranceGate.armForCompletedQuiz()
@@ -1931,6 +1953,86 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
 
+    /** Ends on the first miss and banks one extra 10 XP for every correct answer. */
+    fun finishSuddenDeath() {
+        if (quizMode != SuddenDeath.MODE) return
+        quizMode = SuddenDeath.DONE_MODE
+        activeSessionStore.clear()
+        val answered = questions.take(userAnswers.size)
+        val finishedAnswers = userAnswers
+        val finishedDifficulty = quizDifficulty
+        val bonusXp = SuddenDeath.bonusXp(score)
+        val beforeStats = quizStats
+        val beforeBonusXp = dailyStore.totalBonusXp()
+        val beforeAchievements = achievementsFor(beforeStats)
+        val afterStats = beforeStats.record(
+            difficulty = finishedDifficulty,
+            questions = answered,
+            userAnswers = finishedAnswers,
+            bonusXpEarned = bonusXp,
+        )
+        currentQuestionIndex = (userAnswers.size - 1).coerceAtLeast(0)
+        questions = answered.ifEmpty { questions.take(1) }
+        scope.launch {
+            statsStore.record(
+                difficulty = finishedDifficulty,
+                questions = answered,
+                userAnswers = finishedAnswers,
+                bonusXpEarned = bonusXp,
+            )
+            quizStats = statsStore.get()
+            NazoWidgetProvider.refreshAll(context.applicationContext)
+        }
+        quizPrevBest = recordsStore.suddenDeathBest()
+        quizNewRecord = recordsStore.submitSuddenDeath(score)
+        lastDailyBonus = 0
+        lastBossBonus = 0
+        lastSuddenDeathBonus = bonusXp
+        captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
+        freezeQuizClock()
+        quizCompleteEntranceGate.armForCompletedQuiz()
+        replace(Screen.Results)
+    }
+
+    fun startSuddenDeath(topic: String, difficulty: String) {
+        clearChallengePack()
+        clearFriendlyRival()
+        themePrefs.lastMode = NazoMode.SUDDEN_DEATH.name
+        isDailyQuiz = false
+        quizMode = SuddenDeath.MODE
+        bossEnabled = false
+        survivalWrongs = 0
+        survivalFetching = false
+        quizDifficulty = difficulty
+        restartQuizClock()
+        if (isOfflineMode) {
+            runLocal(topic, difficulty, SuddenDeath.INITIAL_BATCH_SIZE)
+            return
+        }
+        if (networkOffline) {
+            offlineDialogMode = StartupMode.OFFLINE
+            runLocal(topic, difficulty, SuddenDeath.INITIAL_BATCH_SIZE)
+            return
+        }
+        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
+        val key = provider?.let { apiKeyStore.getKey(it) }
+        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
+        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
+            val req = GenerationRequest(
+                topic,
+                difficulty,
+                SuddenDeath.INITIAL_BATCH_SIZE,
+                provider,
+                key,
+                model,
+            )
+            generationRequest = req
+            launchGeneration(req)
+        } else {
+            runLocal(topic, difficulty, SuddenDeath.INITIAL_BATCH_SIZE)
+        }
+    }
+
     /** Ends a blitz run (time-up or pool exhausted): stats + most-in-60s record. */
     fun finishBlitz() {
         if (quizMode != "blitz") return // double-fire guard (time-up races an answer)
@@ -1955,6 +2057,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizNewRecord = recordsStore.submitBlitz(score)
         lastDailyBonus = 0
         lastBossBonus = 0
+        lastSuddenDeathBonus = 0
         captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
         freezeQuizClock()
         quizCompleteEntranceGate.armForCompletedQuiz()
@@ -1991,7 +2094,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // to per-question clocks and Guessing rounds instead.
         blitzDeadline = SystemClock.elapsedRealtime() + 60_000L
         quizProgressionGate.startSession()
-        navigate(Screen.Quiz)
+        if (navigationStack.last() == Screen.Results) replace(Screen.Quiz)
+        else navigate(Screen.Quiz)
     }
 
     fun startVersus(topic: String, difficulty: String, count: Int) {
@@ -2045,7 +2149,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun answer(ticket: QuizProgressionTicket, isCorrect: Boolean, selected: String?) {
         // A finished run's screen can still fire one queued answer during the
         // exit transition (blitz auto-advance, double-tap) — ignore it.
-        if (quizMode == "blitz-done" || quizMode == "survival-done") return
+        if (
+            quizMode == "blitz-done" ||
+            quizMode == "survival-done" ||
+            quizMode == SuddenDeath.DONE_MODE
+        ) return
         val currentStage = if (quizMode == "versus") versusStage else 0
         if (!quizProgressionGate.tryConsume(ticket, currentStage, currentQuestionIndex)) return
         // Anti-repeat: the moment a question is answered (right OR wrong)
@@ -2064,6 +2172,28 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         userAnswers = userAnswers + selected
         if (isCorrect) score++
+
+        // ---- SUDDEN DEATH: one miss ends the streak ----
+        if (quizMode == SuddenDeath.MODE) {
+            if (SuddenDeath.runEnds(isCorrect)) {
+                finishSuddenDeath()
+                return
+            }
+            if (currentQuestionIndex >= questions.size - 3) survivalTopUp()
+            if (currentQuestionIndex < questions.lastIndex) {
+                currentQuestionIndex++
+                restartQuestionClock()
+            } else {
+                appendLocalSurvivalBatch()
+                if (currentQuestionIndex < questions.lastIndex) {
+                    currentQuestionIndex++
+                    restartQuestionClock()
+                } else {
+                    finishSuddenDeath()
+                }
+            }
+            return
+        }
 
         // ---- SURVIVAL: 3 lives, endless horizon ----
         if (quizMode == "survival") {
@@ -2207,6 +2337,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 0
             }
             lastBossBonus = bossBonus
+            lastSuddenDeathBonus = 0
             freezeQuizClock()
             lastRivalGhostResult = activeRivalSetup?.let { setup ->
                 rivalGhostStore.submit(
@@ -2623,7 +2754,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         val nowEpoch = System.currentTimeMillis()
         when {
             (currentScreen == Screen.Quiz || currentScreen == Screen.VersusHandoff) &&
-                questions.isNotEmpty() && quizMode !in setOf("survival-done", "blitz-done") -> {
+                questions.isNotEmpty() &&
+                quizMode !in setOf("survival-done", "blitz-done", SuddenDeath.DONE_MODE) -> {
                 val elapsed = quizElapsedBaseMs +
                     (nowElapsed - quizStartedAt).coerceAtLeast(0L)
                 activeSessionStore.save(
@@ -2814,6 +2946,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onStartGuessing = { topic, difficulty, rounds -> startGuessing(topic, difficulty, rounds) },
                         onStartSurvival = { topic, difficulty -> startSurvival(topic, difficulty) },
+                        onStartSuddenDeath = { topic, difficulty ->
+                            startSuddenDeath(topic, difficulty)
+                        },
                         onStartBlitz = { topic, difficulty -> startBlitz(topic, difficulty) },
                         onStartVersus = { topic, difficulty, count -> startVersus(topic, difficulty, count) },
                         dailyCompleted = dailyStore.isCompletedToday(),
@@ -3176,8 +3311,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         ),
                         hasBossFinale = bossEnabled && questions.isNotEmpty(),
                         bossBonusXp = BossQuestion.BONUS_XP,
-                        endless = quizMode == "survival",
-                        livesLeft = 3 - survivalWrongs,
+                        endless = endlessQuestionModeActive(),
+                        livesLeft = if (quizMode == SuddenDeath.MODE) {
+                            SuddenDeath.livesLeft(survivalWrongs)
+                        } else {
+                            3 - survivalWrongs
+                        },
+                        suddenDeath = quizMode == SuddenDeath.MODE,
                         playerLabel = if (quizMode == "versus") "P$versusStage" else null,
                         daily = isDailyQuiz,
                         blitzDeadlineMs = if (quizMode == "blitz") blitzDeadline else null,
@@ -3186,7 +3326,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         // Hearts settle at GRADE time (wrong pick / timeout),
                         // not at the Next tap — the chip drops at once and the
                         // fatal question's button can say "Finish Quiz".
-                        onLifeLost = { if (quizMode == "survival") survivalWrongs++ },
+                        onLifeLost = {
+                            if (quizMode == "survival" || quizMode == SuddenDeath.MODE) {
+                                survivalWrongs++
+                            }
+                        },
                         onQuestionGraded = { selected, timeUp, hintUsed, remainingFraction ->
                             val firstGrade = pendingQuizAnswer == null && !pendingQuizTimeUp
                             if (firstGrade && AdaptiveDifficulty.isAdaptive(quizDifficulty)) {
@@ -3244,6 +3388,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         daily = isDailyQuiz,
                         dailyBonusXp = lastDailyBonus,
                         bossBonusXp = lastBossBonus,
+                        suddenDeathBonusXp = lastSuddenDeathBonus,
                         adaptiveFinalDifficulty = adaptiveQuizState.tier.label.takeIf {
                             AdaptiveDifficulty.isAdaptive(quizDifficulty)
                         },
@@ -3257,6 +3402,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         ).size,
                         modeLabel = when (quizMode) {
                             "survival", "survival-done" -> "Survival"
+                            SuddenDeath.MODE, SuddenDeath.DONE_MODE -> SuddenDeath.LABEL
                             "blitz", "blitz-done" -> "Blitz"
                             else -> "Challenge Pack".takeIf { activeChallengePackId != null }
                         },
@@ -3266,8 +3412,23 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             quizCompleteEntranceGate.markEntranceStarted()
                         },
                         onPlayAnother = {
-                            ChallengePackCatalog.find(activeChallengePackId)?.let(::startChallengePack)
-                                ?: goHome()
+                            when (quizMode) {
+                                "survival", "survival-done" ->
+                                    startSurvival(homeTopic, quizDifficulty)
+                                SuddenDeath.MODE, SuddenDeath.DONE_MODE ->
+                                    startSuddenDeath(homeTopic, quizDifficulty)
+                                "blitz", "blitz-done" ->
+                                    startBlitz(homeTopic, homeDifficultyForMode(
+                                        NazoMode.BLITZ,
+                                        Difficulty.entries.firstOrNull {
+                                            it.label == homeDifficultyName ||
+                                                it.name == homeDifficultyName
+                                        } ?: Difficulty.MEDIUM,
+                                    ).label)
+                                else -> ChallengePackCatalog.find(activeChallengePackId)
+                                    ?.let(::startChallengePack)
+                                    ?: goHome()
+                            }
                         },
                         onPracticeMistakes = { startMistakeRematch() },
                         onReviewAnswers = { navigate(Screen.Review) },
@@ -3825,6 +3986,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             } else if (mode == "SURVIVAL") {
                                 homeMode = NazoMode.SURVIVAL.name
                                 startSurvival(topic, "Medium")
+                            } else if (mode == "SUDDEN_DEATH") {
+                                homeMode = NazoMode.SUDDEN_DEATH.name
+                                startSuddenDeath(topic, "Medium")
                             } else if (mode == "BLITZ") {
                                 homeMode = NazoMode.BLITZ.name
                                 startBlitz(topic, "Medium")

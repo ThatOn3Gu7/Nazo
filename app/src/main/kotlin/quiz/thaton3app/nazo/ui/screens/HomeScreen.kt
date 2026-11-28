@@ -148,7 +148,7 @@ internal enum class HomeCountControls { Questions, Rounds, None }
 internal fun homeCountControls(mode: NazoMode): HomeCountControls = when (mode) {
     NazoMode.QUIZ, NazoMode.VERSUS -> HomeCountControls.Questions
     NazoMode.GUESSING -> HomeCountControls.Rounds
-    NazoMode.SURVIVAL, NazoMode.BLITZ -> HomeCountControls.None
+    NazoMode.SURVIVAL, NazoMode.SUDDEN_DEATH, NazoMode.BLITZ -> HomeCountControls.None
 }
 
 internal enum class HomePracticeSurface { Hidden, Clear, Action }
@@ -192,13 +192,14 @@ internal fun homeDifficultyForMode(mode: NazoMode, difficulty: Difficulty): Diff
  */
 internal fun homeLaunchUsesPortal(mode: NazoMode, offline: Boolean): Boolean = when (mode) {
     NazoMode.BLITZ -> true // Always local, even while the app is online.
-    NazoMode.QUIZ, NazoMode.SURVIVAL, NazoMode.VERSUS -> offline
+    NazoMode.QUIZ, NazoMode.SURVIVAL, NazoMode.SUDDEN_DEATH, NazoMode.VERSUS -> offline
     NazoMode.GUESSING -> false
 }
 
 internal fun homePrimaryLaunchLabel(mode: NazoMode, offline: Boolean): String = when (mode) {
     NazoMode.GUESSING -> "Start Guessing Game"
     NazoMode.SURVIVAL -> "Start Survival Run"
+    NazoMode.SUDDEN_DEATH -> "Enter Sudden Death"
     NazoMode.BLITZ -> "Start 60-Second Blitz"
     NazoMode.VERSUS -> "Start Versus Match"
     NazoMode.QUIZ -> if (offline) "Generate Quiz" else "Generate AI Quiz"
@@ -217,6 +218,7 @@ internal fun challengeSummary(
         NazoMode.QUIZ, NazoMode.VERSUS -> formatCount(questionCount, "question")
         NazoMode.GUESSING -> formatCount(guessingRounds, "round")
         NazoMode.SURVIVAL -> "endless run"
+        NazoMode.SUDDEN_DEATH -> "one-life streak"
         NazoMode.BLITZ -> "60-second run"
     }
     return "${difficulty.label} • $detail"
@@ -250,6 +252,7 @@ internal fun quizCollectionDetail(collection: QuizCollection): String {
         NazoMode.GUESSING.name ->
             "${collection.amount} round${if (collection.amount == 1) "" else "s"}"
         NazoMode.SURVIVAL.name -> "Endless"
+        NazoMode.SUDDEN_DEATH.name -> "One life"
         NazoMode.BLITZ.name -> "60 seconds"
         else -> ""
     }
@@ -341,6 +344,7 @@ fun HomeScreen(
     onSaveCollection: (QuizCollectionSetup) -> Unit = {},
     onStartGuessing: (topic: String, difficulty: String, rounds: Int) -> Unit = { _, _, _ -> },
     onStartSurvival: (topic: String, difficulty: String) -> Unit = { _, _ -> },
+    onStartSuddenDeath: (topic: String, difficulty: String) -> Unit = { _, _ -> },
     onStartBlitz: (topic: String, difficulty: String) -> Unit = { _, _ -> },
     onStartVersus: (topic: String, difficulty: String, count: Int) -> Unit = { _, _, _ -> },
     configuredProviders: List<String> = emptyList(),
@@ -606,6 +610,7 @@ fun HomeScreen(
                 when (nazoMode) {
                     NazoMode.GUESSING -> onStartGuessing(topic, difficulty.label, guessingRounds)
                     NazoMode.SURVIVAL -> onStartSurvival(topic, difficulty.label)
+                    NazoMode.SUDDEN_DEATH -> onStartSuddenDeath(topic, difficulty.label)
                     NazoMode.BLITZ -> onStartBlitz(topic, difficulty.label)
                     NazoMode.VERSUS -> onStartVersus(topic, difficulty.label, questionCount)
                     else -> onStartQuiz(topic, difficulty.label, questionCount)
@@ -912,6 +917,7 @@ fun HomeScreen(
                 when (nazoMode) {
                     NazoMode.GUESSING -> onStartGuessing(topic, difficulty.label, guessingRounds)
                     NazoMode.SURVIVAL -> onStartSurvival(topic, difficulty.label)
+                    NazoMode.SUDDEN_DEATH -> onStartSuddenDeath(topic, difficulty.label)
                     NazoMode.BLITZ -> onStartBlitz(topic, difficulty.label)
                     NazoMode.VERSUS -> onStartVersus(topic, difficulty.label, questionCount)
                     else -> onStartQuiz(topic, difficulty.label, questionCount)
@@ -1001,7 +1007,7 @@ fun HomeScreen(
                     NazoSheetHeader(
                         icon = Icons.Filled.SportsEsports,
                         title = "Choose a game mode",
-                        subtitle = "Five ways to play, one Nazo identity",
+                        subtitle = "Six ways to play, one Nazo identity",
                     )
                     Spacer(Modifier.height(16.dp))
                     NazoMode.entries.forEach { candidate ->
@@ -1880,6 +1886,7 @@ private val MODE_ICONS = mapOf(
     NazoMode.QUIZ to Icons.Filled.Quiz,
     NazoMode.GUESSING to Icons.Filled.ImageSearch,
     NazoMode.SURVIVAL to Icons.Filled.Whatshot,
+    NazoMode.SUDDEN_DEATH to Icons.Filled.HeartBroken,
     NazoMode.BLITZ to Icons.Filled.Timer,
     NazoMode.VERSUS to Icons.Filled.Groups,
 )
@@ -2170,6 +2177,31 @@ private fun ModeSignature(mode: NazoMode) {
                             modifier = Modifier.size(17.dp),
                         )
                     }
+                }
+            }
+            NazoMode.SUDDEN_DEATH -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "ONE LIFE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoError,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Favorite,
+                        contentDescription = null,
+                        tint = NazoError,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "2× XP",
+                        color = NazoPrimary,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp,
+                    )
                 }
             }
             NazoMode.BLITZ -> Row(verticalAlignment = Alignment.CenterVertically) {

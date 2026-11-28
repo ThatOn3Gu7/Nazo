@@ -17,6 +17,7 @@ class HomeModeControlsTest {
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.VERSUS))
         assertEquals(HomeCountControls.Rounds, homeCountControls(NazoMode.GUESSING))
         assertEquals(HomeCountControls.None, homeCountControls(NazoMode.SURVIVAL))
+        assertEquals(HomeCountControls.None, homeCountControls(NazoMode.SUDDEN_DEATH))
         assertEquals(HomeCountControls.None, homeCountControls(NazoMode.BLITZ))
     }
 
@@ -25,12 +26,14 @@ class HomeModeControlsTest {
         // Offline question modes can reveal ready local content directly.
         assertTrue(homeLaunchUsesPortal(NazoMode.QUIZ, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = true))
+        assertTrue(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.VERSUS, offline = true))
 
         // Their online path may need AI Loading, which is already the correct
         // and informative destination; never queue the portal in front of it.
         assertFalse(homeLaunchUsesPortal(NazoMode.QUIZ, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = false))
+        assertFalse(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.VERSUS, offline = false))
 
         // Blitz is always local. Guessing always has its own preparation flow.
@@ -136,6 +139,10 @@ class HomeModeControlsTest {
             "Survival • Medium • Endless",
             quizCollectionDetail(collection("SURVIVAL", 0)),
         )
+        assertEquals(
+            "Sudden Death • Medium • One life",
+            quizCollectionDetail(collection("SUDDEN_DEATH", 0)),
+        )
         assertEquals("Blitz • Medium • 60 seconds", quizCollectionDetail(collection("BLITZ", 0)))
     }
 
@@ -160,6 +167,7 @@ class HomeModeControlsTest {
         assertEquals("Generate Quiz", homePrimaryLaunchLabel(NazoMode.QUIZ, offline = true))
         assertEquals("Start Guessing Game", homePrimaryLaunchLabel(NazoMode.GUESSING, false))
         assertEquals("Start Survival Run", homePrimaryLaunchLabel(NazoMode.SURVIVAL, false))
+        assertEquals("Enter Sudden Death", homePrimaryLaunchLabel(NazoMode.SUDDEN_DEATH, false))
         assertEquals("Start 60-Second Blitz", homePrimaryLaunchLabel(NazoMode.BLITZ, false))
         assertEquals("Start Versus Match", homePrimaryLaunchLabel(NazoMode.VERSUS, false))
     }
@@ -185,6 +193,10 @@ class HomeModeControlsTest {
         assertEquals(
             "Otaku Master • endless run",
             challengeSummary(NazoMode.SURVIVAL, Difficulty.OTAKU_MASTER, 5, 3),
+        )
+        assertEquals(
+            "Hard • one-life streak",
+            challengeSummary(NazoMode.SUDDEN_DEATH, Difficulty.HARD, 5, 3),
         )
         assertEquals(
             "Easy • 60-second run",

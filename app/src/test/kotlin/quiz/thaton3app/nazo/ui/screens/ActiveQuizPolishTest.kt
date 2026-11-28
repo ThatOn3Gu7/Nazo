@@ -165,7 +165,7 @@ class ActiveQuizPolishTest {
     }
 
     @Test
-    fun survivalLifeLossJoinsOnlyARevealedMissOutcome() {
+    fun lifeLossJoinsOnlyARevealedMissInLifeBasedModes() {
         assertEquals(
             2,
             survivalLifeLossRemaining(
@@ -190,6 +190,15 @@ class ActiveQuizPolishTest {
                 correct = false,
                 livesLeft = 2,
             )
+        )
+        assertEquals(
+            0,
+            survivalLifeLossRemaining(
+                presentation = GameplayPresentation.SUDDEN_DEATH,
+                revealed = true,
+                correct = false,
+                livesLeft = 0,
+            ),
         )
         assertNull(
             survivalLifeLossRemaining(

@@ -19,6 +19,10 @@ class GameplayAtmosphereTest {
             gameplayAtmosphereKind(GameplayPresentation.SURVIVAL),
         )
         assertEquals(
+            GameplayAtmosphereKind.SuddenDeath,
+            gameplayAtmosphereKind(GameplayPresentation.SUDDEN_DEATH),
+        )
+        assertEquals(
             GameplayAtmosphereKind.Blitz,
             gameplayAtmosphereKind(GameplayPresentation.BLITZ),
         )

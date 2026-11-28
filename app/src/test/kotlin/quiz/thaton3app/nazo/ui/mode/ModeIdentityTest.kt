@@ -24,7 +24,14 @@ class ModeIdentityTest {
         assertEquals(GameplayPresentation.QUIZ, gameplayPresentation(false, false, null))
         assertEquals(GameplayPresentation.VERSUS, gameplayPresentation(false, false, "P1"))
         assertEquals(GameplayPresentation.SURVIVAL, gameplayPresentation(true, false, null))
-        assertEquals(GameplayPresentation.BLITZ, gameplayPresentation(true, true, "P2"))
+        assertEquals(
+            GameplayPresentation.SUDDEN_DEATH,
+            gameplayPresentation(true, false, null, suddenDeath = true),
+        )
+        assertEquals(
+            GameplayPresentation.BLITZ,
+            gameplayPresentation(true, true, "P2", suddenDeath = true),
+        )
     }
 
     @Test

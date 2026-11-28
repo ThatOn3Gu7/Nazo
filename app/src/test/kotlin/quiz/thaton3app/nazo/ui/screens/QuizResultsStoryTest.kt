@@ -121,6 +121,28 @@ class QuizResultsStoryTest {
     }
 
     @Test
+    fun suddenDeathResultReportsTheStreakAndOffersARealRetryPath() {
+        assertEquals(
+            "SUDDEN DEATH REPORT",
+            quizResultEyebrow(daily = false, modeLabel = "Sudden Death"),
+        )
+        assertEquals(
+            "One strike. 7 cleared.",
+            quizResultHeading(
+                daily = false,
+                modeLabel = "Sudden Death",
+                difficulty = "Hard",
+                score = 7,
+            ),
+        )
+        assertFalse(quizResultReturnsHome(daily = false, modeLabel = "Sudden Death"))
+        assertEquals(
+            "Risk Another Run",
+            quizResultReturnLabel(daily = false, modeLabel = "Sudden Death"),
+        )
+    }
+
+    @Test
     fun curatedPackResultKeepsItsOwnIdentityAndReplayAction() {
         assertEquals(
             "CURATED PACK REPORT",

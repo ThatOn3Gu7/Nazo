@@ -29,6 +29,7 @@ class RewardConstellationTest {
             isNewRecord = true,
             dailyBonusXp = 50,
             bossBonusXp = 20,
+            suddenDeathBonusXp = 40,
         )
 
         assertEquals(95, summary.xpEarned)
@@ -42,6 +43,7 @@ class RewardConstellationTest {
                 RewardConstellationNodeKind.Record,
                 RewardConstellationNodeKind.DailyBonus,
                 RewardConstellationNodeKind.BossBonus,
+                RewardConstellationNodeKind.SuddenDeathBonus,
                 RewardConstellationNodeKind.StreakShield,
             ),
             summary.nodes.map { it.kind },

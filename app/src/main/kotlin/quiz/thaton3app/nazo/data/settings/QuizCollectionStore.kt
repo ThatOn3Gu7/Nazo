@@ -34,7 +34,14 @@ object QuizCollectionPolicy {
     const val MAX_COLLECTIONS = 8
     private const val MAX_TOPIC_LENGTH = 120
 
-    private val modes = setOf("QUIZ", "GUESSING", "SURVIVAL", "BLITZ", "VERSUS")
+    private val modes = setOf(
+        "QUIZ",
+        "GUESSING",
+        "SURVIVAL",
+        "SUDDEN_DEATH",
+        "BLITZ",
+        "VERSUS",
+    )
     private val difficulties = listOf("Easy", "Medium", "Hard", "Otaku Master", "Adaptive")
 
     fun normalize(setup: QuizCollectionSetup): QuizCollectionSetup {

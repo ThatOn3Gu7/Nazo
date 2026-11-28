@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
@@ -248,7 +249,10 @@ internal fun survivalLifeLossRemaining(
     correct: Boolean,
     livesLeft: Int,
 ): Int? = if (
-    presentation == GameplayPresentation.SURVIVAL && revealed && !correct
+    presentation in setOf(
+        GameplayPresentation.SURVIVAL,
+        GameplayPresentation.SUDDEN_DEATH,
+    ) && revealed && !correct
 ) {
     livesLeft.coerceIn(0, 3)
 } else {
@@ -617,9 +621,11 @@ internal fun ActiveQuizScreen(
     /** True throughout a finite run whose final waypoint is a Boss question. */
     hasBossFinale: Boolean = false,
     bossBonusXp: Int = 0,
-    // Survival mode: header shows lives instead of "x of y" / progress.
+    // Endless modes show lives instead of "x of y" / finite progress.
     endless: Boolean = false,
     livesLeft: Int = 0,
+    /** Hardcore one-life endless run. Hints are disabled and the first miss is fatal. */
+    suddenDeath: Boolean = false,
     // Versus mode: whose turn it is ("P1" / "P2"), shown as a header badge.
     playerLabel: String? = null,
     // Daily Challenge: a header badge marking the once-a-day run.
@@ -689,6 +695,7 @@ internal fun ActiveQuizScreen(
         endless = endless,
         blitz = isBlitz,
         playerLabel = playerLabel,
+        suddenDeath = suddenDeath,
     )
     val secondsPerQuestion = AccessibilityPolicy.seconds(
         QuizEngine.specFor(difficulty).secondsPerQuestion,
@@ -1075,6 +1082,7 @@ internal fun ActiveQuizScreen(
                         text = buildString {
                             when (presentation) {
                                 GameplayPresentation.SURVIVAL -> append("SURVIVAL • ")
+                                GameplayPresentation.SUDDEN_DEATH -> append("SUDDEN DEATH • ")
                                 GameplayPresentation.BLITZ -> append("BLITZ • ")
                                 GameplayPresentation.VERSUS -> append("HEAD-TO-HEAD • ")
                                 GameplayPresentation.QUIZ -> Unit
@@ -1146,7 +1154,7 @@ internal fun ActiveQuizScreen(
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                if (landscape) {
+                if (landscape && !suddenDeath) {
                     Spacer(Modifier.width(8.dp))
                     if (letterHint != null) {
                         HintRevealPill(text = "Starts with \u201C${letterHint.orEmpty()}\u201D")
@@ -1173,12 +1181,13 @@ internal fun ActiveQuizScreen(
             }
 
             when (presentation) {
-                GameplayPresentation.SURVIVAL -> {
+                GameplayPresentation.SURVIVAL, GameplayPresentation.SUDDEN_DEATH -> {
                     Spacer(Modifier.height(chromeGap))
                     SurvivalStatusPanel(
                         livesLeft = livesLeft,
                         seconds = remainingSeconds,
                         motionAllowed = motionAllowed,
+                        suddenDeath = presentation == GameplayPresentation.SUDDEN_DEATH,
                         modifier = Modifier.questionStageEntrance(
                             questionIndex = currentQuestionIndex,
                             layer = QuestionEntranceLayer.Timer,
@@ -1380,7 +1389,7 @@ internal fun ActiveQuizScreen(
             // Portrait keeps the full lifeline row. Landscape moves the same
             // controls into the header so question and answer panes receive the
             // remaining height instead of being squeezed below another row.
-            if (!landscape) {
+            if (!landscape && !suddenDeath) {
                 Spacer(Modifier.height(chromeGap))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1493,6 +1502,8 @@ internal fun ActiveQuizScreen(
                                         GameplayPresentation.SURVIVAL -> NazoError.copy(
                                             alpha = 0.14f + survivalDanger(livesLeft).intensity * 0.34f
                                         )
+                                        GameplayPresentation.SUDDEN_DEATH ->
+                                            NazoError.copy(alpha = 0.48f)
                                         GameplayPresentation.BLITZ -> NazoPrimary.copy(alpha = 0.34f)
                                         GameplayPresentation.VERSUS -> NazoPrimary.copy(alpha = 0.26f)
                                         GameplayPresentation.QUIZ -> Color.Transparent
@@ -1718,6 +1729,7 @@ internal fun ActiveQuizScreen(
                                             daily && currentQuestionIndex == totalQuestions - 1 ->
                                                 "Clear Daily Ladder"
                                             bossFinale -> "Complete Boss Finale"
+                                            suddenDeath && livesLeft <= 0 -> "End Run"
                                             (!endless && currentQuestionIndex == totalQuestions - 1) ||
                                                 (endless && livesLeft <= 0) -> "Finish Quiz"
                                             else -> "Next Question"
@@ -1948,6 +1960,7 @@ private fun SurvivalStatusPanel(
     livesLeft: Int,
     seconds: Int,
     motionAllowed: Boolean,
+    suddenDeath: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val danger = survivalDanger(livesLeft)
@@ -1991,26 +2004,31 @@ private fun SurvivalStatusPanel(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "SURVIVAL",
+                text = if (suddenDeath) "SUDDEN DEATH" else "SURVIVAL",
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoError,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.1.sp,
             )
             Text(
-                text = survivalDangerLabel(livesLeft),
+                text = if (suddenDeath) {
+                    if (livesLeft > 0) "One mistake ends the run • 2× XP" else "Run over"
+                } else {
+                    survivalDangerLabel(livesLeft)
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = NazoTextSecondary,
                 fontWeight = if (livesLeft <= 1) FontWeight.Bold else FontWeight.Normal,
             )
         }
+        val maximumLives = if (suddenDeath) 1 else 3
         Row(
             modifier = Modifier.semantics {
-                contentDescription = "${livesLeft.coerceIn(0, 3)} lives remaining"
+                contentDescription = "${livesLeft.coerceIn(0, maximumLives)} lives remaining"
             },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            repeat(3) { index ->
+            repeat(maximumLives) { index ->
                 val alive = index < livesLeft
                 AnimatedContent(
                     targetState = alive,
@@ -2254,6 +2272,8 @@ private fun ModeQuestionKicker(
     val (icon, text) = when (presentation) {
         GameplayPresentation.SURVIVAL -> Icons.Filled.Whatshot to
             if (livesLeft <= 1) "LAST LIFE • STAY ALIVE" else "STAY ALIVE"
+        GameplayPresentation.SUDDEN_DEATH -> Icons.Filled.HeartBroken to
+            "ONE LIFE • NO HINTS • 2× XP"
         GameplayPresentation.BLITZ -> Icons.Filled.Bolt to "QUICK READ • KEEP MOVING"
         GameplayPresentation.VERSUS -> Icons.Filled.Groups to
             "${playerLabel.orEmpty()} • LOCK IN YOUR ANSWER"

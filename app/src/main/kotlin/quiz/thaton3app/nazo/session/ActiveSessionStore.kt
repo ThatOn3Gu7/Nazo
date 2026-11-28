@@ -11,6 +11,7 @@ import quiz.thaton3app.nazo.data.AdaptiveQuizState
 import quiz.thaton3app.nazo.data.AdaptiveReason
 import quiz.thaton3app.nazo.data.AdaptiveTier
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
 import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
 import quiz.thaton3app.nazo.records.RivalGhostPolicy
@@ -256,7 +257,7 @@ internal object ActiveSessionJson {
     )
 
     private fun validateQuiz(s: ActiveQuizSession) {
-        require(s.mode in setOf("normal", "survival", "blitz", "versus"))
+        require(s.mode in setOf("normal", "survival", SuddenDeath.MODE, "blitz", "versus"))
         require(s.questions.isNotEmpty() && s.questions.size <= MAX_QUESTIONS)
         require(s.currentQuestionIndex in s.questions.indices)
         require(s.userAnswers.size == s.currentQuestionIndex)
@@ -294,6 +295,7 @@ internal object ActiveSessionJson {
         require(s.questionRemainingMs in 0L..MAX_TIMER_MS)
         require(s.quizElapsedMs in 0L..MAX_TIMER_MS)
         require(s.survivalWrongs in 0..3)
+        if (s.mode == SuddenDeath.MODE) require(s.survivalWrongs in 0..1)
         require(s.blitzRemainingMs in 0L..MAX_TIMER_MS)
         require(s.versusStage in 1..2)
         require(s.versusP1Answers.size <= s.questions.size)

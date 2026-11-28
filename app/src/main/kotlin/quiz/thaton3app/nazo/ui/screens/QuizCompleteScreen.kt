@@ -106,6 +106,7 @@ internal fun mistakeRematchLabel(mistakeCount: Int): String =
 internal fun quizResultEyebrow(daily: Boolean, modeLabel: String?): String = when {
     daily -> "DAILY LADDER"
     modeLabel == "Survival" -> "SURVIVAL REPORT"
+    modeLabel == "Sudden Death" -> "SUDDEN DEATH REPORT"
     modeLabel == "Blitz" -> "60-SECOND REPORT"
     modeLabel == "Challenge Pack" -> "CURATED PACK REPORT"
     else -> "FOCUSED QUIZ"
@@ -119,6 +120,7 @@ internal fun quizResultHeading(
 ): String = when {
     daily -> "Daily Ladder Cleared"
     modeLabel == "Survival" -> "Run over — you survived $score!"
+    modeLabel == "Sudden Death" -> "One strike. $score cleared."
     modeLabel == "Blitz" -> "Time's up!"
     modeLabel == "Challenge Pack" -> "Challenge Pack Complete"
     difficulty == "Practice" -> "Practice Complete"
@@ -127,11 +129,12 @@ internal fun quizResultHeading(
 }
 
 internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean =
-    daily || modeLabel !in setOf("Survival", "Blitz", "Challenge Pack")
+    daily || modeLabel !in setOf("Survival", "Sudden Death", "Blitz", "Challenge Pack")
 
 internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String = when {
     quizResultReturnsHome(daily, modeLabel) -> "Back to Home"
     modeLabel == "Survival" -> "Try Survival Again"
+    modeLabel == "Sudden Death" -> "Risk Another Run"
     modeLabel == "Blitz" -> "Run Another Blitz"
     modeLabel == "Challenge Pack" -> "Replay This Pack"
     else -> "Back to Home"
@@ -149,14 +152,15 @@ fun QuizCompleteScreen(
     daily: Boolean = false,
     dailyBonusXp: Int = 0,
     bossBonusXp: Int = 0,
+    suddenDeathBonusXp: Int = 0,
     adaptiveFinalDifficulty: String? = null,
     adaptiveAdjustmentCount: Int = 0,
     progressionReward: ProgressionReward? = null,
     rivalGhostResult: RivalGhostResult? = null,
     challengePackResult: ChallengePackResult? = null,
     mistakeCount: Int = 0,
-    // "Survival" | "Blitz" | null (normal quiz). Adjusts the heading and the
-    // personal-best caption: those modes track a COUNT (longest run / most
+    // "Survival" | "Sudden Death" | "Blitz" | null (normal quiz). Adjusts the
+    // heading and personal-best caption: these modes track a COUNT (streak / most
     // correct in 60s) in bestPercent's slot, not a percentage.
     modeLabel: String? = null,
     /** True only for the first presentation immediately after gameplay ends. */
@@ -181,7 +185,8 @@ fun QuizCompleteScreen(
         quizResultStoryInitialStage(ownsEntranceSequence, reduceMotion)
     }
     val runEntranceSequence = initialStoryStage == QuizResultStoryStage.Arriving
-    val hasRewards = isNewRecord || dailyBonusXp > 0 || bossBonusXp > 0 || progressionReward != null
+    val hasRewards = isNewRecord || dailyBonusXp > 0 || bossBonusXp > 0 ||
+        suddenDeathBonusXp > 0 || progressionReward != null
     val hasAchievementStamp = progressionReward?.unlockedAchievementTitles?.isNotEmpty() == true
     val timeline = remember(hasRewards) { quizResultStoryTimeline(hasRewards) }
     var storyStage by remember { mutableStateOf(initialStoryStage) }
@@ -352,6 +357,8 @@ fun QuizCompleteScreen(
                                     text = when {
                                         daily -> "Best Daily ladder: $bestPercent%"
                                         modeLabel == "Survival" -> "Longest run: $bestPercent correct"
+                                        modeLabel == "Sudden Death" ->
+                                            "Best clean streak: $bestPercent correct"
                                         modeLabel == "Blitz" -> "Best blitz: $bestPercent correct"
                                         modeLabel == "Challenge Pack" -> "Previous pack best: $bestPercent%"
                                         else -> "Personal best on $difficulty: $bestPercent%"
@@ -371,6 +378,7 @@ fun QuizCompleteScreen(
                     motionAllowed = runEntranceSequence,
                     modeLabel = modeLabel,
                     totalQuestions = totalQuestions,
+                    score = score,
                     timeSpent = timeSpent,
                     elapsedMillis = elapsedMillis,
                     accuracy = accuracy,
@@ -431,6 +439,7 @@ fun QuizCompleteScreen(
                             isNewRecord = isNewRecord,
                             dailyBonusXp = dailyBonusXp,
                             bossBonusXp = bossBonusXp,
+                            suddenDeathBonusXp = suddenDeathBonusXp,
                             progressionReward = progressionReward,
                             animateEntrance = ownsEntranceSequence,
                         )
@@ -581,6 +590,7 @@ private fun ResultBreakdownChapter(
     motionAllowed: Boolean,
     modeLabel: String?,
     totalQuestions: Int,
+    score: Int,
     timeSpent: String,
     elapsedMillis: Long,
     accuracy: Int,
@@ -597,6 +607,11 @@ private fun ResultBreakdownChapter(
         "Survival" -> listOf(
             ResultStat(Icons.Outlined.Timer, "Run time", timeSpent),
             ResultStat(Icons.Outlined.TrackChanges, "Accuracy", "$accuracy%"),
+            ResultStat(Icons.Outlined.Speed, "Avg pace", pace),
+        )
+        "Sudden Death" -> listOf(
+            ResultStat(Icons.Outlined.Timer, "Run time", timeSpent),
+            ResultStat(Icons.Outlined.Whatshot, "Clean streak", "$score"),
             ResultStat(Icons.Outlined.Speed, "Avg pace", pace),
         )
         else -> listOf(
@@ -714,6 +729,7 @@ private fun ResultRewardsChapter(
     isNewRecord: Boolean,
     dailyBonusXp: Int,
     bossBonusXp: Int,
+    suddenDeathBonusXp: Int,
     progressionReward: ProgressionReward?,
     animateEntrance: Boolean,
 ) {
@@ -723,6 +739,7 @@ private fun ResultRewardsChapter(
         isNewRecord = isNewRecord,
         dailyBonusXp = dailyBonusXp,
         bossBonusXp = bossBonusXp,
+        suddenDeathBonusXp = suddenDeathBonusXp,
     )
 }
 
@@ -808,6 +825,11 @@ private fun ScoreCardContent(
             score >= 7 -> "You held the line. One more run could push the record further."
             else -> "Three lives go quickly — steady reads will carry the next run farther."
         }
+        "Sudden Death" -> when {
+            score >= 10 -> "Untouchable. Ten clean clears under one-strike pressure."
+            score >= 5 -> "You walked the edge and kept a disciplined streak alive."
+            else -> "One miss ends everything. Read cleanly and risk another run."
+        }
         "Blitz" -> when {
             score >= 12 -> "Fast and accurate — you found a strong rhythm against the clock."
             score >= 6 -> "Good pace. Quicker decisions will open up the next sprint."
@@ -823,6 +845,7 @@ private fun ScoreCardContent(
 
     val icon = when (modeLabel) {
         "Survival" -> Icons.Outlined.LocalFireDepartment
+        "Sudden Death" -> Icons.Outlined.HeartBroken
         "Blitz" -> Icons.Outlined.Bolt
         else -> if (isSuccess) Icons.Outlined.EmojiEvents else Icons.Outlined.FitnessCenter
     }
@@ -915,6 +938,7 @@ private fun ScoreCardContent(
         Text(
             text = when (modeLabel) {
                 "Survival" -> "QUESTIONS SURVIVED"
+                "Sudden Death" -> "CLEAN ANSWERS"
                 "Blitz" -> "CORRECT IN 60 SECONDS"
                 else -> "ACCURACY"
             },
@@ -932,6 +956,7 @@ private fun ScoreCardContent(
             Text(
                 text = when (modeLabel) {
                     "Survival" -> "$animatedAccuracy% accuracy • $totalQuestions faced"
+                    "Sudden Death" -> "$score streak • 2× answer XP"
                     "Blitz" -> "$totalQuestions answered • $animatedAccuracy% accuracy"
                     else -> "$animatedScore / $totalQuestions Correct"
                 },

@@ -66,8 +66,8 @@ Build these in order because they form one clear journey from launch to learning
 
 ## Game modes
 
-29. **★ Mistake sprint** — **P1 · M** — A fast run made entirely from recent wrong answers.
-30. **Sudden death** — **P2 · S** — One wrong answer ends the run; score is the correct streak.
+29. **Mistake sprint** — **P1 · M** — A fast run made entirely from recent wrong answers. **Dropped as redundant with Next for you, Practice Your Misses, and Results rematches.**
+30. **Sudden death** — **P2 · S** — One wrong answer ends the run; score is the correct streak. **Implemented with one life, no hints, double answer XP, records, and dedicated achievements.**
 31. **Confidence mode** — **P2 · M** — Answer, then rate confidence so lucky guesses can be separated from mastery.
 32. **Category climb** — **P2 · L** — Clear themed tiers from broad knowledge to specialist questions.
 33. **Reverse quiz** — **P2 · M** — Show an answer or clue and choose the matching question, character, or series.

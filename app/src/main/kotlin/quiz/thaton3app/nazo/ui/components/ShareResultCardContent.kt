@@ -59,6 +59,11 @@ class ShareResultCardContent private constructor(
                     ShareResultCardStat("Accuracy", "$accuracy%"),
                     ShareResultCardStat("Time", resultCardDuration(elapsedMillis)),
                 )
+                ResultCardMode.SuddenDeath -> listOf(
+                    ShareResultCardStat("Clean streak", "$correct"),
+                    ShareResultCardStat("Rule", "One life"),
+                    ShareResultCardStat("Reward", "2× answer XP"),
+                )
                 ResultCardMode.Blitz -> listOf(
                     ShareResultCardStat("Answered", "$total"),
                     ShareResultCardStat("Accuracy", "$accuracy%"),
@@ -80,7 +85,9 @@ class ShareResultCardContent private constructor(
                     ShareResultCardStat("Time", resultCardDuration(elapsedMillis)),
                 )
             }
-            val countMode = mode == ResultCardMode.Survival || mode == ResultCardMode.Blitz
+            val countMode = mode == ResultCardMode.Survival ||
+                mode == ResultCardMode.SuddenDeath ||
+                mode == ResultCardMode.Blitz
             val headline = if (countMode) "$correct" else "$accuracy%"
             val caption = if (countMode) "correct" else "accuracy"
             return ShareResultCardContent(
@@ -191,6 +198,7 @@ private enum class ResultCardMode(
     Quiz("FOCUSED QUIZ", "Quiz complete", "a Quiz challenge"),
     Daily("DAILY LADDER", "Daily Ladder cleared", "the Daily Ladder"),
     Survival("SURVIVAL REPORT", "Survival run complete", "Survival"),
+    SuddenDeath("SUDDEN DEATH REPORT", "One strike ended the run", "Sudden Death"),
     Blitz("60-SECOND REPORT", "Blitz complete", "Blitz"),
     Practice("MISTAKE REMATCH", "Practice complete", "a Practice run"),
     Adaptive("ADAPTIVE QUIZ", "Adaptive quiz complete", "an Adaptive Quiz"),
@@ -203,6 +211,7 @@ private fun resultCardMode(
 ): ResultCardMode = when {
     daily -> ResultCardMode.Daily
     modeLabel.equals("Survival", ignoreCase = true) -> ResultCardMode.Survival
+    modeLabel.equals("Sudden Death", ignoreCase = true) -> ResultCardMode.SuddenDeath
     modeLabel.equals("Blitz", ignoreCase = true) -> ResultCardMode.Blitz
     difficulty.equals("Practice", ignoreCase = true) -> ResultCardMode.Practice
     difficulty.equals("Adaptive", ignoreCase = true) -> ResultCardMode.Adaptive

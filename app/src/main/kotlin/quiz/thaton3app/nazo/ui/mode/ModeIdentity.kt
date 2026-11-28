@@ -1,10 +1,11 @@
 package quiz.thaton3app.nazo.ui.mode
 
-/** The five play experiences exposed from Home. */
+/** The six play experiences exposed from Home. */
 enum class NazoMode(val label: String) {
     QUIZ("Quiz"),
     GUESSING("Guessing Game"),
     SURVIVAL("Survival"),
+    SUDDEN_DEATH("Sudden Death"),
     BLITZ("Blitz"),
     VERSUS("Versus"),
 }
@@ -42,6 +43,12 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
         description = "The pressure rises with every life you lose.",
         cues = listOf("3 lives", "Endless run"),
     )
+    NazoMode.SUDDEN_DEATH -> ModeIdentitySpec(
+        eyebrow = "NO SECOND CHANCES",
+        headline = "One mistake ends everything",
+        description = "Build the longest clean streak with no hints and earn double answer XP.",
+        cues = listOf("1 life", "2× answer XP"),
+    )
     NazoMode.BLITZ -> ModeIdentitySpec(
         eyebrow = "60-SECOND SPRINT",
         headline = "Answer fast. Keep moving.",
@@ -59,6 +66,7 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
 enum class GameplayPresentation {
     QUIZ,
     SURVIVAL,
+    SUDDEN_DEATH,
     BLITZ,
     VERSUS,
 }
@@ -68,8 +76,10 @@ fun gameplayPresentation(
     endless: Boolean,
     blitz: Boolean,
     playerLabel: String?,
+    suddenDeath: Boolean = false,
 ): GameplayPresentation = when {
     blitz -> GameplayPresentation.BLITZ
+    suddenDeath -> GameplayPresentation.SUDDEN_DEATH
     endless -> GameplayPresentation.SURVIVAL
     playerLabel != null -> GameplayPresentation.VERSUS
     else -> GameplayPresentation.QUIZ
@@ -130,12 +140,16 @@ fun mysteryRevealStage(remainingFraction: Float, revealed: Boolean = false): Mys
     }
 }
 
-fun questionTransitionDurationMs(presentation: GameplayPresentation): Int =
-    if (presentation == GameplayPresentation.BLITZ) 180 else 300
+fun questionTransitionDurationMs(presentation: GameplayPresentation): Int = when (presentation) {
+    GameplayPresentation.BLITZ -> 180
+    GameplayPresentation.SUDDEN_DEATH -> 220
+    else -> 300
+}
 
 fun questionTransitionSlideFraction(presentation: GameplayPresentation): Float = when (presentation) {
     GameplayPresentation.QUIZ -> 0.08f
     GameplayPresentation.SURVIVAL -> 0.08f
+    GameplayPresentation.SUDDEN_DEATH -> 0.11f
     GameplayPresentation.BLITZ -> 0.14f
     GameplayPresentation.VERSUS -> 0.06f
 }

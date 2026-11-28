@@ -47,10 +47,12 @@ import quiz.thaton3app.nazo.ui.theme.NazoPrimary
  * A run only counts as a NEW record when it strictly beats the stored best
  * and is above zero (no "New Record!" for a 0% first game).
  */
-class RecordsStore(context: Context) {
-
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences("nazo_records", Context.MODE_PRIVATE)
+class RecordsStore internal constructor(
+    private val prefs: SharedPreferences,
+) {
+    constructor(context: Context) : this(
+        context.getSharedPreferences("nazo_records", Context.MODE_PRIVATE),
+    )
 
     fun quizBestPercent(difficulty: String): Int =
         prefs.getInt("quiz_best_$difficulty", -1)
@@ -83,6 +85,20 @@ class RecordsStore(context: Context) {
         val prev = survivalBest()
         if (correct > prev) prefs.edit().putInt("survival_best", correct).apply()
         return correct > prev && correct > 0
+    }
+
+    // --- Sudden Death: longest correct streak before the first miss ---
+
+    fun suddenDeathBest(): Int = prefs.getInt("sudden_death_best", -1)
+
+    /** Persists even a zero-streak first attempt so its completion achievement is durable. */
+    fun submitSuddenDeath(correctStreak: Int): Boolean {
+        val safeStreak = correctStreak.coerceAtLeast(0)
+        val prev = suddenDeathBest()
+        if (safeStreak > prev) {
+            prefs.edit().putInt("sudden_death_best", safeStreak).apply()
+        }
+        return safeStreak > prev && safeStreak > 0
     }
 
     // --- Blitz mode: most correct answers inside the 60-second window ---
