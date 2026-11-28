@@ -1,5 +1,9 @@
 package quiz.thaton3app.nazo.ui.screens
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -34,7 +39,6 @@ import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,12 +48,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -66,6 +74,7 @@ import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
@@ -84,6 +93,28 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 // records, so guest answers never pollute the owner's numbers.
 // ---------------------------------------------------------------------------
 
+internal const val VersusHandoffWipeDurationMs = 760
+
+internal data class VersusHandoffVisualState(
+    val playerOneEmphasis: Float,
+    val playerTwoEmphasis: Float,
+    val wipeBoundaryFraction: Float,
+    val arrowOffsetFraction: Float,
+)
+
+internal fun versusHandoffVisualState(progress: Float): VersusHandoffVisualState {
+    val settled = progress.coerceIn(0f, 1f)
+    return VersusHandoffVisualState(
+        playerOneEmphasis = 1f - 0.72f * settled,
+        playerTwoEmphasis = 0.28f + 0.72f * settled,
+        wipeBoundaryFraction = 1.10f - 1.20f * settled,
+        arrowOffsetFraction = settled * 2f - 1f,
+    )
+}
+
+internal fun versusHandoffWipeDurationMillis(motionAllowed: Boolean): Int =
+    if (motionAllowed) VersusHandoffWipeDurationMs else 0
+
 /** Interstitial between the two turns: "pass the phone to Player 2". */
 @Composable
 fun VersusHandoffScreen(
@@ -92,77 +123,170 @@ fun VersusHandoffScreen(
     onPlayer2Ready: () -> Unit,
 ) {
     val context = LocalContext.current
+    val reduceMotion = rememberSystemReduceMotion()
+    var wipeCompleted by rememberSaveable { mutableStateOf(reduceMotion) }
+    val wipeProgress = remember {
+        Animatable(if (reduceMotion || wipeCompleted) 1f else 0f)
+    }
+    LaunchedEffect(reduceMotion, wipeCompleted) {
+        if (reduceMotion || wipeCompleted) {
+            wipeProgress.snapTo(1f)
+            wipeCompleted = true
+        } else {
+            wipeProgress.snapTo(0f)
+            wipeProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = versusHandoffWipeDurationMillis(motionAllowed = true),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+            wipeCompleted = true
+        }
+    }
+    val handoffState = versusHandoffVisualState(wipeProgress.value)
+    val playerOneColor = NazoTextSecondary
+    val playerTwoColor = NazoPrimary
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             // Reading scrim, same as the quiz screen: the pass-the-phone
             // instructions are a reading surface over the ambient layer.
-            .background(NazoBackground.copy(alpha = 0.9f))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 28.dp),
-        contentAlignment = Alignment.Center,
+            .background(NazoBackground.copy(alpha = 0.9f)),
     ) {
-        Column(
+        VersusHandoffWipe(
+            state = handoffState,
+            playerOneColor = playerOneColor,
+            playerTwoColor = playerTwoColor,
+        )
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 28.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = "HEAD-TO-HEAD • TURN 2",
-                style = MaterialTheme.typography.labelSmall,
-                color = NazoPrimary,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            VersusHandoffRail()
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = "Player 1 is done!",
-                style = MaterialTheme.typography.headlineMedium,
-                color = NazoTextPrimary,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                // P1's score stays SECRET until the end — no pressure hints.
-                text = "Pass the phone to Player 2.\nSame $totalQuestions questions, shuffled answers.\nPlayer 1's score stays secret until the end!",
-                style = MaterialTheme.typography.bodyLarge,
-                color = NazoTextSecondary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(36.dp))
-            val readyInteraction = remember { MutableInteractionSource() }
-            val readyShape = rememberNazoPillCornerMorphShape(readyInteraction)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .clip(readyShape)
-                    .background(NazoPrimary, readyShape)
-                    .clickable(
-                        interactionSource = readyInteraction,
-                        indication = LocalIndication.current,
-                    ) {
-                        Haptics.light(context)
-                        onPlayer2Ready()
-                    },
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Filled.Groups, contentDescription = null, tint = NazoOnPrimary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("I'm Player 2 — Let's go!", color = NazoOnPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "HEAD-TO-HEAD • TURN 2",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = playerTwoColor,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                VersusHandoffRail(
+                    state = handoffState,
+                    playerOneColor = playerOneColor,
+                    playerTwoColor = playerTwoColor,
+                )
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = "Player 1 is done!",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    // P1's score stays SECRET until the end — no pressure hints.
+                    text = "Pass the phone to Player 2.\nSame $totalQuestions questions, shuffled answers.\nPlayer 1's score stays secret until the end!",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = NazoTextSecondary,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(36.dp))
+                val readyInteraction = remember { MutableInteractionSource() }
+                val readyShape = rememberNazoPillCornerMorphShape(readyInteraction)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .clip(readyShape)
+                        .background(playerTwoColor, readyShape)
+                        .clickable(
+                            interactionSource = readyInteraction,
+                            indication = LocalIndication.current,
+                        ) {
+                            Haptics.light(context)
+                            onPlayer2Ready()
+                        },
+                ) {
+                    Icon(
+                        Icons.Filled.Groups,
+                        contentDescription = null,
+                        tint = NazoOnPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "I'm Player 2 — Let's go!",
+                        color = NazoOnPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun VersusHandoffRail() {
+private fun VersusHandoffWipe(
+    state: VersusHandoffVisualState,
+    playerOneColor: Color,
+    playerTwoColor: Color,
+) {
+    Canvas(Modifier.fillMaxSize()) {
+        val p1Alpha = 0.015f + state.playerOneEmphasis * 0.035f
+        drawRect(playerOneColor.copy(alpha = p1Alpha))
+
+        val boundaryTop = size.width * state.wipeBoundaryFraction
+        val diagonal = size.width * 0.12f
+        val playerTwoField = Path().apply {
+            moveTo(boundaryTop, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height)
+            lineTo(boundaryTop - diagonal, size.height)
+            close()
+        }
+        drawPath(
+            path = playerTwoField,
+            color = playerTwoColor.copy(alpha = 0.025f + state.playerTwoEmphasis * 0.045f),
+        )
+
+        val bandWidth = 18.dp.toPx()
+        val directionBand = Path().apply {
+            moveTo(boundaryTop - bandWidth, 0f)
+            lineTo(boundaryTop + bandWidth, 0f)
+            lineTo(boundaryTop - diagonal + bandWidth, size.height)
+            lineTo(boundaryTop - diagonal - bandWidth, size.height)
+            close()
+        }
+        drawPath(
+            path = directionBand,
+            color = lerp(playerOneColor, playerTwoColor, state.playerTwoEmphasis)
+                .copy(alpha = 0.08f * state.playerTwoEmphasis),
+        )
+    }
+}
+
+@Composable
+private fun VersusHandoffRail(
+    state: VersusHandoffVisualState,
+    playerOneColor: Color,
+    playerTwoColor: Color,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -175,7 +299,8 @@ private fun VersusHandoffRail() {
         HandoffPlayerCard(
             label = "P1",
             status = "LOCKED IN",
-            active = false,
+            accent = playerOneColor,
+            emphasis = state.playerOneEmphasis,
             modifier = Modifier.weight(1f),
         )
         Box(
@@ -183,20 +308,25 @@ private fun VersusHandoffRail() {
                 .padding(horizontal = 10.dp)
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(NazoPrimary.copy(alpha = 0.14f)),
+                .background(playerTwoColor.copy(alpha = 0.08f + 0.10f * state.playerTwoEmphasis)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Filled.SwapHoriz,
-                contentDescription = null,
-                tint = NazoPrimary,
-                modifier = Modifier.size(24.dp),
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Pass from Player 1 to Player 2",
+                tint = lerp(playerOneColor, playerTwoColor, state.playerTwoEmphasis),
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        translationX = state.arrowOffsetFraction * 5.dp.toPx()
+                    },
             )
         }
         HandoffPlayerCard(
             label = "P2",
             status = "UP NEXT",
-            active = true,
+            accent = playerTwoColor,
+            emphasis = state.playerTwoEmphasis,
             modifier = Modifier.weight(1f),
         )
     }
@@ -206,16 +336,26 @@ private fun VersusHandoffRail() {
 private fun HandoffPlayerCard(
     label: String,
     status: String,
-    active: Boolean,
+    accent: Color,
+    emphasis: Float,
     modifier: Modifier = Modifier,
 ) {
+    val strength = emphasis.coerceIn(0f, 1f)
+    val cardFill = accent
+        .copy(alpha = 0.04f + 0.10f * strength)
+        .compositeOver(NazoSurface)
     Column(
         modifier = modifier
+            .graphicsLayer {
+                val cardScale = 0.97f + 0.03f * strength
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(RoundedCornerShape(16.dp))
-            .background(if (active) NazoPrimary.copy(alpha = 0.14f) else NazoBackground)
+            .background(cardFill)
             .border(
                 1.dp,
-                if (active) NazoPrimary.copy(alpha = 0.5f) else Color.Transparent,
+                accent.copy(alpha = 0.12f + 0.40f * strength),
                 RoundedCornerShape(16.dp),
             )
             .padding(vertical = 14.dp),
@@ -224,13 +364,13 @@ private fun HandoffPlayerCard(
         Text(
             text = label,
             style = MaterialTheme.typography.titleLarge,
-            color = if (active) NazoPrimary else NazoTextSecondary,
+            color = lerp(NazoTextSecondary, accent, strength),
             fontWeight = FontWeight.Black,
         )
         Text(
             text = status,
             style = MaterialTheme.typography.labelSmall,
-            color = if (active) NazoPrimary else NazoTextSecondary,
+            color = lerp(NazoTextSecondary, accent, strength),
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp,
         )
