@@ -51,6 +51,7 @@ then archived below; there should be no per-version release-note files.
 - **Improved** — Versus now hands the phone from Player 1 to Player 2 with a directional slate-to-accent wipe, a one-way arrow, and matching rail emphasis instead of an ambiguous static swap. Player 1’s score remains secret, the existing screen navigation stays intact, and Remove animations shows the settled Player 2-ready state immediately.
 - **Improved** — Loaded Guessing artwork now resolves through a short top-to-bottom materialization veil instead of replacing the fetching state in one hard frame. The established image source, single software decode, optional crop, and blur/pixel reveal paths remain unchanged; failed images still use the existing placeholder, and Remove animations settles immediately.
 - **Improved** — Quiz, Daily, Survival, Blitz, Challenge Pack, and Guessing results now gather the XP already earned with new levels, records, bonuses, streak shields, and achievement badges into one compact reward constellation. The summary remains presentation-only, keeps existing reward totals and persistence unchanged, and settles immediately when animations are removed or Results is reconstructed.
+- **Fixed** — Standard Quiz, Adaptive, and Practice results now label their real destination as **Back to Home** with a Home icon instead of promising **Play Another Quiz** with a replay icon while performing the same home navigation. Survival, Blitz, and Challenge Pack retain their genuine replay actions.
 
 ## Release archive
 

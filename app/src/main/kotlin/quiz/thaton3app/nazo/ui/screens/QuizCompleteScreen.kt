@@ -126,12 +126,15 @@ internal fun quizResultHeading(
     else -> "Quiz Complete"
 }
 
+internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean =
+    daily || modeLabel !in setOf("Survival", "Blitz", "Challenge Pack")
+
 internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String = when {
-    daily -> "Back to Home"
+    quizResultReturnsHome(daily, modeLabel) -> "Back to Home"
     modeLabel == "Survival" -> "Try Survival Again"
     modeLabel == "Blitz" -> "Run Another Blitz"
     modeLabel == "Challenge Pack" -> "Replay This Pack"
-    else -> "Play Another Quiz"
+    else -> "Back to Home"
 }
 
 @Composable
@@ -445,7 +448,11 @@ fun QuizCompleteScreen(
                             daily = daily,
                             modeLabel = modeLabel,
                         )
-                        val playAgainIcon = if (daily) Icons.Outlined.Home else Icons.Filled.Replay
+                        val playAgainIcon = if (quizResultReturnsHome(daily, modeLabel)) {
+                            Icons.Outlined.Home
+                        } else {
+                            Icons.Filled.Replay
+                        }
                         if (mistakeCount > 0) {
                             // The most useful next action stays one tap away and
                             // retries this run's mistakes, not the whole saved deck.

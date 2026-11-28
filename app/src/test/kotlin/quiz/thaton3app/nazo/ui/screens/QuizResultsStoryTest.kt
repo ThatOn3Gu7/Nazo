@@ -91,6 +91,7 @@ class QuizResultsStoryTest {
             ),
         )
         assertEquals("Back to Home", quizResultReturnLabel(daily = true, modeLabel = null))
+        assertTrue(quizResultReturnsHome(daily = true, modeLabel = null))
     }
 
     @Test
@@ -105,7 +106,9 @@ class QuizResultsStoryTest {
                 score = 2,
             ),
         )
-        assertEquals("Play Another Quiz", quizResultReturnLabel(daily = false, modeLabel = null))
+        assertEquals("Back to Home", quizResultReturnLabel(daily = false, modeLabel = null))
+        assertTrue(quizResultReturnsHome(daily = false, modeLabel = null))
+        assertFalse(quizResultReturnsHome(daily = false, modeLabel = "Survival"))
         assertEquals(
             "Adaptive Quiz Complete",
             quizResultHeading(
