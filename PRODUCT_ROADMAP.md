@@ -61,7 +61,7 @@ Build these in order because they form one clear journey from launch to learning
 24. **Image-reveal materialization** — **P2 · M** — Make Guessing images resolve progressively rather than appear as a hard swap. **Implemented.**
 25. **Reward constellation** — **P2 · M** — Let earned XP and badges gather into the final Results summary. **Implemented.**
 26. **Achievement stamp motion** — **P2 · S** — Use one tactile stamp and settle instead of generic confetti everywhere. **Implemented.**
-27. **Predictive-back destination cues** — **P2 · M** — Expose the title or identity of the screen being revealed during back gestures.
+27. **Predictive-back destination cues** — **P2 · M** — Expose the title or identity of the screen being revealed during back gestures. **Implemented.**
 28. **Contextual empty-state illustrations** — **P3 · M** — Add lightweight artwork for no misses, no history, no provider, and completed Daily states.
 
 ## Game modes

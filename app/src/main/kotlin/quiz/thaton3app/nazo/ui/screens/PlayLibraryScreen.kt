@@ -1,6 +1,5 @@
 package quiz.thaton3app.nazo.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -105,7 +104,10 @@ fun PlayLibraryScreen(
     onDeleteCollection: (QuizCollection) -> Unit,
     onBackClick: () -> Unit,
 ) {
-    BackHandler(onBack = onBackClick)
+    // System back intentionally belongs to NazoApp's root PredictiveBackHandler.
+    // A local BackHandler wins gesture dispatch and collapses the swipe into an
+    // ordinary pop, which prevents Home from appearing behind Play Library.
+    // The visible back arrow still uses onBackClick directly.
     val context = androidx.compose.ui.platform.LocalContext.current
     val reduceMotion = rememberSystemReduceMotion()
     val landscape = isLandscape()

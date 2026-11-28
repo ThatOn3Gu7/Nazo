@@ -53,6 +53,8 @@ then archived below; there should be no per-version release-note files.
 - **Improved** — Quiz, Daily, Survival, Blitz, Challenge Pack, and Guessing results now gather the XP already earned with new levels, records, bonuses, streak shields, and achievement badges into one compact reward constellation. The summary remains presentation-only, keeps existing reward totals and persistence unchanged, and settles immediately when animations are removed or Results is reconstructed.
 - **Fixed** — Standard Quiz, Adaptive, and Practice results now label their real destination as **Back to Home** with a Home icon instead of promising **Play Another Quiz** with a replay icon while performing the same home navigation. Survival, Blitz, and Challenge Pack retain their genuine replay actions.
 - **Improved** — Newly unlocked achievements now land in Results as one focused stamped plaque with a single optional tactile impact, then settle permanently into the reward summary. Multiple achievements share that one moment instead of multiplying effects, reconstructed Results do not replay it, and Remove animations shows the completed stamp immediately.
+- **Added** — Predictive-back swipes now name the destination being uncovered, fading a compact “Back to …” cue in with the same progress-scrubbed screen transition so the gesture's destination is clear before release.
+- **Fixed** — Play Library now participates in the app's shared predictive-back preview instead of intercepting the system gesture and immediately returning Home; its toolbar Back control and ordinary back behavior remain unchanged.
 
 ## Release archive
 

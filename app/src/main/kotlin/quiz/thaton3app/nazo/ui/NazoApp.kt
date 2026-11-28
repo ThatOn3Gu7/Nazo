@@ -26,6 +26,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -309,6 +311,67 @@ internal fun screenNavigationSlideFraction(reduceMotion: Boolean): Float =
 internal fun screenNavigationDurationMs(reduceMotion: Boolean): Int =
     if (reduceMotion) ReducedMotionNavigationDurationMs
     else ScreenNavigationTransitionDurationMs
+
+private const val PredictiveBackCueStartFraction = 0.04f
+private const val PredictiveBackCueEndFraction = 0.22f
+
+/**
+ * A short, stable identity for the destination underneath a predictive-back
+ * scrub. The cue describes the route the stack will reveal; it deliberately
+ * does not depend on transient mode copy inside either overlapping screen.
+ */
+internal fun Screen.predictiveBackTitle(): String = when (this) {
+    Screen.Home -> "Home"
+    Screen.PlayLibrary -> "Play Library"
+    Screen.Profile -> "Profile"
+    Screen.Settings -> "Settings"
+    Screen.AiProvider -> "AI Provider"
+    Screen.Statistics -> "Statistics"
+    Screen.Appearance -> "Appearance"
+    Screen.Accessibility -> "Accessibility Studio"
+    Screen.BackupRestore -> "Backup & Restore"
+    Screen.About -> "About"
+    Screen.Changelog -> "Changelogs"
+    Screen.Licenses -> "Licenses"
+    Screen.Credits -> "Credits"
+    Screen.Quiz -> "Quiz"
+    Screen.Results -> "Results"
+    Screen.Loading -> "Loading"
+    Screen.Review -> "Answer Review"
+    Screen.GuessingGame -> "Guessing Game"
+    Screen.GuessingResults -> "Guessing Results"
+    Screen.VersusHandoff -> "Versus Handoff"
+    Screen.VersusResults -> "Versus Results"
+    Screen.VersusReview -> "Versus Review"
+}
+
+internal data class PredictiveBackDestinationCue(
+    val label: String,
+    val alpha: Float,
+    val scale: Float,
+)
+
+/**
+ * Makes the destination identity arrive with the shared transition rather than
+ * flashing at gesture start. The system progress is clamped so cancellation
+ * and unusual OEM event ranges cannot overshoot the cue's visual bounds.
+ */
+internal fun predictiveBackDestinationCue(
+    target: Screen?,
+    progress: Float,
+    gestureInProgress: Boolean,
+): PredictiveBackDestinationCue? {
+    if (!gestureInProgress || target == null) return null
+    val reveal = (
+        (progress.coerceIn(0f, 1f) - PredictiveBackCueStartFraction) /
+            (PredictiveBackCueEndFraction - PredictiveBackCueStartFraction)
+    ).coerceIn(0f, 1f)
+    return PredictiveBackDestinationCue(
+        label = "Back to ${target.predictiveBackTitle()}",
+        alpha = reveal,
+        scale = 0.96f + (0.04f * reveal),
+    )
+}
 
 private fun subtleScreenNavigationTransform(
     direction: Int,
@@ -3497,6 +3560,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 reduceMotion = reduceMotion,
             )
 
+            // Name the route being uncovered without putting per-frame gesture
+            // reads back into this large root composition. Like the avatar
+            // overlay, this leaf alone follows the seekable transition fraction.
+            PredictiveBackDestinationCueLayer(
+                target = predictiveBackTarget,
+                gestureInProgress = predictiveBackInProgress,
+                transitionState = screenTransitionState,
+            )
+
             // The bottom nav lives OUTSIDE AnimatedContent, for the same reason
             // AmbientBackground does: anything inside gets torn down and rebuilt
             // on every screen change, so its animation state is destroyed.
@@ -3791,6 +3863,53 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 style = introIcon?.introStyle ?: IntroStyle.WARP,
             )
         }
+    }
+}
+
+/**
+ * Small-scope reader for predictive-back progress. Keeping the cue in a leaf
+ * means each finger movement redraws only this pill, not the whole app root.
+ */
+@Composable
+private fun PredictiveBackDestinationCueLayer(
+    target: Screen?,
+    gestureInProgress: Boolean,
+    transitionState: SeekableTransitionState<Screen>,
+) {
+    val cue = predictiveBackDestinationCue(
+        target = target,
+        progress = transitionState.fraction,
+        gestureInProgress = gestureInProgress,
+    ) ?: return
+    val shape = RoundedCornerShape(50.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Text(
+            text = cue.label,
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = cue.alpha
+                    scaleX = cue.scale
+                    scaleY = cue.scale
+                }
+                .background(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    shape = shape,
+                )
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                    shape = shape,
+                )
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
