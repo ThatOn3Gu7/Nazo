@@ -1,11 +1,10 @@
 package quiz.thaton3app.nazo.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,32 +12,40 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.sp
 import quiz.thaton3app.nazo.progression.ProgressionReward
+import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoStatsCardBg
@@ -46,159 +53,411 @@ import quiz.thaton3app.nazo.ui.theme.NazoSuccess
 import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 
+internal const val RewardConstellationGatherDurationMs = 280
+
+internal enum class RewardConstellationNodeKind {
+    LevelUp,
+    Record,
+    DailyBonus,
+    BossBonus,
+    StreakShield,
+    Achievement,
+}
+
+internal data class RewardConstellationNode(
+    val kind: RewardConstellationNodeKind,
+    val title: String,
+    val detail: String,
+)
+
+internal data class RewardConstellationSummary(
+    val xpEarned: Int?,
+    val level: Int?,
+    val xpToNextLevel: Int?,
+    val levelProgressFraction: Float,
+    val leveledUp: Boolean,
+    val nodes: List<RewardConstellationNode>,
+)
+
 /**
- * One bounded completion reward. It summarizes XP and milestones already
- * derived from persisted game data; it does not grant or store anything.
+ * Builds a read-only presentation summary from rewards already granted by the
+ * game-completion path. It never writes XP, achievements, records, or shields.
  */
+internal fun rewardConstellationSummary(
+    reward: ProgressionReward?,
+    isNewRecord: Boolean = false,
+    dailyBonusXp: Int = 0,
+    bossBonusXp: Int = 0,
+): RewardConstellationSummary {
+    val nodes = buildList {
+        if (reward?.leveledUp == true) {
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.LevelUp,
+                    title = "Level ${reward.progress.level}",
+                    detail = "LEVEL UP",
+                )
+            )
+        }
+        if (isNewRecord) {
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.Record,
+                    title = "New record",
+                    detail = "PERSONAL BEST",
+                )
+            )
+        }
+        if (dailyBonusXp > 0) {
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.DailyBonus,
+                    title = "+$dailyBonusXp XP",
+                    detail = "DAILY CLEAR",
+                )
+            )
+        }
+        if (bossBonusXp > 0) {
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.BossBonus,
+                    title = "+$bossBonusXp XP",
+                    detail = "BOSS CLEAR",
+                )
+            )
+        }
+        if ((reward?.streakProtectionEarned ?: 0) > 0) {
+            val count = reward?.streakProtectionEarned ?: 0
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.StreakShield,
+                    title = if (count == 1) "Streak shield" else "$count streak shields",
+                    detail = "PROTECTION EARNED",
+                )
+            )
+        }
+        reward?.unlockedAchievementTitles.orEmpty().forEach { title ->
+            add(
+                RewardConstellationNode(
+                    kind = RewardConstellationNodeKind.Achievement,
+                    title = title,
+                    detail = "ACHIEVEMENT",
+                )
+            )
+        }
+    }
+    return RewardConstellationSummary(
+        xpEarned = reward?.xpEarned,
+        level = reward?.progress?.level,
+        xpToNextLevel = reward?.progress?.xpToNextLevel,
+        levelProgressFraction = reward?.progress?.progressFraction ?: 0f,
+        leveledUp = reward?.leveledUp == true,
+        nodes = nodes,
+    )
+}
+
+internal fun rewardConstellationCoreProgress(progress: Float): Float =
+    (progress.coerceIn(0f, 1f) / 0.36f).coerceIn(0f, 1f)
+
+internal fun rewardConstellationNodeProgress(
+    progress: Float,
+    nodeIndex: Int,
+    nodeCount: Int,
+): Float {
+    if (nodeCount <= 0) return 1f
+    val safeIndex = nodeIndex.coerceIn(0, nodeCount - 1)
+    val stagger = if (nodeCount == 1) {
+        0.24f
+    } else {
+        0.20f + safeIndex.toFloat() / (nodeCount - 1) * 0.30f
+    }
+    return ((progress.coerceIn(0f, 1f) - stagger) / (1f - stagger)).coerceIn(0f, 1f)
+}
+
+internal fun rewardConstellationDurationMillis(motionAllowed: Boolean): Int =
+    if (motionAllowed) RewardConstellationGatherDurationMs else 0
+
+/**
+ * One bounded final reward summary. XP forms the core while newly earned
+ * records, bonuses, shields, levels, and achievement badges gather around it.
+ * All values are presentation-only snapshots of rewards already persisted.
+ */
+@Composable
+fun RewardConstellation(
+    reward: ProgressionReward?,
+    animateEntrance: Boolean,
+    modifier: Modifier = Modifier,
+    isNewRecord: Boolean = false,
+    dailyBonusXp: Int = 0,
+    bossBonusXp: Int = 0,
+) {
+    val reduceMotion = rememberSystemReduceMotion()
+    val motionAllowed = animateEntrance && !reduceMotion
+    val summary = remember(reward, isNewRecord, dailyBonusXp, bossBonusXp) {
+        rewardConstellationSummary(
+            reward = reward,
+            isNewRecord = isNewRecord,
+            dailyBonusXp = dailyBonusXp,
+            bossBonusXp = bossBonusXp,
+        )
+    }
+    val gatherProgress = remember(summary) {
+        Animatable(if (motionAllowed) 0f else 1f)
+    }
+    LaunchedEffect(summary, motionAllowed) {
+        if (!motionAllowed) {
+            gatherProgress.snapTo(1f)
+        } else if (gatherProgress.value < 1f) {
+            gatherProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = rewardConstellationDurationMillis(motionAllowed = true),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
+    val visibleProgress = if (motionAllowed) gatherProgress.value else 1f
+    val coreProgress = rewardConstellationCoreProgress(visibleProgress)
+
+    Surface(
+        color = NazoStatsCardBg,
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, NazoPrimary.copy(alpha = 0.28f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "REWARD CONSTELLATION",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.2.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+
+            RewardConstellationCore(
+                summary = summary,
+                revealProgress = coreProgress,
+            )
+
+            if (summary.nodes.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                summary.nodes.chunked(3).forEachIndexed { rowIndex, nodes ->
+                    RewardConstellationRow(
+                        nodes = nodes,
+                        firstNodeIndex = rowIndex * 3,
+                        nodeCount = summary.nodes.size,
+                        gatherProgress = visibleProgress,
+                    )
+                    if (rowIndex < summary.nodes.lastIndex / 3) {
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RewardConstellationCore(
+    summary: RewardConstellationSummary,
+    revealProgress: Float,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.graphicsLayer {
+            alpha = revealProgress
+            val scale = 0.84f + revealProgress * 0.16f
+            scaleX = scale
+            scaleY = scale
+        },
+    ) {
+        Box(
+            modifier = Modifier
+                .size(82.dp)
+                .background(NazoPrimary.copy(alpha = 0.13f), CircleShape)
+                .padding(6.dp)
+                .background(NazoPrimary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (summary.xpEarned != null) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "+${summary.xpEarned}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = NazoOnPrimary,
+                        fontWeight = FontWeight.Black,
+                    )
+                    Text(
+                        text = "XP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NazoOnPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = null,
+                    tint = NazoOnPrimary,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+
+        summary.level?.let { level ->
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = if (summary.leveledUp) "Level $level reached"
+                else "Level $level · ${summary.xpToNextLevel ?: 0} XP to Level ${level + 1}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { summary.levelProgressFraction },
+                modifier = Modifier
+                    .fillMaxWidth(0.72f)
+                    .height(6.dp)
+                    .clip(CircleShape),
+                color = if (summary.leveledUp) NazoSuccess else NazoPrimary,
+                trackColor = NazoBackground,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RewardConstellationRow(
+    nodes: List<RewardConstellationNode>,
+    firstNodeIndex: Int,
+    nodeCount: Int,
+    gatherProgress: Float,
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Canvas(Modifier.matchParentSize()) {
+            if (nodes.size > 1) {
+                val centerY = 22.dp.toPx()
+                val firstX = size.width / nodes.size * 0.5f
+                val lastX = size.width / nodes.size * (nodes.size - 0.5f)
+                drawLine(
+                    color = NazoPrimary.copy(alpha = 0.20f * gatherProgress),
+                    start = androidx.compose.ui.geometry.Offset(firstX, centerY),
+                    end = androidx.compose.ui.geometry.Offset(lastX, centerY),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Top,
+        ) {
+            nodes.forEachIndexed { localIndex, node ->
+                val absoluteIndex = firstNodeIndex + localIndex
+                RewardConstellationNodeView(
+                    node = node,
+                    revealProgress = rewardConstellationNodeProgress(
+                        progress = gatherProgress,
+                        nodeIndex = absoluteIndex,
+                        nodeCount = nodeCount,
+                    ),
+                    direction = if (absoluteIndex % 2 == 0) -1 else 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RewardConstellationNodeView(
+    node: RewardConstellationNode,
+    revealProgress: Float,
+    direction: Int,
+    modifier: Modifier = Modifier,
+) {
+    val (icon, accent) = rewardConstellationNodeStyle(node.kind)
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                alpha = revealProgress
+                translationX = direction * (1f - revealProgress) * 26.dp.toPx()
+                translationY = (1f - revealProgress) * 10.dp.toPx()
+                val scale = 0.88f + revealProgress * 0.12f
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .background(NazoStatsCardBg, CircleShape)
+                .padding(3.dp)
+                .background(accent.copy(alpha = 0.15f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = node.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = node.detail,
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            letterSpacing = 0.3.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun rewardConstellationNodeStyle(
+    kind: RewardConstellationNodeKind,
+): Pair<ImageVector, Color> = when (kind) {
+    RewardConstellationNodeKind.LevelUp -> Icons.Filled.EmojiEvents to NazoSuccess
+    RewardConstellationNodeKind.Record -> Icons.Filled.EmojiEvents to NazoSuccess
+    RewardConstellationNodeKind.DailyBonus -> Icons.Filled.CalendarMonth to NazoPrimary
+    RewardConstellationNodeKind.BossBonus -> Icons.Filled.Bolt to MaterialTheme.colorScheme.tertiary
+    RewardConstellationNodeKind.StreakShield -> Icons.Filled.Shield to NazoPrimary
+    RewardConstellationNodeKind.Achievement -> Icons.Filled.AutoAwesome to NazoPrimary
+}
+
+/** Compatibility wrapper for callers outside the final Results summary. */
 @Composable
 fun ProgressionRewardBanner(
     reward: ProgressionReward,
     animateEntrance: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val reduceMotion = rememberSystemReduceMotion()
-    var visible by remember(reward, animateEntrance, reduceMotion) {
-        mutableStateOf(!animateEntrance || reduceMotion)
-    }
-    LaunchedEffect(reward, animateEntrance, reduceMotion) {
-        if (animateEntrance && !reduceMotion) {
-            delay(620)
-            visible = true
-        }
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(220)) + slideInVertically(
-            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-            initialOffsetY = { it / 3 },
-        ),
+    RewardConstellation(
+        reward = reward,
+        animateEntrance = animateEntrance,
         modifier = modifier,
-    ) {
-        val milestone = reward.leveledUp ||
-            reward.unlockedAchievementTitles.isNotEmpty() ||
-            reward.streakProtectionEarned > 0
-        Surface(
-            color = if (milestone) NazoPrimary.copy(alpha = 0.10f) else NazoStatsCardBg,
-            shape = RoundedCornerShape(18.dp),
-            border = BorderStroke(
-                1.dp,
-                if (milestone) NazoPrimary.copy(alpha = 0.34f)
-                else NazoTextSecondary.copy(alpha = 0.10f),
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .background(
-                                if (reward.leveledUp) NazoPrimary else NazoPrimary.copy(alpha = 0.14f),
-                                CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (reward.leveledUp) Icons.Filled.EmojiEvents
-                            else Icons.Filled.Star,
-                            contentDescription = null,
-                            tint = if (reward.leveledUp) NazoOnPrimary else NazoPrimary,
-                            modifier = Modifier.size(21.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (reward.leveledUp) "LEVEL UP" else "XP EARNED",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (reward.leveledUp) NazoSuccess else NazoTextSecondary,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Text(
-                            text = if (reward.leveledUp) {
-                                "Level ${reward.progress.level} reached"
-                            } else {
-                                "${reward.progress.xpToNextLevel} XP to Level ${reward.progress.level + 1}"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = NazoTextPrimary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Surface(
-                        color = NazoPrimary.copy(alpha = 0.14f),
-                        shape = RoundedCornerShape(50),
-                    ) {
-                        Text(
-                            text = "+${reward.xpEarned} XP",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = NazoPrimary,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-
-                if (reward.streakProtectionEarned > 0) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Filled.Shield,
-                            contentDescription = null,
-                            tint = NazoPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = "Streak shield earned",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NazoTextSecondary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Automatically protects one missed day",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = NazoTextPrimary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-
-                if (reward.unlockedAchievementTitles.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Filled.AutoAwesome,
-                            contentDescription = null,
-                            tint = NazoPrimary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                text = if (reward.unlockedAchievementTitles.size == 1) {
-                                    "Achievement unlocked"
-                                } else {
-                                    "${reward.unlockedAchievementTitles.size} achievements unlocked"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = NazoTextSecondary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = reward.unlockedAchievementTitles.joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = NazoTextPrimary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    )
 }

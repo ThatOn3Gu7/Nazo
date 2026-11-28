@@ -62,13 +62,12 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.progression.ProgressionReward
-import quiz.thaton3app.nazo.records.NewRecordBadge
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
-import quiz.thaton3app.nazo.ui.components.ProgressionRewardBanner
+import quiz.thaton3app.nazo.ui.components.RewardConstellation
 import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.isLandscape
@@ -223,28 +222,25 @@ fun GuessingResultsScreen(
                     )
                 }
 
-                // Personal best (Phase 4): bouncy record badge after the card lands,
-                // or a quiet caption with the standing best for this setup.
-                if (isNewRecord || bestPoints >= 0) {
+                // A standing best remains score context. Newly earned records
+                // gather with XP and achievement badges in one final reward.
+                if (!isNewRecord && bestPoints >= 0) {
                     Spacer(Modifier.height(14.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (isNewRecord) {
-                            NewRecordBadge()
-                        } else {
-                            Text(
-                                text = "Personal best on $difficulty: $bestPoints pts",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NazoTextSecondary
-                            )
-                        }
+                        Text(
+                            text = "Personal best on $difficulty: $bestPoints pts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NazoTextSecondary
+                        )
                     }
                 }
 
-                progressionReward?.let { reward ->
+                if (isNewRecord || progressionReward != null) {
                     Spacer(Modifier.height(12.dp))
-                    ProgressionRewardBanner(
-                        reward = reward,
+                    RewardConstellation(
+                        reward = progressionReward,
                         animateEntrance = true,
+                        isNewRecord = isNewRecord,
                     )
                 }
 

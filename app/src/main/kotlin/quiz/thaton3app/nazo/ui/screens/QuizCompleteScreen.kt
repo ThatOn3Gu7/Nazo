@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.*
@@ -35,11 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.challenge.ChallengePackResult
-import quiz.thaton3app.nazo.daily.DailyBonusChip
 import quiz.thaton3app.nazo.daily.DailyLadderClearCard
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.progression.ProgressionReward
-import quiz.thaton3app.nazo.records.NewRecordBadge
 import quiz.thaton3app.nazo.records.RivalGhostResult
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
@@ -48,7 +45,7 @@ import quiz.thaton3app.nazo.ui.components.FriendlyRivalResultCard
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
-import quiz.thaton3app.nazo.ui.components.ProgressionRewardBanner
+import quiz.thaton3app.nazo.ui.components.RewardConstellation
 import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.isLandscape
@@ -431,6 +428,7 @@ fun QuizCompleteScreen(
                             dailyBonusXp = dailyBonusXp,
                             bossBonusXp = bossBonusXp,
                             progressionReward = progressionReward,
+                            animateEntrance = runEntranceSequence,
                         )
                     }
                 }
@@ -704,75 +702,20 @@ private fun AdaptiveResultCard(
 }
 
 @Composable
-private fun BossBonusChip(bonusXp: Int) {
-    val accent = MaterialTheme.colorScheme.tertiary
-    Surface(
-        shape = RoundedCornerShape(50.dp),
-        color = accent.copy(alpha = 0.14f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = "BOSS CLEARED · +$bonusXp XP",
-                style = MaterialTheme.typography.labelLarge,
-                color = accent,
-                fontWeight = FontWeight.ExtraBold,
-            )
-        }
-    }
-}
-
-@Composable
 private fun ResultRewardsChapter(
     isNewRecord: Boolean,
     dailyBonusXp: Int,
     bossBonusXp: Int,
     progressionReward: ProgressionReward?,
+    animateEntrance: Boolean,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "REWARDS EARNED",
-            style = MaterialTheme.typography.labelSmall,
-            color = NazoTextSecondary,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            modifier = Modifier.padding(start = 4.dp),
-        )
-        if (isNewRecord) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                NewRecordBadge(animateEntrance = false)
-            }
-        }
-        if (dailyBonusXp > 0) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                DailyBonusChip(
-                    bonusXp = dailyBonusXp,
-                    animateEntrance = false,
-                )
-            }
-        }
-        if (bossBonusXp > 0) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                BossBonusChip(bossBonusXp)
-            }
-        }
-        progressionReward?.let { reward ->
-            ProgressionRewardBanner(
-                reward = reward,
-                animateEntrance = false,
-            )
-        }
-    }
+    RewardConstellation(
+        reward = progressionReward,
+        animateEntrance = animateEntrance,
+        isNewRecord = isNewRecord,
+        dailyBonusXp = dailyBonusXp,
+        bossBonusXp = bossBonusXp,
+    )
 }
 
 /**
