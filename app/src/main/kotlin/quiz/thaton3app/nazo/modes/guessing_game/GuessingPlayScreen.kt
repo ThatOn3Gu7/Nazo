@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -27,6 +28,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -80,6 +82,8 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -520,6 +524,7 @@ internal fun GuessingPlayScreen(
                                 revealStyle = revealStyle,
                                 startFraction = startFraction,
                                 mysteryBitmap = mysteryBitmap,
+                                motionAllowed = !reduceMotion,
                             )
                         }
                     },
@@ -668,9 +673,9 @@ private fun GuessPlayBody(
 }
 
 /**
- * Draws the mystery image. RAW MODE: Coil renders the URL directly and
- * pixelation now operate on exactly the same source pixels, removing the old
- * no reveal effect is applied — see the comment in the body.
+ * Draws the one software bitmap decoded by the round-level Coil request.
+ * Blur, pixelation, and the loading-to-image materialization are draw-only;
+ * none of them download, decode, re-encode, recycle, or mutate source pixels.
  */
 @Composable
 private fun MysteryImageCard(
@@ -683,7 +688,28 @@ private fun MysteryImageCard(
     revealStyle: String,
     startFraction: Float,
     mysteryBitmap: Bitmap?,
+    motionAllowed: Boolean,
 ) {
+    val materializationProgress = remember(imageUrl) { Animatable(0f) }
+    LaunchedEffect(imageUrl, imageReady, mysteryBitmap, motionAllowed, revealed) {
+        when {
+            !imageReady || mysteryBitmap == null -> materializationProgress.snapTo(0f)
+            !motionAllowed || revealed -> materializationProgress.snapTo(1f)
+            materializationProgress.value < 1f -> materializationProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = guessImageMaterializationDurationMillis(motionAllowed = true),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
+    val visibleMaterializationProgress = if (!motionAllowed || revealed) {
+        1f
+    } else {
+        materializationProgress.value
+    }
+
     val renderer = remember(revealStyle) {
         BlurRevealCompatibility.renderer(revealStyle, Build.VERSION.SDK_INT)
     }
@@ -784,6 +810,13 @@ private fun MysteryImageCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            // Keep the proven download, software decode, crop and blur/pixel
+            // draw path untouched. Materialization is only a temporary veil
+            // painted above the already-obscured bitmap; it never reads,
+            // rewrites, rescales, re-encodes or recycles source pixels.
+            GuessImageMaterializationOverlay(
+                progress = visibleMaterializationProgress,
+            )
         }
         // The round badge used to sit here (top-start); the header line now
         // carries the round, and the card's whole area belongs to the mystery
@@ -809,6 +842,47 @@ private fun MysteryImageCard(
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun GuessImageMaterializationOverlay(progress: Float) {
+    val state = guessImageMaterializationState(progress)
+    if (state.progress >= 1f) return
+
+    Canvas(Modifier.fillMaxSize()) {
+        val bandHeight = size.height / GuessImageMaterializationBandCount
+        repeat(GuessImageMaterializationBandCount) { index ->
+            val bandAlpha = guessImageMaterializationBandAlpha(
+                progress = state.progress,
+                bandIndex = index,
+            )
+            if (bandAlpha > 0f) {
+                drawRect(
+                    color = NazoSurfaceVariant.copy(alpha = bandAlpha),
+                    topLeft = Offset(0f, index * bandHeight),
+                    size = Size(size.width, bandHeight + 1f),
+                )
+            }
+        }
+
+        if (state.sweepAlpha > 0f) {
+            val sweepCenter = size.height * state.sweepPositionFraction
+            val sweepHalfHeight = 26.dp.toPx()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        NazoPrimary.copy(alpha = state.sweepAlpha),
+                        Color.Transparent,
+                    ),
+                    startY = sweepCenter - sweepHalfHeight,
+                    endY = sweepCenter + sweepHalfHeight,
+                ),
+                topLeft = Offset(0f, sweepCenter - sweepHalfHeight),
+                size = Size(size.width, sweepHalfHeight * 2f),
+            )
         }
     }
 }

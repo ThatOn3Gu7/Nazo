@@ -58,7 +58,7 @@ Build these in order because they form one clear journey from launch to learning
 21. **Timer urgency field** — **P1 · S** — Shift edge glow and motion as time runs low without relying on color alone. **Implemented.**
 22. **Life-loss choreography** — **P1 · S** — Move a lost Survival heart into the question outcome, then settle the remaining lives. **Implemented.**
 23. **Versus handoff wipe** — **P2 · M** — Use player color and direction to make phone handoffs unmistakable. **Implemented.**
-24. **Image-reveal materialization** — **P2 · M** — Make Guessing images resolve progressively rather than appear as a hard swap.
+24. **Image-reveal materialization** — **P2 · M** — Make Guessing images resolve progressively rather than appear as a hard swap. **Implemented.**
 25. **Reward constellation** — **P2 · M** — Let earned XP and badges gather into the final Results summary.
 26. **Achievement stamp motion** — **P2 · S** — Use one tactile stamp and settle instead of generic confetti everywhere.
 27. **Predictive-back destination cues** — **P2 · M** — Expose the title or identity of the screen being revealed during back gestures.

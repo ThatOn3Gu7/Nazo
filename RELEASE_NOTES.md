@@ -49,6 +49,7 @@ then archived below; there should be no per-version release-note files.
 - **Added** — Quiz, Survival, Blitz, Versus, and Guessing now carry quiet mode-specific atmosphere behind play: calm breathing halos, a life-sensitive danger heartbeat, speed trails, opposing player-side glows, and mystery focus rings. These effects never block input, settle while gameplay dialogs are open, and remain recognizable as motion-free stills when Remove animations is enabled.
 - **Improved** — A missed or timed-out Survival answer now carries its lost heart down from the life row into the tethered question outcome before the remaining lives settle. The outcome states exactly how many lives remain or that the run has ended, while restored and Remove animations states render immediately without replaying the transfer.
 - **Improved** — Versus now hands the phone from Player 1 to Player 2 with a directional slate-to-accent wipe, a one-way arrow, and matching rail emphasis instead of an ambiguous static swap. Player 1’s score remains secret, the existing screen navigation stays intact, and Remove animations shows the settled Player 2-ready state immediately.
+- **Improved** — Loaded Guessing artwork now resolves through a short top-to-bottom materialization veil instead of replacing the fetching state in one hard frame. The established image source, single software decode, optional crop, and blur/pixel reveal paths remain unchanged; failed images still use the existing placeholder, and Remove animations settles immediately.
 
 ## Release archive
 
