@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.ui.mode.GameplayPresentation
 
 /** Pure contracts for gameplay polish; none of these values affect grading. */
 class ActiveQuizPolishTest {
@@ -161,6 +162,59 @@ class ActiveQuizPolishTest {
         )
         assertEquals(QuizTimerUrgency.Calm, quizTimerUrgency(4, timerRunning = false))
         assertEquals(QuizTimerUrgency.Calm, quizTimerUrgency(0, timerRunning = false))
+    }
+
+    @Test
+    fun survivalLifeLossJoinsOnlyARevealedMissOutcome() {
+        assertEquals(
+            2,
+            survivalLifeLossRemaining(
+                presentation = GameplayPresentation.SURVIVAL,
+                revealed = true,
+                correct = false,
+                livesLeft = 2,
+            ),
+        )
+        assertNull(
+            survivalLifeLossRemaining(
+                presentation = GameplayPresentation.SURVIVAL,
+                revealed = true,
+                correct = true,
+                livesLeft = 2,
+            )
+        )
+        assertNull(
+            survivalLifeLossRemaining(
+                presentation = GameplayPresentation.SURVIVAL,
+                revealed = false,
+                correct = false,
+                livesLeft = 2,
+            )
+        )
+        assertNull(
+            survivalLifeLossRemaining(
+                presentation = GameplayPresentation.QUIZ,
+                revealed = true,
+                correct = false,
+                livesLeft = 0,
+            )
+        )
+        assertEquals(
+            0,
+            survivalLifeLossRemaining(
+                presentation = GameplayPresentation.SURVIVAL,
+                revealed = true,
+                correct = false,
+                livesLeft = -1,
+            ),
+        )
+        assertEquals("LIFE LOST • 2 LIVES REMAINING", survivalLifeLossLabel(2))
+        assertEquals("LIFE LOST • 1 LIFE REMAINING", survivalLifeLossLabel(1))
+        assertEquals("FINAL LIFE LOST • RUN ENDS", survivalLifeLossLabel(0))
+        assertTrue(SurvivalHeartVacateDurationMs <= AnswerExplanationDelayMs)
+        assertTrue(
+            AnswerExplanationDelayMs + SurvivalHeartSettleDurationMs <= AnswerActionDelayMs
+        )
     }
 
     @Test

@@ -47,6 +47,7 @@ then archived below; there should be no per-version release-note files.
 - **Improved** — Play Library now uses a compact left navigation rail in landscape while preserving portrait tabs. The rail starts directly beneath the Back control instead of floating midway down the screen, Curated packs use the wider stage cleanly, and Collections reorganize into an adaptive card grid without changing any play, load, or removal action.
 - **Added** — Timed gameplay now builds a subtle edge field as the clock runs low, then strengthens its glow, corner brackets, timer ring, and optional pulse through the final five seconds. Shape and thickness keep urgency readable without color, and Remove animations retains a clear settled warning.
 - **Added** — Quiz, Survival, Blitz, Versus, and Guessing now carry quiet mode-specific atmosphere behind play: calm breathing halos, a life-sensitive danger heartbeat, speed trails, opposing player-side glows, and mystery focus rings. These effects never block input, settle while gameplay dialogs are open, and remain recognizable as motion-free stills when Remove animations is enabled.
+- **Improved** — A missed or timed-out Survival answer now carries its lost heart down from the life row into the tethered question outcome before the remaining lives settle. The outcome states exactly how many lives remain or that the run has ended, while restored and Remove animations states render immediately without replaying the transfer.
 
 ## Release archive
 

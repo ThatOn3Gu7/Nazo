@@ -129,6 +129,8 @@ private data class QuestionSlot(val index: Int, val question: Question)
 private const val AnswerFeedbackDurationMs = 420
 internal const val AnswerExplanationDelayMs = 280L
 internal const val AnswerActionDelayMs = 600L
+internal const val SurvivalHeartVacateDurationMs = 280
+internal const val SurvivalHeartSettleDurationMs = 320
 private const val QuizProgressWavePeriodMs = 1_200
 
 internal enum class AnswerChoreographyStage { Choosing, Graded, Explained, ActionReady }
@@ -239,6 +241,26 @@ internal fun quizTimerUrgency(
     seconds <= 10 -> QuizTimerUrgency.Watch
     else -> QuizTimerUrgency.Calm
 }
+
+internal fun survivalLifeLossRemaining(
+    presentation: GameplayPresentation,
+    revealed: Boolean,
+    correct: Boolean,
+    livesLeft: Int,
+): Int? = if (
+    presentation == GameplayPresentation.SURVIVAL && revealed && !correct
+) {
+    livesLeft.coerceIn(0, 3)
+} else {
+    null
+}
+
+internal fun survivalLifeLossLabel(livesRemaining: Int): String =
+    when (val remaining = livesRemaining.coerceIn(0, 3)) {
+        0 -> "FINAL LIFE LOST • RUN ENDS"
+        1 -> "LIFE LOST • 1 LIFE REMAINING"
+        else -> "LIFE LOST • $remaining LIVES REMAINING"
+    }
 
 internal fun quizProgressFraction(questionIndex: Int, totalQuestions: Int): Float =
     if (totalQuestions <= 0) 0f
@@ -1443,6 +1465,12 @@ internal fun ActiveQuizScreen(
                     else -> "Not quite"
                 }
                 val outcomeColor = if (isCorrect && !isTimeUp) NazoSuccess else NazoError
+                val survivalLivesAfterLoss = survivalLifeLossRemaining(
+                    presentation = presentation,
+                    revealed = reveal,
+                    correct = isCorrect && !isTimeUp,
+                    livesLeft = livesLeft,
+                )
                 TwoPaneQuizBody(
                     landscape = landscape,
                     question = {
@@ -1634,6 +1662,8 @@ internal fun ActiveQuizScreen(
                                                     isCorrect && !isTimeUp
                                                 },
                                                 explanation = q.explanation,
+                                                survivalLivesRemaining = survivalLivesAfterLoss,
+                                                animateLifeLoss = liveAnswerChoreography,
                                             )
                                         }
                                     } else {
@@ -1974,20 +2004,52 @@ private fun SurvivalStatusPanel(
                 fontWeight = if (livesLeft <= 1) FontWeight.Bold else FontWeight.Normal,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.semantics {
+                contentDescription = "${livesLeft.coerceIn(0, 3)} lives remaining"
+            },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             repeat(3) { index ->
                 val alive = index < livesLeft
-                val heartScale by animateFloatAsState(
-                    targetValue = if (alive) 1f else 0.78f,
-                    animationSpec = tween(280, easing = FastOutSlowInEasing),
-                    label = "survivalHeartScale",
-                )
-                Icon(
-                    imageVector = if (alive) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = null,
-                    tint = if (alive) NazoError else NazoTextSecondary.copy(alpha = 0.32f),
-                    modifier = Modifier.size(20.dp).scale(heartScale),
-                )
+                AnimatedContent(
+                    targetState = alive,
+                    modifier = Modifier.size(20.dp),
+                    transitionSpec = {
+                        if (!motionAllowed) {
+                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                        } else if (!targetState) {
+                            (
+                                fadeIn(tween(140, delayMillis = 260)) togetherWith
+                                    (fadeOut(tween(220)) + slideOutVertically(
+                                        tween(SurvivalHeartVacateDurationMs)
+                                    ) { height -> height * 2 })
+                            ).using(SizeTransform(clip = false))
+                        } else {
+                            (
+                                (fadeIn(tween(180)) +
+                                    scaleIn(tween(240), initialScale = 0.78f)) togetherWith
+                                    fadeOut(tween(100))
+                            ).using(SizeTransform(clip = false))
+                        }
+                    },
+                    label = "survivalHeartState_$index",
+                ) { isAlive ->
+                    Icon(
+                        imageVector = if (isAlive) {
+                            Icons.Filled.Favorite
+                        } else {
+                            Icons.Filled.FavoriteBorder
+                        },
+                        contentDescription = null,
+                        tint = if (isAlive) {
+                            NazoError
+                        } else {
+                            NazoTextSecondary.copy(alpha = 0.32f)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -2809,6 +2871,8 @@ private fun TetheredExplanationPanel(
     timeUp: Boolean,
     correctAnswer: String?,
     explanation: String,
+    survivalLivesRemaining: Int?,
+    animateLifeLoss: Boolean,
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -2885,6 +2949,13 @@ private fun TetheredExplanationPanel(
                         letterSpacing = 1.sp,
                     )
                 }
+                if (survivalLivesRemaining != null) {
+                    Spacer(Modifier.height(10.dp))
+                    SurvivalLifeLossOutcome(
+                        livesRemaining = survivalLivesRemaining,
+                        animateEntrance = animateLifeLoss,
+                    )
+                }
                 if (correctAnswer != null) {
                     Spacer(Modifier.height(10.dp))
                     Text(
@@ -2903,6 +2974,79 @@ private fun TetheredExplanationPanel(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SurvivalLifeLossOutcome(
+    livesRemaining: Int,
+    animateEntrance: Boolean,
+) {
+    val remaining = livesRemaining.coerceIn(0, 3)
+    val transfer = remember(remaining) {
+        Animatable(if (animateEntrance) 0f else 1f)
+    }
+    LaunchedEffect(remaining, animateEntrance) {
+        if (!animateEntrance) {
+            transfer.snapTo(1f)
+            return@LaunchedEffect
+        }
+        transfer.snapTo(0f)
+        transfer.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                SurvivalHeartSettleDurationMs,
+                easing = FastOutSlowInEasing,
+            ),
+        )
+    }
+    val density = LocalDensity.current
+    val progress = transfer.value
+    val travelPx = with(density) { 24.dp.toPx() }
+    val label = survivalLifeLossLabel(remaining)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(NazoError.copy(alpha = 0.08f))
+            .border(1.dp, NazoError.copy(alpha = 0.24f), RoundedCornerShape(14.dp))
+            .semantics { contentDescription = label.lowercase() }
+            .padding(horizontal = 11.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Favorite,
+            contentDescription = null,
+            tint = NazoError,
+            modifier = Modifier
+                .size(19.dp)
+                .graphicsLayer {
+                    alpha = progress
+                    translationY = -travelPx * (1f - progress)
+                    rotationZ = -12f * (1f - progress)
+                    val heartScale = 1f + 0.28f * (1f - progress)
+                    scaleX = heartScale
+                    scaleY = heartScale
+                },
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoError,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "$remaining/3",
+            style = MaterialTheme.typography.labelMedium,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
