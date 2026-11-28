@@ -65,6 +65,8 @@ import quiz.thaton3app.nazo.achievements.Achievement
 import quiz.thaton3app.nazo.achievements.AchievementsCard
 import quiz.thaton3app.nazo.progression.PlayerProgress
 import quiz.thaton3app.nazo.progression.PlayerProgression
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
@@ -215,6 +217,14 @@ fun StatisticsScreen(
             item {
                 ScreenHeader(title = "Progression & Insights", onBackClick = onBackClick)
                 Spacer(Modifier.height(20.dp))
+            }
+            if (data.totalQuizzes == 0) {
+                item {
+                    ContextualEmptyStateCard(
+                        state = ContextualEmptyState.HistoryEmpty,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
             }
             item {
                 RankCard(

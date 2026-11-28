@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +100,10 @@ import quiz.thaton3app.nazo.challenge.ChallengePackProgress
 import quiz.thaton3app.nazo.daily.DailyChallenge
 import quiz.thaton3app.nazo.data.LocalQuestionBank
 import quiz.thaton3app.nazo.ui.components.ChallengePackShelf
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateArtwork
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
+import quiz.thaton3app.nazo.ui.components.contextualEmptyStateCopy
 import quiz.thaton3app.nazo.ui.components.FriendlyRivalHomeCard
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
@@ -146,13 +151,25 @@ internal fun homeCountControls(mode: NazoMode): HomeCountControls = when (mode) 
     NazoMode.SURVIVAL, NazoMode.BLITZ -> HomeCountControls.None
 }
 
+internal enum class HomePracticeSurface { Hidden, Clear, Action }
+
+internal fun homePracticeSurface(
+    mode: NazoMode,
+    practiceCount: Int,
+    focusAction: HomeFocusAction? = null,
+): HomePracticeSurface = when {
+    mode != NazoMode.QUIZ -> HomePracticeSurface.Hidden
+    practiceCount <= 0 -> HomePracticeSurface.Clear
+    focusAction == HomeFocusAction.Practice -> HomePracticeSurface.Hidden
+    else -> HomePracticeSurface.Action
+}
+
 internal fun homePracticeVisible(
     mode: NazoMode,
     practiceCount: Int,
     focusAction: HomeFocusAction? = null,
-): Boolean = mode == NazoMode.QUIZ &&
-    practiceCount > 0 &&
-    focusAction != HomeFocusAction.Practice
+): Boolean = homePracticeSurface(mode, practiceCount, focusAction) ==
+    HomePracticeSurface.Action
 
 internal fun homeStreakChipVisible(
     streakDays: Int,
@@ -617,13 +634,12 @@ fun HomeScreen(
         HomeQuickPaths(
             challengePackCount = challengePackCount,
             collectionCount = quizCollections.size,
-            practiceCount = practiceCount.takeIf {
-                homePracticeVisible(
-                    mode = nazoMode,
-                    practiceCount = practiceCount,
-                    focusAction = personalizedFocus.action,
-                )
-            } ?: 0,
+            practiceCount = practiceCount,
+            practiceSurface = homePracticeSurface(
+                mode = nazoMode,
+                practiceCount = practiceCount,
+                focusAction = personalizedFocus.action,
+            ),
             onOpenLibrary = onOpenLibrary,
             onPractice = { origin ->
                 launchReadyChallenge(
@@ -829,12 +845,13 @@ fun HomeScreen(
             }
         }
 
+        val practiceSurface = homePracticeSurface(
+            mode = nazoMode,
+            practiceCount = practiceCount,
+            focusAction = personalizedFocus.action,
+        )
         AnimatedVisibility(
-            visible = homePracticeVisible(
-                mode = nazoMode,
-                practiceCount = practiceCount,
-                focusAction = personalizedFocus.action,
-            ),
+            visible = practiceSurface != HomePracticeSurface.Hidden,
             enter = if (reduceMotion) {
                 fadeIn(tween(90))
             } else {
@@ -857,19 +874,26 @@ fun HomeScreen(
         ) {
             Column(Modifier.fillMaxWidth()) {
                 Spacer(Modifier.height(14.dp))
-                PracticeMissesButton(
-                    practiceCount = practiceCount,
-                    onClick = {
-                        launchReadyChallenge(
-                            origin = practicePortalOrigin,
-                            label = "Practice your misses",
-                            launch = onStartPractice,
-                        )
-                    },
-                    modifier = Modifier.onGloballyPositioned { coordinates ->
-                        practicePortalOrigin = QuizLaunchOrigin.from(coordinates.boundsInRoot())
-                    },
-                )
+                when (practiceSurface) {
+                    HomePracticeSurface.Clear -> ContextualEmptyStateCard(
+                        state = ContextualEmptyState.PracticeClear,
+                        accent = NazoSuccess,
+                    )
+                    HomePracticeSurface.Action -> PracticeMissesButton(
+                        practiceCount = practiceCount,
+                        onClick = {
+                            launchReadyChallenge(
+                                origin = practicePortalOrigin,
+                                label = "Practice your misses",
+                                launch = onStartPractice,
+                            )
+                        },
+                        modifier = Modifier.onGloballyPositioned { coordinates ->
+                            practicePortalOrigin = QuizLaunchOrigin.from(coordinates.boundsInRoot())
+                        },
+                    )
+                    HomePracticeSurface.Hidden -> Unit
+                }
             }
         }
 
@@ -1132,10 +1156,8 @@ fun HomeScreen(
                     Spacer(Modifier.height(16.dp))
                     
                     if (configuredProviders.isEmpty()) {
-                        Text(
-                            text = "You haven't set up any API keys yet.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NazoTextSecondary,
+                        ContextualEmptyStateCard(
+                            state = ContextualEmptyState.ProviderMissing,
                         )
                         Spacer(Modifier.height(14.dp))
                         val setupInteraction = remember { MutableInteractionSource() }
@@ -2539,6 +2561,7 @@ private fun HomeQuickPaths(
     challengePackCount: Int,
     collectionCount: Int,
     practiceCount: Int,
+    practiceSurface: HomePracticeSurface,
     onOpenLibrary: () -> Unit,
     onPractice: (QuizLaunchOrigin) -> Unit,
 ) {
@@ -2546,18 +2569,24 @@ private fun HomeQuickPaths(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (practiceCount > 0) {
-            var practiceBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
-            HomeQuickPathCard(
-                icon = Icons.Filled.School,
-                eyebrow = "PRACTICE",
-                title = "$practiceCount misses",
-                contentDescription = "Practice $practiceCount missed questions",
-                onClick = { onPractice(QuizLaunchOrigin.from(practiceBounds)) },
-                modifier = Modifier
-                    .weight(1f)
-                    .onGloballyPositioned { practiceBounds = it.boundsInRoot() },
+        when (practiceSurface) {
+            HomePracticeSurface.Action -> {
+                var practiceBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                HomeQuickPathCard(
+                    icon = Icons.Filled.School,
+                    eyebrow = "PRACTICE",
+                    title = "$practiceCount misses",
+                    contentDescription = "Practice $practiceCount missed questions",
+                    onClick = { onPractice(QuizLaunchOrigin.from(practiceBounds)) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { practiceBounds = it.boundsInRoot() },
+                )
+            }
+            HomePracticeSurface.Clear -> PracticeDeckClearQuickCard(
+                modifier = Modifier.weight(1f),
             )
+            HomePracticeSurface.Hidden -> Unit
         }
         HomeQuickPathCard(
             icon = Icons.Filled.CollectionsBookmark,
@@ -2565,8 +2594,51 @@ private fun HomeQuickPaths(
             title = "$challengePackCount curated • $collectionCount saved",
             contentDescription = "Open Play Library",
             onClick = onOpenLibrary,
-            modifier = Modifier.weight(if (practiceCount > 0) 1f else 2f),
+            modifier = Modifier.weight(
+                if (practiceSurface == HomePracticeSurface.Hidden) 2f else 1f
+            ),
         )
+    }
+}
+
+@Composable
+private fun PracticeDeckClearQuickCard(modifier: Modifier = Modifier) {
+    val copy = contextualEmptyStateCopy(ContextualEmptyState.PracticeClear)
+    val shape = RoundedCornerShape(19.dp)
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 64.dp)
+            .clip(shape)
+            .background(NazoSurface, shape)
+            .border(1.dp, NazoSuccess.copy(alpha = 0.24f), shape)
+            .clearAndSetSemantics {
+                contentDescription = "${copy.title}. ${copy.supporting}"
+            }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ContextualEmptyStateArtwork(
+            state = ContextualEmptyState.PracticeClear,
+            accent = NazoSuccess,
+            modifier = Modifier.size(width = 48.dp, height = 42.dp),
+        )
+        Spacer(Modifier.width(7.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "PRACTICE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoSuccess,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+            )
+            Text(
+                text = "Deck clear",
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -3830,38 +3902,84 @@ private fun PersonalizedHomeFocusCard(
                     }
                     Spacer(Modifier.weight(1f))
                     if (recommendation.action != HomeFocusAction.Daily) {
-                        val dailyInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            shape = RoundedCornerShape(50.dp),
-                            color = if (dailyCompleted) {
-                                NazoSuccess.copy(alpha = 0.12f)
-                            } else {
-                                NazoPrimary.copy(alpha = 0.12f)
-                            },
-                            modifier = Modifier.clickable(
-                                enabled = enabled && !dailyCompleted,
-                                interactionSource = dailyInteraction,
-                                indication = LocalIndication.current,
-                            ) {
-                                Haptics.light(context)
-                                onDailyClick()
-                            },
-                        ) {
-                            Text(
-                                text = if (dailyCompleted) {
-                                    "✓ Daily $dailyScore/${DailyChallenge.QUESTION_COUNT} · +$dailyBonus XP"
-                                } else {
-                                    "Daily ready"
-                                },
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (dailyCompleted) NazoSuccess else NazoPrimary,
-                                fontWeight = FontWeight.Bold,
+                        if (dailyCompleted) {
+                            DailyCompletedBadge(
+                                score = dailyScore,
+                                bonus = dailyBonus,
                             )
+                        } else {
+                            val dailyInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                shape = RoundedCornerShape(50.dp),
+                                color = NazoPrimary.copy(alpha = 0.12f),
+                                modifier = Modifier.clickable(
+                                    enabled = enabled,
+                                    interactionSource = dailyInteraction,
+                                    indication = LocalIndication.current,
+                                ) {
+                                    Haptics.light(context)
+                                    onDailyClick()
+                                },
+                            ) {
+                                Text(
+                                    text = "Daily ready",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NazoPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DailyCompletedBadge(score: Int, bonus: Int) {
+    val copy = contextualEmptyStateCopy(
+        state = ContextualEmptyState.DailyComplete,
+        dailyScore = score,
+        dailyTotal = DailyChallenge.QUESTION_COUNT,
+        dailyBonus = bonus,
+    )
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(NazoSuccess.copy(alpha = 0.11f), shape)
+            .border(1.dp, NazoSuccess.copy(alpha = 0.24f), shape)
+            .clearAndSetSemantics {
+                contentDescription = "${copy.title}. ${copy.supporting}"
+            }
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ContextualEmptyStateArtwork(
+            state = ContextualEmptyState.DailyComplete,
+            accent = NazoSuccess,
+            modifier = Modifier.size(width = 38.dp, height = 30.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Column {
+            Text(
+                text = "DAILY CLEARED",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoSuccess,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.45.sp,
+            )
+            Text(
+                text = buildString {
+                    append("$score/${DailyChallenge.QUESTION_COUNT}")
+                    if (bonus > 0) append(" · +$bonus XP")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }

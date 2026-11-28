@@ -55,6 +55,7 @@ then archived below; there should be no per-version release-note files.
 - **Improved** — Newly unlocked achievements now land in Results as one focused stamped plaque with a single optional tactile impact, then settle permanently into the reward summary. Multiple achievements share that one moment instead of multiplying effects, reconstructed Results do not replay it, and Remove animations shows the completed stamp immediately.
 - **Added** — Predictive-back swipes now name the destination being uncovered, fading a compact “Back to …” cue in with the same progress-scrubbed screen transition so the gesture's destination is clear before release.
 - **Fixed** — Play Library now participates in the app's shared predictive-back preview instead of intercepting the system gesture and immediately returning Home; its toolbar Back control and ordinary back behavior remain unchanged.
+- **Improved** — Empty and completed states now carry small theme-aware illustrations instead of disappearing or relying on plain text: a clear Practice deck, first-visit Progression history, missing AI provider setup, and the completed Daily Ladder each receive their own static visual and useful next-step copy.
 
 ## Release archive
 

@@ -42,7 +42,19 @@ class HomeModeControlsTest {
 
     @Test
     fun practiceBelongsOnlyToQuizWhenTheDeckIsNotEmpty() {
+        assertEquals(
+            HomePracticeSurface.Action,
+            homePracticeSurface(NazoMode.QUIZ, practiceCount = 1),
+        )
         assertTrue(homePracticeVisible(NazoMode.QUIZ, practiceCount = 1))
+        assertEquals(
+            HomePracticeSurface.Hidden,
+            homePracticeSurface(
+                NazoMode.QUIZ,
+                practiceCount = 1,
+                focusAction = HomeFocusAction.Practice,
+            ),
+        )
         assertFalse(
             homePracticeVisible(
                 NazoMode.QUIZ,
@@ -50,8 +62,16 @@ class HomeModeControlsTest {
                 focusAction = HomeFocusAction.Practice,
             )
         )
+        assertEquals(
+            HomePracticeSurface.Clear,
+            homePracticeSurface(NazoMode.QUIZ, practiceCount = 0),
+        )
         assertFalse(homePracticeVisible(NazoMode.QUIZ, practiceCount = 0))
         NazoMode.entries.filterNot { it == NazoMode.QUIZ }.forEach { mode ->
+            assertEquals(
+                HomePracticeSurface.Hidden,
+                homePracticeSurface(mode, practiceCount = 0),
+            )
             assertFalse(homePracticeVisible(mode, practiceCount = 12))
         }
     }

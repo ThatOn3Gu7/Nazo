@@ -88,6 +88,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
 import quiz.thaton3app.nazo.ui.components.NazoBottomNav
 import quiz.thaton3app.nazo.ui.components.NazoMessageAxis
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
@@ -262,6 +264,12 @@ fun AiProviderScreen(
                 .padding(bottom = 12.dp)
         ) {
             Spacer(Modifier.height(20.dp))
+            if (providers.none { it.apiKey.isNotBlank() && it.model.isNotBlank() }) {
+                ContextualEmptyStateCard(
+                    state = ContextualEmptyState.ProviderMissing,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
             providers.forEachIndexed { index, provider ->
                 ProviderCard(
                     provider = provider,
