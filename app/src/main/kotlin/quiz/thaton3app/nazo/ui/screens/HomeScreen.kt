@@ -3052,14 +3052,6 @@ private fun CompactTopicField(
     var focused by remember { mutableStateOf(false) }
     val fieldShape = RoundedCornerShape(17.dp)
     Column {
-        if (recentTopics.isNotEmpty()) {
-            RecentTopicsRow(
-                topics = recentTopics,
-                selectedTopic = topic,
-                onTopicSelected = onTopicChange,
-            )
-            Spacer(Modifier.height(7.dp))
-        }
         BasicTextField(
             value = topic,
             onValueChange = onTopicChange,
@@ -3159,6 +3151,14 @@ private fun CompactTopicField(
                 }
             },
         )
+        if (recentTopics.isNotEmpty()) {
+            Spacer(Modifier.height(5.dp))
+            RecentTopicsRow(
+                topics = recentTopics,
+                selectedTopic = topic,
+                onTopicSelected = onTopicChange,
+            )
+        }
         AnimatedVisibility(
             visible = validationMessage != null,
             enter = if (reduceMotion) {
@@ -3476,16 +3476,6 @@ private fun TopicInputCard(
 
         Spacer(Modifier.height(13.dp))
 
-        if (recentTopics.isNotEmpty()) {
-            RecentTopicsRow(
-                topics = recentTopics,
-                selectedTopic = topic,
-                onTopicSelected = onTopicChange,
-                onDarkSurface = true,
-            )
-            Spacer(Modifier.height(9.dp))
-        }
-
         BasicTextField(
             value = topic,
             onValueChange = onTopicChange,
@@ -3575,7 +3565,17 @@ private fun TopicInputCard(
             },
         )
 
-        Spacer(Modifier.height(9.dp))
+        if (recentTopics.isNotEmpty()) {
+            Spacer(Modifier.height(5.dp))
+            RecentTopicsRow(
+                topics = recentTopics,
+                selectedTopic = topic,
+                onTopicSelected = onTopicChange,
+                onDarkSurface = true,
+            )
+        }
+
+        Spacer(Modifier.height(7.dp))
         AnimatedContent(
             targetState = validationMessage,
             transitionSpec = {
@@ -3798,12 +3798,12 @@ private fun RecentTopicsRow(
             style = MaterialTheme.typography.labelSmall,
             color = labelColor,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
+            letterSpacing = 0.6.sp,
         )
-        Spacer(Modifier.width(9.dp))
+        Spacer(Modifier.width(7.dp))
         LazyRow(
             modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items(
@@ -3848,12 +3848,11 @@ private fun RecentTopicChip(
     val foreground = if (onDarkSurface) NazoOnDarkCard else {
         if (selected) NazoPrimary else NazoTextPrimary
     }
-    Row(
+    Box(
         modifier = Modifier
+            // Keep a forgiving tap target while drawing a much smaller pill.
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(background, shape)
-            .border(1.dp, border, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -3868,25 +3867,37 @@ private fun RecentTopicChip(
                     "Use recent topic $topic"
                 }
             }
-            .padding(horizontal = 11.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(vertical = 7.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Filled.Check else Icons.Filled.History,
-            contentDescription = null,
-            tint = foreground,
-            modifier = Modifier.size(15.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = topic,
-            style = MaterialTheme.typography.labelLarge,
-            color = foreground,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 180.dp),
-        )
+        Row(
+            modifier = Modifier
+                .height(34.dp)
+                .clip(shape)
+                .background(background, shape)
+                .border(1.dp, border, shape)
+                .padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = foreground,
+                    modifier = Modifier.size(13.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                text = topic,
+                style = MaterialTheme.typography.labelMedium,
+                color = foreground,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp),
+            )
+        }
     }
 }
 
