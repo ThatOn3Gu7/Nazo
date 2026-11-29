@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -59,8 +60,10 @@ import androidx.compose.ui.unit.sp
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.TopicMastery
 import quiz.thaton3app.nazo.data.TopicMasteryStatus
+import quiz.thaton3app.nazo.data.WeeklyLearningRecap
 import quiz.thaton3app.nazo.data.topicMastery
 import quiz.thaton3app.nazo.data.topicMasteryHighlights
+import quiz.thaton3app.nazo.data.weeklyLearningRecap
 import quiz.thaton3app.nazo.achievements.Achievement
 import quiz.thaton3app.nazo.achievements.AchievementsCard
 import quiz.thaton3app.nazo.progression.PlayerProgress
@@ -123,6 +126,7 @@ private data class StatsData(
     val bestTopicConfidence: Int,
     val difficulty: List<DifficultyStat>,
     val topicMastery: List<TopicMastery>,
+    val weeklyRecap: WeeklyLearningRecap,
     val topAnime: List<MasteredAnimeStat>,
 )
 
@@ -168,6 +172,7 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
         bestTopicConfidence = mastery.firstOrNull()?.confidencePercent ?: 0,
         difficulty = difficulty,
         topicMastery = mastery,
+        weeklyRecap = weeklyLearningRecap(),
         topAnime = if (topAnime.isEmpty()) {
             listOf(
                 MasteredAnimeStat(1, "—", 0, 0),
@@ -191,6 +196,7 @@ fun StatisticsScreen(
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
     onOpenMasteryMap: () -> Unit = {},
+    onOpenWeeklyRecap: () -> Unit = {},
 ) {
     val data = remember(stats, progression) { stats.toStatsData(progression) }
     val reduceMotion = rememberSystemReduceMotion()
@@ -296,6 +302,13 @@ fun StatisticsScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(16.dp))
+            }
+            item {
+                WeeklyRecapPreviewCard(
+                    recap = data.weeklyRecap,
+                    onOpen = onOpenWeeklyRecap,
+                )
                 Spacer(Modifier.height(16.dp))
             }
             item {
@@ -599,6 +612,82 @@ private fun StatTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+@Composable
+private fun WeeklyRecapPreviewCard(
+    recap: WeeklyLearningRecap,
+    onOpen: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NazoStatsCardBg)
+            .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(NazoPrimary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = NazoPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Weekly Learning Recap",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (recap.games == 0) {
+                        "Your next completed game starts this week’s story"
+                    } else {
+                        "${recap.games} ${if (recap.games == 1) "game" else "games"} • " +
+                            "${recap.answered} answers • ${recap.accuracyPercent}% accuracy"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = recap.nextStep?.title ?: "No pressure—return whenever it feels useful",
+            style = MaterialTheme.typography.bodyLarge,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = if (recap.games == 0) {
+                "A rolling, private recap will compare activity, accuracy, and topics over time."
+            } else {
+                weeklyAccuracyChangeLabel(recap)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
+        NazoSecondaryButton(
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Open Weekly Recap", fontWeight = FontWeight.Bold)
         }
     }
 }

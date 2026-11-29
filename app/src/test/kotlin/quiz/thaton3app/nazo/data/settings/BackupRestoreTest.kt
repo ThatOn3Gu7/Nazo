@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
 import quiz.thaton3app.nazo.challenge.ChallengePackProgressStore
+import quiz.thaton3app.nazo.data.DailyLearningActivity
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.records.RecordsStore
@@ -485,6 +486,7 @@ class BackupRestoreTest {
         assertTrue(restored.animeRecentOutcomes.isEmpty())
         assertTrue(restored.animeConfidenceEvidence.isEmpty())
         assertTrue(restored.recentTopics.isEmpty())
+        assertTrue(restored.learningDays.isEmpty())
     }
 
     @Test
@@ -499,6 +501,8 @@ class BackupRestoreTest {
             """{"animeAnswered":{"Naruto":1.5}}""",
             """{"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeRecentOutcomes":{"Naruto":"12"}}""",
             """{"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeConfidenceEvidence":{"Naruto":"X"}}""",
+            """{"learningDays":{}}""",
+            """{"totalQuizzes":1,"totalQuestionsAnswered":2,"totalCorrect":1,"learningDays":[{"epochDay":1,"games":1,"answered":2,"correct":2,"topicAnswered":{"Naruto":2},"topicCorrect":{"Naruto":2}}]}""",
             """{"recentTopics":["Naruto","naruto"]}""",
             """{"recentTopics":"Naruto"}""",
             """{"streakProtectionTokens":3}""",
@@ -531,6 +535,7 @@ class BackupRestoreTest {
             """{"totalQuizzes":1,"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeCorrect":{"Naruto":2}}""",
             """{"totalQuestionsAnswered":2,"totalCorrect":1,"animeAnswered":{"Naruto":2},"animeCorrect":{"Naruto":1},"animeRecentOutcomes":{"Naruto":"11"}}""",
             """{"totalQuestionsAnswered":2,"totalCorrect":1,"animeAnswered":{"Naruto":2},"animeCorrect":{"Naruto":1},"animeConfidenceEvidence":{"Naruto":"KQ"}}""",
+            """{"totalQuizzes":1,"totalQuestionsAnswered":1,"totalCorrect":1,"learningDays":[{"epochDay":2,"games":1,"answered":1,"correct":1,"topicAnswered":{"Naruto":1},"topicCorrect":{"Naruto":1}},{"epochDay":2,"games":1,"answered":1,"correct":1,"topicAnswered":{"Naruto":1},"topicCorrect":{"Naruto":1}}]}""",
         )
 
         invalidValues.forEach { statsJson ->
@@ -580,6 +585,16 @@ class BackupRestoreTest {
             animeRecentOutcomes = mapOf("Naruto" to "1011"),
             animeConfidenceEvidence = mapOf("Naruto" to "KLGm"),
             recentTopics = listOf("Naruto", "Bleach"),
+            learningDays = listOf(
+                DailyLearningActivity(
+                    epochDay = QuizStats.localEpochDay() - 2,
+                    games = 1,
+                    answered = 4,
+                    correct = 3,
+                    topicAnswered = mapOf("Naruto" to 4),
+                    topicCorrect = mapOf("Naruto" to 3),
+                ),
+            ),
         )
         QuizStatsStore(source).save(fixture)
         val statsJson = source.getString("quiz_stats_v1", null)!!

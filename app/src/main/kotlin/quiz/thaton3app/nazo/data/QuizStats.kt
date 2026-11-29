@@ -12,6 +12,7 @@ package quiz.thaton3app.nazo.data
  *  - current / best daily streak plus earned, automatically consumed protection
  *  - per-difficulty play count + correct/answered (accuracy per difficulty)
  *  - per-anime answered/correct plus a bounded recent outcome window for mastery
+ *  - four weeks of private daily totals for rolling weekly learning recaps
  *  - a bounded newest-first topic trail for personalized Home recommendations
  *  - best consecutive-correct combo completed within one recorded quiz run
  */
@@ -44,6 +45,8 @@ data class QuizStats(
     val animeConfidenceEvidence: Map<String, String> = emptyMap(),
     /** Most recently played known topics, newest first, for personalized Home actions. */
     val recentTopics: List<String> = emptyList(),
+    /** Last 28 local calendar-day aggregates for the private weekly learning recap. */
+    val learningDays: List<DailyLearningActivity> = emptyList(),
 ) {
     fun record(
         difficulty: String,
@@ -89,6 +92,8 @@ data class QuizStats(
         var correct = totalCorrect
         var currentCombo = 0
         var runBestCombo = 0
+        val runTopicAnswered = linkedMapOf<String, Int>()
+        val runTopicCorrect = linkedMapOf<String, Int>()
 
         questions.forEachIndexed { i, q ->
             val ans = userAnswers.getOrNull(i)
@@ -108,7 +113,11 @@ data class QuizStats(
             // subject never fragments into several mastery-map entries.
             val anime = canonicalTopicKey(q.anime, aAnswered.keys)
             aAnswered[anime] = aAnswered.getOrDefault(anime, 0) + 1
-            if (isCorrect) aCorrect[anime] = aCorrect.getOrDefault(anime, 0) + 1
+            runTopicAnswered[anime] = runTopicAnswered.getOrDefault(anime, 0) + 1
+            if (isCorrect) {
+                aCorrect[anime] = aCorrect.getOrDefault(anime, 0) + 1
+                runTopicCorrect[anime] = runTopicCorrect.getOrDefault(anime, 0) + 1
+            }
             aRecent[anime] = appendRecentOutcomes(
                 existing = aRecent[anime].orEmpty(),
                 outcomes = listOf(isCorrect),
@@ -143,6 +152,16 @@ data class QuizStats(
             animeRecentOutcomes = aRecent,
             animeConfidenceEvidence = aConfidence,
             recentTopics = updateRecentTopics(recentTopics, questions.map(Question::anime)),
+            learningDays = if (questions.isEmpty()) learningDays else recordLearningActivity(
+                existing = learningDays,
+                epochDay = today,
+                answered = questions.size,
+                correct = questions.indices.count { index ->
+                    userAnswers.getOrNull(index) == questions[index].correctAnswer
+                },
+                topicAnswered = runTopicAnswered,
+                topicCorrect = runTopicCorrect,
+            ),
         )
     }
 
@@ -215,6 +234,14 @@ data class QuizStats(
             animeCorrect = aCorrect,
             animeRecentOutcomes = aRecent,
             recentTopics = updateRecentTopics(recentTopics, listOf(topic)),
+            learningDays = if (answered <= 0) learningDays else recordLearningActivity(
+                existing = learningDays,
+                epochDay = today,
+                answered = answered,
+                correct = correct,
+                topicAnswered = mapOf(anime to answered),
+                topicCorrect = if (correct > 0) mapOf(anime to correct) else emptyMap(),
+            ),
         )
     }
 

@@ -98,6 +98,7 @@ import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.data.topicMastery
+import quiz.thaton3app.nazo.data.weeklyLearningRecap
 import quiz.thaton3app.nazo.data.backup.BackupScheduler
 import quiz.thaton3app.nazo.data.remote.ApiClient
 import quiz.thaton3app.nazo.data.remote.Connectivity
@@ -208,6 +209,7 @@ sealed interface Screen {
     data object AiProvider : Screen
     data object Statistics : Screen
     data object TopicMasteryMap : Screen
+    data object WeeklyLearningRecap : Screen
     data object Appearance : Screen
     data object Accessibility : Screen
     data object BackupRestore : Screen
@@ -335,6 +337,7 @@ internal fun Screen.predictiveBackTitle(): String = when (this) {
     Screen.AiProvider -> "AI Provider"
     Screen.Statistics -> "Statistics"
     Screen.TopicMasteryMap -> "Topic Mastery Map"
+    Screen.WeeklyLearningRecap -> "Weekly Learning Recap"
     Screen.Appearance -> "Appearance"
     Screen.Accessibility -> "Accessibility Studio"
     Screen.BackupRestore -> "Backup & Restore"
@@ -430,6 +433,7 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
     Screen.AiProvider,
     Screen.Statistics,
     Screen.TopicMasteryMap,
+    Screen.WeeklyLearningRecap,
     Screen.Appearance,
     Screen.Accessibility,
     Screen.BackupRestore,
@@ -448,7 +452,7 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
  * that opened them instead of skipping straight to Settings.
  */
 private fun Screen.stacksOnSettingsDetail(): Boolean =
-    this == Screen.TopicMasteryMap ||
+    this == Screen.TopicMasteryMap || this == Screen.WeeklyLearningRecap ||
         this == Screen.Changelog || this == Screen.Licenses || this == Screen.Credits
 
 /** Shown in the detail pane before the user has picked a settings section. */
@@ -3425,6 +3429,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             onBackClick = { goBack() },
                             onHomeClick = { goHome() },
                             onOpenMasteryMap = { navigate(Screen.TopicMasteryMap) },
+                            onOpenWeeklyRecap = { navigate(Screen.WeeklyLearningRecap) },
                         )
                     }
 
@@ -3435,6 +3440,29 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             onBackClick = { goBack() },
                             onHomeClick = { goHome() },
                             onPracticeTopic = { displayedTopic ->
+                                val practiceTopic = displayedTopic.takeUnless {
+                                    it.equals("Mixed topics", ignoreCase = true)
+                                }.orEmpty()
+                                homeMode = NazoMode.QUIZ.name
+                                themePrefs.lastMode = NazoMode.QUIZ.name
+                                homeTopic = practiceTopic
+                                homeDifficultyName = Difficulty.ADAPTIVE.name
+                                homeQuestionCount = 5
+                                startQuiz(practiceTopic, Difficulty.ADAPTIVE.label, 5)
+                            },
+                        )
+                    }
+
+                    Screen.WeeklyLearningRecap -> {
+                        val today = QuizStats.localEpochDay()
+                        val recap = remember(quizStats, today) {
+                            quizStats.weeklyLearningRecap(today)
+                        }
+                        WeeklyLearningRecapScreen(
+                            recap = recap,
+                            onBackClick = { goBack() },
+                            onHomeClick = { goHome() },
+                            onStartNextStep = { displayedTopic ->
                                 val practiceTopic = displayedTopic.takeUnless {
                                     it.equals("Mixed topics", ignoreCase = true)
                                 }.orEmpty()

@@ -7,6 +7,8 @@ import org.json.JSONException
 import org.json.JSONObject
 import quiz.thaton3app.nazo.data.CONFIDENCE_EVIDENCE_CODES
 import quiz.thaton3app.nazo.data.ConfidenceResponse
+import quiz.thaton3app.nazo.data.DailyLearningActivity
+import quiz.thaton3app.nazo.data.LEARNING_ACTIVITY_RETENTION_DAYS
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.StreakProtection
@@ -134,6 +136,18 @@ internal object QuizStatsJson {
         put("animeRecentOutcomes", JSONObject(stats.animeRecentOutcomes))
         put("animeConfidenceEvidence", JSONObject(stats.animeConfidenceEvidence))
         put("recentTopics", JSONArray(stats.recentTopics))
+        put("learningDays", JSONArray().apply {
+            stats.learningDays.forEach { day ->
+                put(JSONObject().apply {
+                    put("epochDay", day.epochDay)
+                    put("games", day.games)
+                    put("answered", day.answered)
+                    put("correct", day.correct)
+                    put("topicAnswered", JSONObject(day.topicAnswered))
+                    put("topicCorrect", JSONObject(day.topicCorrect))
+                })
+            }
+        })
     }.toString()
 
     fun decode(json: String): QuizStats {
@@ -160,6 +174,7 @@ internal object QuizStatsJson {
             animeRecentOutcomes = stringMap(o, "animeRecentOutcomes"),
             animeConfidenceEvidence = stringMap(o, "animeConfidenceEvidence"),
             recentTopics = stringList(o, "recentTopics"),
+            learningDays = learningDays(o),
         )
         validate(stats)
         return stats
@@ -234,6 +249,25 @@ internal object QuizStatsJson {
         }
     }
 
+    private fun learningDays(o: JSONObject): List<DailyLearningActivity> {
+        if (!o.has("learningDays")) return emptyList()
+        val array = o.get("learningDays") as? JSONArray
+            ?: throw IllegalArgumentException("Quiz statistics field 'learningDays' must be an array")
+        return List(array.length()) { index ->
+            val day = array.get(index) as? JSONObject
+                ?: throw IllegalArgumentException("Learning day $index must be an object")
+            require(day.has("epochDay")) { "Learning day $index is missing its date" }
+            DailyLearningActivity(
+                epochDay = wholeLong(day.get("epochDay"), "learningDays[$index].epochDay"),
+                games = intField(day, "games"),
+                answered = intField(day, "answered"),
+                correct = intField(day, "correct"),
+                topicAnswered = intMap(day, "topicAnswered"),
+                topicCorrect = intMap(day, "topicCorrect"),
+            )
+        }
+    }
+
     private fun validate(stats: QuizStats) {
         val scalarCounts = listOf(
             stats.totalQuizzes,
@@ -298,6 +332,39 @@ internal object QuizStatsJson {
             totalAnswered = stats.totalQuestionsAnswered,
             label = "Anime",
         )
+        require(stats.learningDays.size <= LEARNING_ACTIVITY_RETENTION_DAYS) {
+            "Too many learning-day records"
+        }
+        require(stats.learningDays.zipWithNext().all { (first, second) ->
+            first.epochDay < second.epochDay
+        }) {
+            "Learning days must be unique and ordered"
+        }
+        require(stats.learningDays.size < 2 ||
+            stats.learningDays.last().epochDay - stats.learningDays.first().epochDay <
+                LEARNING_ACTIVITY_RETENTION_DAYS
+        ) {
+            "Learning-day activity exceeds the retention window"
+        }
+        require(stats.learningDays.all { day ->
+            day.epochDay in 0L..MAX_REASONABLE_EPOCH_DAY &&
+                day.games > 0 && day.answered > 0 && day.correct in 0..day.answered &&
+                day.topicAnswered.isNotEmpty() &&
+                day.topicAnswered.all { (topic, count) -> topic.isNotBlank() && count > 0 } &&
+                day.topicCorrect.all { (topic, count) ->
+                    count > 0 && count <= day.topicAnswered.getOrDefault(topic, 0)
+                } &&
+                day.topicAnswered.values.sumAsLong() == day.answered.toLong() &&
+                day.topicCorrect.values.sumAsLong() == day.correct.toLong()
+        }) {
+            "Learning-day activity is invalid"
+        }
+        require(stats.learningDays.sumOf { it.games.toLong() } <= stats.totalQuizzes.toLong() &&
+            stats.learningDays.sumOf { it.answered.toLong() } <= stats.totalQuestionsAnswered.toLong() &&
+            stats.learningDays.sumOf { it.correct.toLong() } <= stats.totalCorrect.toLong()
+        ) {
+            "Learning-day activity exceeds lifetime totals"
+        }
         require(stats.animeRecentOutcomes.all { (name, outcomes) ->
             val answered = stats.animeAnswered.getOrDefault(name, 0)
             val correct = stats.animeCorrect.getOrDefault(name, 0)
