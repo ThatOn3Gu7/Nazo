@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Topic Mastery Map cards now award Bronze, Silver, and Gold crowns from sustained answer volume, overall accuracy, recent recall, confidence, and misconception-free evidence. Every card shows the next exact threshold and the maintenance rule; because crowns remain evidence-based, slipping recent recall can lower a tier without changing lifetime totals.
+
 - **Added** — The Home streak detail now lets players choose a Daily, any-3-days-a-week, or Weekend routine. Existing private activity days drive weekly progress, personalized Home guidance waits for the selected routine’s real opportunity window, Weekend weekdays stay quiet, the choice travels in backup, and switching never erases classic daily-streak records or consumes shields.
 
 - **Added** — Home can now offer a gentle five-question Topic Comeback when a once-familiar subject has been quiet for at least a week. The suggestion derives only from existing mastery and private dated recap aggregates, never lowers earned confidence, yields to streak, mistake, Daily, and current weak-topic priorities, and stays absent when there is not enough dated evidence.

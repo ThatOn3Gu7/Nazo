@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PsychologyAlt
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Search
@@ -65,7 +66,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import quiz.thaton3app.nazo.data.TopicMastery
 import quiz.thaton3app.nazo.data.TopicMasteryMap
+import quiz.thaton3app.nazo.data.TopicCrownTier
 import quiz.thaton3app.nazo.data.TopicMasteryStatus
+import quiz.thaton3app.nazo.data.topicCrownProgress
 import quiz.thaton3app.nazo.data.topicMasteryMap
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
@@ -557,6 +560,13 @@ private fun MasteryTopicCard(
     onPractice: () -> Unit,
 ) {
     val (statusLabel, statusColor, statusIcon) = masteryStatusVisual(topic.status)
+    val crown = topicCrownProgress(topic)
+    val crownColor = when (crown.tier) {
+        TopicCrownTier.None -> NazoTextSecondary
+        TopicCrownTier.Bronze -> Color(0xFFB87333)
+        TopicCrownTier.Silver -> Color(0xFF78909C)
+        TopicCrownTier.Gold -> Color(0xFFFFA000)
+    }
     val progress by animateFloatAsState(
         targetValue = topic.confidencePercent / 100f,
         animationSpec = tween(
@@ -638,6 +648,43 @@ private fun MasteryTopicCard(
             MasteryMetric("Accuracy", "${topic.accuracyPercent}%", Modifier.weight(1f))
             MasteryMetric("Recent", "${topic.recentAccuracyPercent}%", Modifier.weight(1f))
             MasteryMetric("Answers", topic.answered.toString(), Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(crownColor.copy(alpha = 0.10f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.EmojiEvents,
+                contentDescription = null,
+                tint = crownColor,
+                modifier = Modifier.size(21.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = crown.tier.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = crownColor,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    text = crown.requirementText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+                crown.maintenanceText?.let { maintenance ->
+                    Text(
+                        text = maintenance,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NazoTextSecondary,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         Text(
