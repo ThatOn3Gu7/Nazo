@@ -39,7 +39,7 @@ class QuestionHistoryStore internal constructor(
         val raw = prefs.getString(KEY_TEXTS, null) ?: return mutableListOf()
         return runCatching {
             val array = JSONArray(raw)
-            val loaded = buildList {
+            val loaded = buildList<Entry> {
                 repeat(array.length()) { index ->
                     when (val value = array.opt(index)) {
                         is String -> if (value.isNotBlank()) {
@@ -76,7 +76,7 @@ class QuestionHistoryStore internal constructor(
                 unique.remove(entry.identity)
                 unique[entry.identity] = entry
             }
-            unique.values.takeLast(MAX_HISTORY).toMutableList()
+            unique.values.toList().takeLast(MAX_HISTORY).toMutableList()
         }.getOrDefault(mutableListOf())
     }
 

@@ -29,8 +29,8 @@ class MissedQuestionsStore internal constructor(
     private val questions: MutableList<Question> = load()
 
     private fun load(): MutableList<Question> {
-        val raw = prefs.getString(KEY_QUESTIONS, null)
-        return if (raw == null) mutableListOf() else runCatching {
+        val raw = prefs.getString(KEY_QUESTIONS, null) ?: return mutableListOf()
+        return runCatching {
             val arr = JSONArray(raw)
             val loaded = MutableList(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
@@ -66,7 +66,7 @@ class MissedQuestionsStore internal constructor(
                 unique.remove(question.identity)
                 unique[question.identity] = question
             }
-            unique.values.takeLast(MAX_MISSED).toMutableList()
+            unique.values.toList().takeLast(MAX_MISSED).toMutableList()
         }.getOrDefault(mutableListOf())
     }
 
