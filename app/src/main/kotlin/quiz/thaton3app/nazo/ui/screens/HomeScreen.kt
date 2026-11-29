@@ -134,8 +134,11 @@ import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.home.GentleReturnPath
 import quiz.thaton3app.nazo.ui.home.HomeFocusAction
 import quiz.thaton3app.nazo.ui.home.PersonalizedHomeFocus
+import quiz.thaton3app.nazo.ui.mode.LocalPlaySource
+import quiz.thaton3app.nazo.ui.mode.ModeLaunchRoute
 import quiz.thaton3app.nazo.ui.mode.NazoMode
 import quiz.thaton3app.nazo.ui.mode.modeIdentitySpec
+import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 import quiz.thaton3app.nazo.ui.theme.*
 
 enum class Difficulty(val label: String) {
@@ -188,25 +191,11 @@ internal fun homeDifficultyForMode(mode: NazoMode, difficulty: Difficulty): Diff
     if (!adaptiveDifficultyAvailable(mode) && difficulty == Difficulty.ADAPTIVE) Difficulty.MEDIUM
     else difficulty
 
-/**
- * The portal is a destination transition for challenges that are known to be
- * ready from the local bank. AI-backed starts already have a meaningful
- * Loading destination, and Guessing has its own preparation flow, so adding a
- * second full-screen interstitial to either only creates visual queueing.
- */
-internal fun homeLaunchUsesPortal(mode: NazoMode, offline: Boolean): Boolean = when (mode) {
-    NazoMode.BLITZ -> true // Always local, even while the app is online.
-    NazoMode.QUIZ,
-    NazoMode.CATEGORY_CLIMB,
-    NazoMode.REVERSE_QUIZ,
-    NazoMode.SURVIVAL,
-    NazoMode.SUDDEN_DEATH,
-    NazoMode.CONFIDENCE,
-    NazoMode.VERSUS -> offline
-    NazoMode.GUESSING -> false
-}
+/** Local content is ready for the launch portal; AI/Guessing own useful loading screens. */
+internal fun homeLaunchUsesPortal(route: ModeLaunchRoute): Boolean =
+    route == ModeLaunchRoute.Local
 
-internal fun homePrimaryLaunchLabel(mode: NazoMode, offline: Boolean): String = when (mode) {
+internal fun homePrimaryLaunchLabel(mode: NazoMode, route: ModeLaunchRoute): String = when (mode) {
     NazoMode.GUESSING -> "Start Guessing Game"
     NazoMode.CATEGORY_CLIMB -> "Start Category Climb"
     NazoMode.REVERSE_QUIZ -> "Start Reverse Quiz"
@@ -215,33 +204,20 @@ internal fun homePrimaryLaunchLabel(mode: NazoMode, offline: Boolean): String = 
     NazoMode.CONFIDENCE -> "Start Confidence Quiz"
     NazoMode.BLITZ -> "Start 60-Second Blitz"
     NazoMode.VERSUS -> "Start Versus Match"
-    NazoMode.QUIZ -> if (offline) "Generate Quiz" else "Generate AI Quiz"
+    NazoMode.QUIZ -> if (route == ModeLaunchRoute.Local) "Generate Quiz" else "Generate AI Quiz"
 }
 
 internal data class HomeSetupValidation(
+    val launchRoute: ModeLaunchRoute,
     val topicMessage: String? = null,
     val providerMessage: String? = null,
 ) {
-    val canLaunch: Boolean get() = topicMessage == null && providerMessage == null
+    val canLaunch: Boolean get() =
+        (launchRoute == ModeLaunchRoute.Local || launchRoute == ModeLaunchRoute.Ai) &&
+            topicMessage == null && providerMessage == null
 }
 
-private val HOME_PROVIDER_REQUIRED_MODES = setOf(
-    NazoMode.QUIZ,
-    NazoMode.CATEGORY_CLIMB,
-    NazoMode.REVERSE_QUIZ,
-    NazoMode.CONFIDENCE,
-)
-
-private val HOME_LOCAL_FALLBACK_MODES = setOf(
-    NazoMode.SURVIVAL,
-    NazoMode.SUDDEN_DEATH,
-    NazoMode.VERSUS,
-)
-
-/**
- * Mirrors the launch routes before a button can be pressed: AI-only Guessing,
- * provider-required generation, and every path that will use the local bank.
- */
+/** Home copy and launch availability derive from the same capability route as orchestration. */
 internal fun homeSetupValidation(
     mode: NazoMode,
     topic: String,
@@ -251,41 +227,59 @@ internal fun homeSetupValidation(
     keyWithoutModel: Boolean,
     localTopicAvailable: Boolean,
 ): HomeSetupValidation {
-    if (mode == NazoMode.GUESSING) {
-        val message = when {
-            offline -> "Guessing Game is unavailable in Offline mode because its answer set and image are fetched online."
-            !networkAvailable -> "Guessing Game needs an internet connection to fetch its answer set and image."
-            !providerReady && keyWithoutModel ->
-                "Choose a model for your selected AI provider before starting Guessing Game."
-            !providerReady ->
-                "Add an AI provider key and choose a model before starting Guessing Game."
-            else -> null
+    val route = mode.resolveLaunchRoute(
+        offlineMode = offline,
+        networkAvailable = networkAvailable,
+        providerReady = providerReady,
+    )
+    when (route) {
+        ModeLaunchRoute.NeedsConnection -> {
+            val message = if (offline) {
+                "${mode.label} is unavailable in Offline mode because its answer set and image are fetched online."
+            } else {
+                "${mode.label} needs an internet connection because its answer set and image are fetched online."
+            }
+            return HomeSetupValidation(
+                launchRoute = route,
+                providerMessage = message,
+            )
         }
-        return HomeSetupValidation(providerMessage = message)
-    }
-
-    val providerRequired = mode in HOME_PROVIDER_REQUIRED_MODES &&
-        !offline && networkAvailable
-    if (providerRequired && !providerReady) {
-        val message = if (keyWithoutModel) {
-            "Choose a model for your selected AI provider before starting ${mode.label}, or use Offline mode for built-in topics."
-        } else {
-            "Add an AI provider key and choose a model before starting ${mode.label}, or use Offline mode for built-in topics."
+        ModeLaunchRoute.NeedsProvider -> {
+            val offlineAlternative = if (mode.offlineCapability.worksOffline) {
+                ", or use Offline mode for built-in topics"
+            } else {
+                ""
+            }
+            val providerMessage = if (keyWithoutModel) {
+                "Choose a model for your selected AI provider before starting ${mode.label}$offlineAlternative."
+            } else {
+                "Add an AI provider key and choose a model before starting ${mode.label}$offlineAlternative."
+            }
+            return HomeSetupValidation(
+                launchRoute = route,
+                providerMessage = providerMessage,
+            )
         }
-        return HomeSetupValidation(providerMessage = message)
+        ModeLaunchRoute.Local -> {
+            val usesQuestionBank = mode.offlineCapability.localSource ==
+                LocalPlaySource.BuiltInQuestionBank
+            if (usesQuestionBank && topic.isNotBlank() && !localTopicAvailable) {
+                val normalized = topic.trim()
+                val displayTopic = if (normalized.length <= 42) {
+                    normalized
+                } else {
+                    normalized.take(41) + "…"
+                }
+                return HomeSetupValidation(
+                    launchRoute = route,
+                    topicMessage = "“$displayTopic” isn’t in the built-in question bank. " +
+                        "Choose a suggested topic or clear it for mixed anime.",
+                )
+            }
+        }
+        ModeLaunchRoute.Ai -> Unit
     }
-
-    val usesLocalBank = mode == NazoMode.BLITZ || offline || !networkAvailable ||
-        (!providerReady && mode in HOME_LOCAL_FALLBACK_MODES)
-    if (usesLocalBank && topic.isNotBlank() && !localTopicAvailable) {
-        val normalized = topic.trim()
-        val displayTopic = if (normalized.length <= 42) normalized else normalized.take(41) + "…"
-        return HomeSetupValidation(
-            topicMessage = "“$displayTopic” isn’t in the built-in question bank. Choose a suggested topic or clear it for mixed anime.",
-        )
-    }
-
-    return HomeSetupValidation()
+    return HomeSetupValidation(launchRoute = route)
 }
 
 internal fun challengeSummary(
@@ -760,7 +754,6 @@ fun HomeScreen(
             questionCount = questionCount,
             guessingRounds = guessingRounds,
             sparkleStyle = sparkleStyle,
-            offline = offline,
             validation = setupValidation,
             setupSaved = currentSetupSaved,
             collectionLimitReached = collectionLimitReached,
@@ -1091,13 +1084,13 @@ fun HomeScreen(
         Spacer(Modifier.height(20.dp))
         GenerateButton(
             sparkleStyle = sparkleStyle,
-            portalEnabled = homeLaunchUsesPortal(nazoMode, offline),
+            portalEnabled = homeLaunchUsesPortal(setupValidation.launchRoute),
             onLaunchPortal = onLaunchPortal,
             enabled = collectionLoadProgress == null && setupValidation.canLaunch,
             label = if (collectionLoadProgress != null) {
                 "Applying saved setup…"
             } else {
-                homePrimaryLaunchLabel(nazoMode, offline)
+                homePrimaryLaunchLabel(nazoMode, setupValidation.launchRoute)
             },
             onClick = {
                 when (nazoMode) {
@@ -2822,7 +2815,6 @@ private fun HomeGameLaunchpad(
     questionCount: Int,
     guessingRounds: Int,
     sparkleStyle: String,
-    offline: Boolean,
     validation: HomeSetupValidation,
     setupSaved: Boolean,
     collectionLimitReached: Boolean,
@@ -2940,9 +2932,9 @@ private fun HomeGameLaunchpad(
 
         Spacer(Modifier.height(12.dp))
         GenerateButton(
-            label = homePrimaryLaunchLabel(mode, offline),
+            label = homePrimaryLaunchLabel(mode, validation.launchRoute),
             sparkleStyle = sparkleStyle,
-            portalEnabled = homeLaunchUsesPortal(mode, offline),
+            portalEnabled = homeLaunchUsesPortal(validation.launchRoute),
             enabled = validation.canLaunch,
             onLaunchPortal = onLaunchPortal,
             onClick = onStart,

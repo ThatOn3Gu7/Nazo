@@ -1,9 +1,11 @@
 package quiz.thaton3app.nazo.ui.screens
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.ui.mode.ModeLaunchRoute
 import quiz.thaton3app.nazo.ui.mode.NazoMode
 
 class HomeSetupValidationTest {
@@ -15,6 +17,7 @@ class HomeSetupValidationTest {
             providerReady = false,
         )
         assertFalse(noProvider.canLaunch)
+        assertEquals(ModeLaunchRoute.NeedsProvider, noProvider.launchRoute)
         assertTrue(noProvider.providerMessage.orEmpty().contains("provider key"))
         assertNull(noProvider.topicMessage)
 
@@ -36,6 +39,7 @@ class HomeSetupValidationTest {
         )
 
         assertTrue(result.canLaunch)
+        assertEquals(ModeLaunchRoute.Ai, result.launchRoute)
         assertNull(result.topicMessage)
         assertNull(result.providerMessage)
     }
@@ -100,6 +104,7 @@ class HomeSetupValidationTest {
             localTopicAvailable = true,
         )
         assertTrue(available.canLaunch)
+        assertEquals(ModeLaunchRoute.Local, available.launchRoute)
 
         val unavailable = validate(
             mode = NazoMode.VERSUS,
@@ -140,6 +145,7 @@ class HomeSetupValidationTest {
             providerReady = true,
         )
         assertFalse(disconnected.canLaunch)
+        assertEquals(ModeLaunchRoute.NeedsConnection, disconnected.launchRoute)
         assertTrue(disconnected.providerMessage.orEmpty().contains("internet connection"))
 
         val noProvider = validate(

@@ -6,7 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.settings.QuizCollection
 import quiz.thaton3app.nazo.ui.home.HomeFocusAction
+import quiz.thaton3app.nazo.ui.mode.ModeLaunchRoute
 import quiz.thaton3app.nazo.ui.mode.NazoMode
+import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 
 /** Contracts for the mode-dependent groups whose visibility animates on Home. */
 class HomeModeControlsTest {
@@ -30,31 +32,29 @@ class HomeModeControlsTest {
     }
 
     @Test
-    fun portalBelongsToKnownLocalBankLaunchesOnly() {
-        // Offline question modes can reveal ready local content directly.
-        assertTrue(homeLaunchUsesPortal(NazoMode.QUIZ, offline = true))
-        assertTrue(homeLaunchUsesPortal(NazoMode.CATEGORY_CLIMB, offline = true))
-        assertTrue(homeLaunchUsesPortal(NazoMode.REVERSE_QUIZ, offline = true))
-        assertTrue(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = true))
-        assertTrue(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = true))
-        assertTrue(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = true))
-        assertTrue(homeLaunchUsesPortal(NazoMode.VERSUS, offline = true))
+    fun portalBelongsToResolvedLocalLaunchesOnly() {
+        fun usesPortal(
+            mode: NazoMode,
+            offline: Boolean,
+            providerReady: Boolean = true,
+            networkAvailable: Boolean = true,
+        ) = homeLaunchUsesPortal(
+            mode.resolveLaunchRoute(offline, networkAvailable, providerReady),
+        )
 
-        // Their online path may need AI Loading, which is already the correct
-        // and informative destination; never queue the portal in front of it.
-        assertFalse(homeLaunchUsesPortal(NazoMode.QUIZ, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.CATEGORY_CLIMB, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.REVERSE_QUIZ, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.VERSUS, offline = false))
+        NazoMode.entries.filterNot { it == NazoMode.GUESSING }.forEach { mode ->
+            assertTrue("$mode should use ready local content offline", usesPortal(mode, true))
+        }
+        NazoMode.entries.filterNot { it == NazoMode.BLITZ }.forEach { mode ->
+            assertFalse("$mode should not portal into an AI/blocked route", usesPortal(mode, false))
+        }
+        assertTrue(usesPortal(NazoMode.BLITZ, offline = false))
 
-        // Blitz is always local. Guessing always has its own preparation flow.
-        assertTrue(homeLaunchUsesPortal(NazoMode.BLITZ, offline = false))
-        assertTrue(homeLaunchUsesPortal(NazoMode.BLITZ, offline = true))
-        assertFalse(homeLaunchUsesPortal(NazoMode.GUESSING, offline = false))
-        assertFalse(homeLaunchUsesPortal(NazoMode.GUESSING, offline = true))
+        // Optional-provider modes become known-local starts while online when
+        // there is no ready provider; the capability resolver owns that fact.
+        assertTrue(usesPortal(NazoMode.SURVIVAL, false, providerReady = false))
+        assertTrue(usesPortal(NazoMode.SUDDEN_DEATH, false, providerReady = false))
+        assertTrue(usesPortal(NazoMode.VERSUS, false, providerReady = false))
     }
 
     @Test
@@ -213,14 +213,38 @@ class HomeModeControlsTest {
 
     @Test
     fun compactLaunchpadKeepsEveryModesPrimaryActionExplicit() {
-        assertEquals("Generate AI Quiz", homePrimaryLaunchLabel(NazoMode.QUIZ, offline = false))
-        assertEquals("Generate Quiz", homePrimaryLaunchLabel(NazoMode.QUIZ, offline = true))
-        assertEquals("Start Guessing Game", homePrimaryLaunchLabel(NazoMode.GUESSING, false))
-        assertEquals("Start Survival Run", homePrimaryLaunchLabel(NazoMode.SURVIVAL, false))
-        assertEquals("Enter Sudden Death", homePrimaryLaunchLabel(NazoMode.SUDDEN_DEATH, false))
-        assertEquals("Start Confidence Quiz", homePrimaryLaunchLabel(NazoMode.CONFIDENCE, false))
-        assertEquals("Start 60-Second Blitz", homePrimaryLaunchLabel(NazoMode.BLITZ, false))
-        assertEquals("Start Versus Match", homePrimaryLaunchLabel(NazoMode.VERSUS, false))
+        assertEquals(
+            "Generate AI Quiz",
+            homePrimaryLaunchLabel(NazoMode.QUIZ, ModeLaunchRoute.Ai),
+        )
+        assertEquals(
+            "Generate Quiz",
+            homePrimaryLaunchLabel(NazoMode.QUIZ, ModeLaunchRoute.Local),
+        )
+        assertEquals(
+            "Start Guessing Game",
+            homePrimaryLaunchLabel(NazoMode.GUESSING, ModeLaunchRoute.Ai),
+        )
+        assertEquals(
+            "Start Survival Run",
+            homePrimaryLaunchLabel(NazoMode.SURVIVAL, ModeLaunchRoute.Local),
+        )
+        assertEquals(
+            "Enter Sudden Death",
+            homePrimaryLaunchLabel(NazoMode.SUDDEN_DEATH, ModeLaunchRoute.Local),
+        )
+        assertEquals(
+            "Start Confidence Quiz",
+            homePrimaryLaunchLabel(NazoMode.CONFIDENCE, ModeLaunchRoute.Ai),
+        )
+        assertEquals(
+            "Start 60-Second Blitz",
+            homePrimaryLaunchLabel(NazoMode.BLITZ, ModeLaunchRoute.Local),
+        )
+        assertEquals(
+            "Start Versus Match",
+            homePrimaryLaunchLabel(NazoMode.VERSUS, ModeLaunchRoute.Local),
+        )
     }
 
     @Test

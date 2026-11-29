@@ -1,16 +1,55 @@
 package quiz.thaton3app.nazo.ui.mode
 
-/** The play experiences exposed from Home. */
-enum class NazoMode(val label: String) {
-    QUIZ("Quiz"),
-    CATEGORY_CLIMB("Category Climb"),
-    REVERSE_QUIZ("Reverse Quiz"),
-    GUESSING("Guessing Game"),
-    SURVIVAL("Survival"),
-    SUDDEN_DEATH("Sudden Death"),
-    CONFIDENCE("Confidence"),
-    BLITZ("Blitz"),
-    VERSUS("Versus"),
+/** The play experiences exposed from Home, each with one launch-capability contract. */
+enum class NazoMode(
+    val label: String,
+    val offlineCapability: OfflineCapability,
+) {
+    QUIZ(
+        "Quiz",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    CATEGORY_CLIMB(
+        "Category Climb",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    REVERSE_QUIZ(
+        "Reverse Quiz",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    GUESSING(
+        "Guessing Game",
+        OfflineCapability(null, OnlineProviderPolicy.Required),
+    ),
+    SURVIVAL(
+        "Survival",
+        OfflineCapability(
+            LocalPlaySource.BuiltInQuestionBank,
+            OnlineProviderPolicy.PreferAiWithLocalFallback,
+        ),
+    ),
+    SUDDEN_DEATH(
+        "Sudden Death",
+        OfflineCapability(
+            LocalPlaySource.BuiltInQuestionBank,
+            OnlineProviderPolicy.PreferAiWithLocalFallback,
+        ),
+    ),
+    CONFIDENCE(
+        "Confidence",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    BLITZ(
+        "Blitz",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.AlwaysLocal),
+    ),
+    VERSUS(
+        "Versus",
+        OfflineCapability(
+            LocalPlaySource.BuiltInQuestionBank,
+            OnlineProviderPolicy.PreferAiWithLocalFallback,
+        ),
+    ),
 }
 
 /**

@@ -173,7 +173,9 @@ import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.home.gentleReturnPath
 import quiz.thaton3app.nazo.ui.home.personalizedHomeFocus
 import quiz.thaton3app.nazo.ui.launch.IntroOverlay
+import quiz.thaton3app.nazo.ui.mode.ModeLaunchRoute
 import quiz.thaton3app.nazo.ui.mode.NazoMode
+import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 import quiz.thaton3app.nazo.ui.onboarding.OnboardingPrefs
 import quiz.thaton3app.nazo.ui.onboarding.OnboardingScreen
 import quiz.thaton3app.nazo.ui.screens.*
@@ -486,6 +488,12 @@ private data class PendingQuizLaunch(
     val origin: QuizLaunchOrigin,
     val label: String,
     val launch: () -> Unit,
+)
+
+private data class GenerationCredentials(
+    val provider: String,
+    val key: String,
+    val model: String,
 )
 
 private data class GenerationRequest(
@@ -1841,6 +1849,55 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
 
+    fun generationCredentials(): GenerationCredentials? {
+        val provider = apiKeyStore.getGenerationProvider() ?: return null
+        val key = apiKeyStore.getKey(provider)?.takeIf { it.isNotBlank() } ?: return null
+        val model = apiKeyStore.getModel(provider)?.takeIf { it.isNotBlank() } ?: return null
+        return GenerationCredentials(provider, key, model)
+    }
+
+    /** Routes every question-backed mode through its declared capability contract. */
+    fun launchModeDeck(
+        mode: NazoMode,
+        topic: String,
+        difficulty: String,
+        count: Int,
+        onProviderRequired: () -> Unit = {
+            pendingQuizRequest = Triple(topic, difficulty, count)
+            showAiMissingDialog = true
+        },
+        request: (GenerationCredentials) -> GenerationRequest,
+    ) {
+        val credentials = generationCredentials()
+        when (
+            mode.resolveLaunchRoute(
+                offlineMode = isOfflineMode,
+                networkAvailable = !networkOffline,
+                providerReady = credentials != null,
+            )
+        ) {
+            ModeLaunchRoute.Local -> {
+                generationRequest = null
+                if (!isOfflineMode && networkOffline) {
+                    offlineDialogMode = StartupMode.OFFLINE
+                }
+                runLocal(topic, difficulty, count)
+            }
+            ModeLaunchRoute.Ai -> {
+                val ready = checkNotNull(credentials)
+                val generation = request(ready)
+                generationRequest = generation
+                launchGeneration(generation)
+            }
+            ModeLaunchRoute.NeedsProvider -> onProviderRequired()
+            ModeLaunchRoute.NeedsConnection -> {
+                // Question-backed modes currently all declare a local source;
+                // keep this defensive branch non-crashing if a future mode does not.
+                offlineDialogMode = StartupMode.OFFLINE
+            }
+        }
+    }
+
     fun startQuiz(topic: String, difficulty: String, count: Int) {
         themePrefs.lastMode = NazoMode.QUIZ.name
         clearChallengePack()
@@ -1862,42 +1919,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // difficulty (wrong timer/hints/stats/records) and a stale start time.
         quizDifficulty = difficulty
         restartQuizClock()
-        // Offline mode: skip any API attempt and go straight to the local bank
-        // (stats still record normally in `answer`).
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, count)
-            return
-        }
-        // Online mode, but there is genuinely no network: play from the local
-        // bank and say why, rather than letting the API call fail.
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(
+        launchModeDeck(NazoMode.QUIZ, topic, difficulty, count) { ready ->
+            GenerationRequest(
                 topic = topic,
                 difficulty = difficulty,
                 count = count,
-                provider = provider,
-                key = key,
-                model = model,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
                 finaleDifficulty = BossQuestion.targetTier(
                     difficulty,
                     adaptiveQuizState.tier,
                 ).label,
             )
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            // User is online, but no API key is set up. Show non-dismissible AI missing dialog.
-            pendingQuizRequest = Triple(topic, difficulty, count)
-            showAiMissingDialog = true
         }
     }
 
@@ -1912,33 +1946,25 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizDifficulty = CategoryClimb.LABEL
         restartQuizClock()
         val generationDifficulty = "Adaptive"
-        if (isOfflineMode) {
-            runLocal(topic, generationDifficulty, count)
-            return
-        }
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, generationDifficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val request = GenerationRequest(
+        launchModeDeck(
+            mode = NazoMode.CATEGORY_CLIMB,
+            topic = topic,
+            difficulty = generationDifficulty,
+            count = count,
+            onProviderRequired = {
+                pendingQuizRequest = Triple(topic, generationDifficulty, count)
+                showAiMissingDialog = true
+            },
+        ) { ready ->
+            GenerationRequest(
                 topic = topic,
                 difficulty = generationDifficulty,
                 count = count,
-                provider = provider,
-                key = key,
-                model = model,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
                 categoryClimb = true,
             )
-            generationRequest = request
-            launchGeneration(request)
-        } else {
-            pendingQuizRequest = Triple(topic, generationDifficulty, count)
-            showAiMissingDialog = true
         }
     }
 
@@ -1952,33 +1978,16 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         bossEnabled = false
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, count)
-            return
-        }
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val request = GenerationRequest(
+        launchModeDeck(NazoMode.REVERSE_QUIZ, topic, difficulty, count) { ready ->
+            GenerationRequest(
                 topic = topic,
                 difficulty = difficulty,
                 count = count,
-                provider = provider,
-                key = key,
-                model = model,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
                 reverseQuiz = true,
             )
-            generationRequest = request
-            launchGeneration(request)
-        } else {
-            pendingQuizRequest = Triple(topic, difficulty, count)
-            showAiMissingDialog = true
         }
     }
 
@@ -1992,32 +2001,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         bossEnabled = false
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, count)
-            return
-        }
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val request = GenerationRequest(
+        launchModeDeck(NazoMode.CONFIDENCE, topic, difficulty, count) { ready ->
+            GenerationRequest(
                 topic = topic,
                 difficulty = difficulty,
                 count = count,
-                provider = provider,
-                key = key,
-                model = model,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
             )
-            generationRequest = request
-            launchGeneration(request)
-        } else {
-            pendingQuizRequest = Triple(topic, difficulty, count)
-            showAiMissingDialog = true
         }
     }
 
@@ -2198,25 +2190,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         survivalFetching = false
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, 5)
-            return
-        }
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, 5)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(topic, difficulty, 5, provider, key, model)
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            // No provider set up → survival still works instantly off the bank.
-            runLocal(topic, difficulty, 5)
+        launchModeDeck(NazoMode.SURVIVAL, topic, difficulty, 5) { ready ->
+            GenerationRequest(
+                topic,
+                difficulty,
+                5,
+                ready.provider,
+                ready.key,
+                ready.model,
+            )
         }
     }
 
@@ -2276,31 +2258,20 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         survivalFetching = false
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, SuddenDeath.INITIAL_BATCH_SIZE)
-            return
-        }
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, SuddenDeath.INITIAL_BATCH_SIZE)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(
+        launchModeDeck(
+            NazoMode.SUDDEN_DEATH,
+            topic,
+            difficulty,
+            SuddenDeath.INITIAL_BATCH_SIZE,
+        ) { ready ->
+            GenerationRequest(
                 topic,
                 difficulty,
                 SuddenDeath.INITIAL_BATCH_SIZE,
-                provider,
-                key,
-                model,
+                ready.provider,
+                ready.key,
+                ready.model,
             )
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            runLocal(topic, difficulty, SuddenDeath.INITIAL_BATCH_SIZE)
         }
     }
 
@@ -2385,27 +2356,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         versusP1Answers = emptyList()
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, count)
-            return
-        }
-        // Online mode, but there is genuinely no network: play from the local
-        // bank and say why, rather than letting the API call fail.
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(topic, difficulty, count, provider, key, model)
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            // Party mode should start instantly — no setup nagging, local bank.
-            runLocal(topic, difficulty, count)
+        launchModeDeck(NazoMode.VERSUS, topic, difficulty, count) { ready ->
+            GenerationRequest(
+                topic,
+                difficulty,
+                count,
+                ready.provider,
+                ready.key,
+                ready.model,
+            )
         }
     }
 
@@ -2738,13 +2697,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun kickGuessPrefetch(startedRound: Int) {
         if (startedRound >= guessTotalRounds) return // last round — nothing to build
         if (guessPrefetchJob != null || guessPrefetch != null) return // already in flight / done
-        if (isOfflineMode || networkOffline) return
-        // Silent provider lookup — a missing key here must NEVER disturb the
-        // round the player is currently playing.
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider() ?: return
-        val key = apiKeyStore.getKey(provider) ?: return
-        val model = apiKeyStore.getModel(provider) ?: return
-        if (key.isBlank() || model.isBlank()) return
+        val credentials = generationCredentials()
+        val route = NazoMode.GUESSING.resolveLaunchRoute(
+            offlineMode = isOfflineMode,
+            networkAvailable = !networkOffline,
+            providerReady = credentials != null,
+        )
+        if (route != ModeLaunchRoute.Ai || credentials == null) return
+        val (provider, key, model) = credentials
         val avoid = SessionMemory.guessAvoidList()
         val targetRound = startedRound + 1
         guessPrefetchJob = scope.launch {
@@ -2886,27 +2846,35 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     fun prepareGuessRound() {
-        if (isOfflineMode || networkOffline) {
-            failGuessAfterPreparing(
-                "Guessing Game needs an internet connection to fetch the answer set and the mystery image.",
-                offline = true,
+        val credentials = generationCredentials()
+        when (
+            NazoMode.GUESSING.resolveLaunchRoute(
+                offlineMode = isOfflineMode,
+                networkAvailable = !networkOffline,
+                providerReady = credentials != null,
             )
-            return
+        ) {
+            ModeLaunchRoute.NeedsConnection, ModeLaunchRoute.Local -> {
+                failGuessAfterPreparing(
+                    "Guessing Game needs an internet connection to fetch the answer set and the mystery image.",
+                    offline = true,
+                )
+            }
+            ModeLaunchRoute.NeedsProvider -> {
+                failGuessAfterPreparing(
+                    "Set up an AI provider key and model first " +
+                        "(Settings → AI & Model Configuration), then start a guessing game.",
+                    offline = false,
+                )
+            }
+            ModeLaunchRoute.Ai -> {
+                val ready = checkNotNull(credentials)
+                // A retry / fresh start invalidates any in-flight or stored
+                // prefetch of the now-stale next round.
+                clearGuessPrefetch()
+                beginGuessRoundJob(ready.provider, ready.key, ready.model)
+            }
         }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider == null || key.isNullOrBlank() || model.isBlank()) {
-            failGuessAfterPreparing(
-                "Set up an AI provider key and model first (Settings → AI & Model Configuration), then start a guessing game.",
-                offline = false,
-            )
-            return
-        }
-        // A retry / fresh start invalidates any in-flight or stored prefetch
-        // of the (now stale) next round.
-        clearGuessPrefetch()
-        beginGuessRoundJob(provider, key, model)
     }
 
     fun startGuessing(topic: String, difficulty: String, rounds: Int) {
@@ -3192,7 +3160,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var selectedProvider by remember { mutableStateOf(apiKeyStore.getSelectedProvider()) }
     val activeProvider = selectedProvider ?: apiKeyStore.getActiveProvider()
     val configuredProviders = apiKeyStore.getConfiguredProviders()
-    // Authoritative readiness, read from the same store the generator uses.
+    // Authoritative readiness, read from the same store the capability router uses.
     // Keyed on selectedProvider so picking a provider/model in the sheet
     // refreshes the pill immediately.
     val generationProvider = remember(selectedProvider, configuredProviders) {
@@ -3283,8 +3251,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         // Generation-ready, not merely "a key exists" — this is
-                        // the same resolution the generator performs, so the
-                        // pill and the Generate button can never disagree.
+                        // the same resolution the capability router performs,
+                        // so the pill and the Generate button can never disagree.
                         apiKeyActive = generationProvider != null,
                         apiKeyPresentWithoutModel = keyWithoutUsableModel,
                         activeProvider = generationProvider ?: activeProvider,

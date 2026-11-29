@@ -115,7 +115,7 @@ Build these in order because they form one clear journey from launch to learning
 66. **Session event ledger** — **P2 · L** — Record idempotent gameplay events so restore, stats, and rewards cannot diverge.
 67. **Timer state machine** — **P1 · M** — Share pause, resume, process-restoration, and deadline rules across timed modes.
 68. **Seeded challenge reproducibility** — **P2 · M** — Make Daily and weekly sets reproducible for debugging and fair comparison.
-69. **Offline capability map** — **P1 · S** — Let each mode declare what works locally instead of scattering provider checks.
+69. **Offline capability map** — **P1 · S** — Let each mode declare what works locally instead of scattering provider checks. **Implemented with one capability contract on every Home mode describing packaged content and online-provider policy; a pure route resolver now drives Home validation, launch labels/portals, question-mode orchestration, and Guessing retries/prefetch across local, AI, missing-connection, and missing-provider states.**
 70. **Performance and motion budget** — **P1 · M** — Track startup, frame time, image memory, battery, and reduced-motion compliance.
 
 ## Ideas to avoid for now
