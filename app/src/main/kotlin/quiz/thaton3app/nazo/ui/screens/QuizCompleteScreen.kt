@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.*
@@ -47,6 +46,7 @@ import quiz.thaton3app.nazo.ui.components.FriendlyRivalResultCard
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
 import quiz.thaton3app.nazo.ui.components.RewardConstellation
 import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
@@ -102,8 +102,31 @@ internal fun quizResultPaceLabel(elapsedMillis: Long, answered: Int): String {
     return "${averageTenths / 10}.${averageTenths % 10}s/q"
 }
 
-internal fun mistakeRematchLabel(mistakeCount: Int): String =
-    if (mistakeCount == 1) "Retry 1 Miss" else "Retry $mistakeCount Misses"
+internal fun mistakePracticeLabel(mistakeCount: Int): String =
+    if (mistakeCount == 1) "Practice 1 Miss" else "Practice $mistakeCount Misses"
+
+internal enum class QuizResultPrimaryAction { PracticeMisses, ReplayOrHome }
+
+internal data class QuizResultActionHierarchy(
+    val primary: QuizResultPrimaryAction,
+    val showReplayOrHomeAlternative: Boolean,
+    val showSeparateHomeUtility: Boolean,
+)
+
+/** One accent action, one outlined alternative, then quiet Review/Home utilities. */
+internal fun quizResultActionHierarchy(
+    mistakeCount: Int,
+    daily: Boolean,
+    modeLabel: String?,
+): QuizResultActionHierarchy = QuizResultActionHierarchy(
+    primary = if (mistakeCount > 0) {
+        QuizResultPrimaryAction.PracticeMisses
+    } else {
+        QuizResultPrimaryAction.ReplayOrHome
+    },
+    showReplayOrHomeAlternative = mistakeCount > 0,
+    showSeparateHomeUtility = quizResultShowsSeparateHomeAction(daily, modeLabel),
+)
 
 internal fun quizResultEyebrow(daily: Boolean, modeLabel: String?): String = when {
     daily -> "DAILY LADDER"
@@ -496,18 +519,24 @@ fun QuizCompleteScreen(
                     enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)) { 100 } + fadeIn()
                 ) {
                     Column {
+                        val actionHierarchy = quizResultActionHierarchy(
+                            mistakeCount = mistakeCount,
+                            daily = daily,
+                            modeLabel = modeLabel,
+                        )
+                        val returnsHome = quizResultReturnsHome(daily, modeLabel)
                         val playAgainLabel = quizResultReturnLabel(
                             daily = daily,
                             modeLabel = modeLabel,
                         )
-                        val playAgainIcon = if (quizResultReturnsHome(daily, modeLabel)) {
+                        val playAgainIcon = if (returnsHome) {
                             Icons.Outlined.Home
                         } else {
                             Icons.Filled.Replay
                         }
-                        if (mistakeCount > 0) {
-                            // The most useful next action stays one tap away and
-                            // retries this run's mistakes, not the whole saved deck.
+                        if (actionHierarchy.primary == QuizResultPrimaryAction.PracticeMisses) {
+                            // Practice the exact misses first. A true replay stays
+                            // visibly stronger than quiet navigation utilities.
                             NazoPrimaryButton(
                                 onClick = {
                                     Haptics.light(context)
@@ -525,39 +554,17 @@ fun QuizCompleteScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = mistakeRematchLabel(mistakeCount),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-
-                            Spacer(Modifier.height(12.dp))
-
-                            NazoSecondaryButton(
-                                onClick = onPlayAnother,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                containerColor = NazoBackground,
-                                muted = true,
-                            ) {
-                                Icon(
-                                    playAgainIcon,
-                                    contentDescription = null,
-                                    tint = NazoTextPrimary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = playAgainLabel,
-                                    color = NazoTextPrimary,
+                                    text = mistakePracticeLabel(mistakeCount),
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
                         } else {
                             NazoPrimaryButton(
-                                onClick = onPlayAnother,
+                                onClick = {
+                                    Haptics.light(context)
+                                    onPlayAnother()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp),
@@ -577,29 +584,31 @@ fun QuizCompleteScreen(
                             }
                         }
 
-                        if (quizResultShowsSeparateHomeAction(daily, modeLabel)) {
+                        if (actionHierarchy.showReplayOrHomeAlternative) {
+                            val alternativeColor = if (returnsHome) NazoTextPrimary else NazoPrimary
                             Spacer(Modifier.height(12.dp))
                             NazoSecondaryButton(
                                 onClick = {
                                     Haptics.light(context)
-                                    onHomeClick()
+                                    onPlayAnother()
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(56.dp),
                                 containerColor = NazoBackground,
-                                muted = true,
+                                // Replay is an accent outline; Home stays quiet.
+                                muted = returnsHome,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Home,
+                                    playAgainIcon,
                                     contentDescription = null,
-                                    tint = NazoTextPrimary,
+                                    tint = alternativeColor,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "Back to Home",
-                                    color = NazoTextPrimary,
+                                    text = playAgainLabel,
+                                    color = alternativeColor,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -607,22 +616,14 @@ fun QuizCompleteScreen(
                         }
 
                         Spacer(Modifier.height(12.dp))
-
-                        NazoSecondaryButton(
-                            onClick = onReviewAnswers,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            // Solid bed: a control is an island the celebration
-                            // can never show through. Keep it on the animated
-                            // surface so fill and edge morph together.
-                            containerColor = NazoBackground,
-                            muted = true,
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Review Answers & Explanations", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
+                        ResultUtilityActions(
+                            onReviewAnswers = onReviewAnswers,
+                            onHomeClick = if (actionHierarchy.showSeparateHomeUtility) {
+                                onHomeClick
+                            } else {
+                                null
+                            },
+                        )
 
                         Spacer(Modifier.height(12.dp))
 

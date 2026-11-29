@@ -73,9 +73,39 @@ class QuizResultsStoryTest {
     }
 
     @Test
-    fun mistakeRematchActionUsesAClearSingularOrPluralLabel() {
-        assertEquals("Retry 1 Miss", mistakeRematchLabel(1))
-        assertEquals("Retry 3 Misses", mistakeRematchLabel(3))
+    fun mistakePracticeActionUsesAClearSingularOrPluralLabel() {
+        assertEquals("Practice 1 Miss", mistakePracticeLabel(1))
+        assertEquals("Practice 3 Misses", mistakePracticeLabel(3))
+    }
+
+    @Test
+    fun mistakesLeadWhileReplayReviewAndHomeKeepDistinctRoles() {
+        val replayWithMisses = quizResultActionHierarchy(
+            mistakeCount = 2,
+            daily = false,
+            modeLabel = "Survival",
+        )
+        assertEquals(QuizResultPrimaryAction.PracticeMisses, replayWithMisses.primary)
+        assertTrue(replayWithMisses.showReplayOrHomeAlternative)
+        assertTrue(replayWithMisses.showSeparateHomeUtility)
+
+        val clearReplay = quizResultActionHierarchy(
+            mistakeCount = 0,
+            daily = false,
+            modeLabel = "Blitz",
+        )
+        assertEquals(QuizResultPrimaryAction.ReplayOrHome, clearReplay.primary)
+        assertFalse(clearReplay.showReplayOrHomeAlternative)
+        assertTrue(clearReplay.showSeparateHomeUtility)
+
+        val ordinaryQuizWithMisses = quizResultActionHierarchy(
+            mistakeCount = 1,
+            daily = false,
+            modeLabel = null,
+        )
+        assertEquals(QuizResultPrimaryAction.PracticeMisses, ordinaryQuizWithMisses.primary)
+        assertTrue(ordinaryQuizWithMisses.showReplayOrHomeAlternative)
+        assertFalse(ordinaryQuizWithMisses.showSeparateHomeUtility)
     }
 
     @Test

@@ -35,9 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -70,7 +68,7 @@ import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
-import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
 import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
@@ -515,24 +513,10 @@ fun VersusResultsScreen(
                 Text("Rematch", fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(12.dp))
-            NazoSecondaryButton(
-                onClick = {
-                    Haptics.light(context)
-                    onReviewAnswers()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                // Solid bed: a control is an island the celebration can never
-                // show through. It belongs to the animated button surface so
-                // the fill and edge morph together.
-                containerColor = NazoBackground,
-                muted = true,
-            ) {
-                Icon(Icons.Filled.FactCheck, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Review Answers", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
+            ResultUtilityActions(
+                onReviewAnswers = onReviewAnswers,
+                onHomeClick = onHomeClick,
+            )
             Spacer(Modifier.height(12.dp))
             ShareResultButton(
                 content = ShareResultCardContent.versus(
@@ -543,22 +527,6 @@ fun VersusResultsScreen(
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(12.dp))
-            NazoSecondaryButton(
-                onClick = {
-                    Haptics.light(context)
-                    onHomeClick()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                containerColor = NazoBackground,
-                muted = true,
-            ) {
-                Icon(Icons.Filled.Home, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Home", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
         }
 
     }

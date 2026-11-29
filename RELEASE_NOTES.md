@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Results now reserve the filled action for the best next step across Quiz, Daily, special modes, Guessing, and Versus. Exact-miss practice leads when available, a true replay remains a distinct accent-outlined alternative, Review and Back to Home share a quiet compact utility row when both apply, and Share follows the complete play/navigation group; consistent wording, icons, haptics, and two-line large-text support keep every destination unambiguous.
+
 - **Added** — Home now keeps a compact newest-first row of the six most recently played topics in small pills beneath its editable topic field in both focused and Classic layouts. A tap reuses the topic without retyping, the current choice stays visibly selected, Quiz and Guessing completions update the same restart- and backup-safe trail, and restored blanks, unknown placeholders, or casing duplicates cannot crowd the row.
 
 - **Improved** — Questions now carry one deterministic content ID across built-in and AI decks, cache entries, recent-history checks, missed-question practice, Reverse Quiz transformations, and process restoration. Unicode, case, punctuation, apostrophe, and whitespace variants resolve consistently while identical generic prompts from different anime remain distinct; existing text-only history backups continue to load conservatively.

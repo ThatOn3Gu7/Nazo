@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -66,7 +65,7 @@ import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
-import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
 import quiz.thaton3app.nazo.ui.components.RewardConstellation
 import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
@@ -354,25 +353,10 @@ fun GuessingResultsScreen(
                         }
 
                         Spacer(Modifier.height(12.dp))
-
-                        NazoSecondaryButton(
-                            onClick = {
-                                Haptics.light(context)
-                                onHomeClick()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            // Solid bed: a control is an island the celebration
-                            // can never show through. Keep it on the animated
-                            // surface so fill and edge morph together.
-                            containerColor = NazoBackground,
-                            muted = true,
-                        ) {
-                            Icon(Icons.Filled.Home, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Home", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
+                        ResultUtilityActions(
+                            onReviewAnswers = null,
+                            onHomeClick = onHomeClick,
+                        )
 
                         Spacer(Modifier.height(12.dp))
 
