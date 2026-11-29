@@ -94,6 +94,7 @@ import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.QuestionIdentity
 import quiz.thaton3app.nazo.data.QuizEngine
 import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.QuizStats
@@ -1497,7 +1498,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         localTopicMiss = null
         fun unseenFirst(candidates: List<Question>): List<Question> {
             val (seen, fresh) = candidates.partition {
-                SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+                SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
             }
             return fresh + seen
         }
@@ -1509,7 +1510,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         val selected = if (quizMode == CategoryClimb.MODE) {
             val fresh = pool.filterNot {
-                SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+                SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
             }
             CategoryClimb.arrangeDeck(
                 candidates = if (fresh.size >= count) fresh else unseenFirst(pool),
@@ -1583,7 +1584,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             QuizCache.get(cacheKey)?.let { cached ->
                 // Unseen questions first — a cached set may partially overlap
                 // with an abandoned run from earlier this session.
-                val (seen, fresh) = cached.partition { SessionMemory.isQuestionSeen(it.text) }
+                val (seen, fresh) = cached.partition { SessionMemory.isQuestionSeen(it) }
                 val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
                 val shuffled = prioritized.take(cached.size).map { it.withShuffledOptions() }
                 val selected = if (req.categoryClimb) {
@@ -1670,8 +1671,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 req.provider, req.key, req.model, req.topic, req.difficulty, req.count,
                 // Avoid list = persistent history (recent past launches) +
                 // this session's questions, deduped, capped for prompt size.
-                avoidQuestions = (questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList())
-                    .distinct().takeLast(40),
+                avoidQuestions = (
+                    questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList()
+                ).distinctBy(QuestionIdentity::legacyTextKey).takeLast(40),
                 finaleDifficulty = req.finaleDifficulty,
                 categoryClimb = req.categoryClimb,
             )
@@ -1684,7 +1686,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     QuizCache.put(cacheKey, qs)
                     // Belt and braces: even with the prompt avoid list, put any
                     // question the player already answered this session last.
-                    val (seen, fresh) = qs.partition { SessionMemory.isQuestionSeen(it.text) }
+                    val (seen, fresh) = qs.partition { SessionMemory.isQuestionSeen(it) }
                     val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
                     val shuffled = prioritized.take(qs.size).map { it.withShuffledOptions() }
                     val selected = if (req.categoryClimb) {
@@ -2098,7 +2100,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         val pool = LocalQuestionBank.getQuestions(40, homeTopic, quizDifficulty)
             .filter { it.identity !in loaded }
         val (seen, fresh) = pool.partition {
-            SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+            SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
         }
         questions = questions + (fresh + seen).take(5)
     }
@@ -2116,14 +2118,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             scope.launch {
                 ApiClient.generateQuiz(
                     req.provider, req.key, req.model, req.topic, req.difficulty, 5,
-                    avoidQuestions = (questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList())
-                        .distinct().takeLast(40),
+                    avoidQuestions = (
+                        questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList()
+                    ).distinctBy(QuestionIdentity::legacyTextKey).takeLast(40),
                 )
                     .onSuccess { qs ->
                         if (endlessQuestionModeActive()) {
                             val loaded = questions.map { it.identity }.toSet()
                             val fresh = qs.filter {
-                                it.identity !in loaded && !SessionMemory.isQuestionSeen(it.text)
+                                it.identity !in loaded && !SessionMemory.isQuestionSeen(it)
                             }
                             if (fresh.isNotEmpty()) {
                                 questions = questions + fresh.map { it.withShuffledOptions() }
@@ -2328,7 +2331,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         localTopicMiss = null
         val (seen, fresh) = pool.partition {
-            SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+            SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
         }
         questions = (fresh + seen).take(60)
         userAnswers = emptyList()
@@ -2395,14 +2398,18 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // launches (QuestionHistoryStore). Quitting mid-quiz still counts
         // the ones already faced. Applies to quiz, daily and offline.
         questions.getOrNull(currentQuestionIndex)?.let { q ->
-            SessionMemory.recordQuestion(q.text)
-            questionHistory.record(q.text)
-            if (quizMode == ReverseQuiz.MODE) {
+            val rememberedQuestion = if (quizMode == ReverseQuiz.MODE) {
                 ReverseQuiz.sourcePrompt(q)?.let { sourcePrompt ->
-                    SessionMemory.recordQuestion(sourcePrompt)
-                    questionHistory.record(sourcePrompt)
-                }
+                    q.copy(
+                        text = sourcePrompt,
+                        identity = QuestionIdentity.create(q.anime, sourcePrompt),
+                    )
+                } ?: q
+            } else {
+                q
             }
+            SessionMemory.recordQuestion(rememberedQuestion)
+            questionHistory.record(rememberedQuestion)
             // Practice deck: a miss joins the deck; a correct answer anywhere
             // graduates it out. Versus is excluded — guest answers must not
             // pollute the owner's deck.
@@ -3015,10 +3022,20 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 restoredSession.questions
                     .take(restoredSession.currentQuestionIndex)
                     .forEach { question ->
-                        SessionMemory.recordQuestion(question.text)
-                        if (restoredSession.mode == ReverseQuiz.MODE) {
-                            ReverseQuiz.sourcePrompt(question)?.let(SessionMemory::recordQuestion)
+                        val rememberedQuestion = if (restoredSession.mode == ReverseQuiz.MODE) {
+                            ReverseQuiz.sourcePrompt(question)?.let { sourcePrompt ->
+                                question.copy(
+                                    text = sourcePrompt,
+                                    identity = QuestionIdentity.create(
+                                        question.anime,
+                                        sourcePrompt,
+                                    ),
+                                )
+                            } ?: question
+                        } else {
+                            question
                         }
+                        SessionMemory.recordQuestion(rememberedQuestion)
                     }
             }
             is ActiveGuessSession -> {

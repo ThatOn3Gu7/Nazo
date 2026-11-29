@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.QuestionIdentity
 
 /**
  * The "practice deck": every quiz question the player got WRONG, persisted as
@@ -31,20 +32,41 @@ class MissedQuestionsStore internal constructor(
         val raw = prefs.getString(KEY_QUESTIONS, null)
         return if (raw == null) mutableListOf() else runCatching {
             val arr = JSONArray(raw)
-            MutableList(arr.length()) { i ->
+            val loaded = MutableList(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
+                val anime = o.optString("anime")
+                val text = o.optString("text")
+                val options = o.optJSONArray("options")?.let { opts ->
+                    List(opts.length()) { j -> opts.getString(j) }
+                } ?: emptyList()
+                val correctAnswer = o.optString("correctAnswer")
+                val identityText = if (
+                    text.contains("Which question does it match?") &&
+                    correctAnswer.isNotBlank() && correctAnswer in options
+                ) {
+                    correctAnswer
+                } else {
+                    text
+                }
                 Question(
-                    anime = o.optString("anime"),
+                    anime = anime,
                     theme = o.optString("theme"),
                     difficulty = o.optString("difficulty", "Medium"),
-                    text = o.optString("text"),
-                    options = o.optJSONArray("options")?.let { opts ->
-                        List(opts.length()) { j -> opts.getString(j) }
-                    } ?: emptyList(),
-                    correctAnswer = o.optString("correctAnswer"),
+                    text = text,
+                    options = options,
+                    correctAnswer = correctAnswer,
                     explanation = o.optString("explanation"),
+                    identity = o.optString("identity")
+                        .takeIf(QuestionIdentity::isSupportedKey)
+                        ?: QuestionIdentity.create(anime, identityText),
                 )
             }
+            val unique = LinkedHashMap<String, Question>()
+            loaded.forEach { question ->
+                unique.remove(question.identity)
+                unique[question.identity] = question
+            }
+            unique.values.takeLast(MAX_MISSED).toMutableList()
         }.getOrDefault(mutableListOf())
     }
 
@@ -64,6 +86,7 @@ class MissedQuestionsStore internal constructor(
         questions.forEach { q ->
             arr.put(
                 JSONObject()
+                    .put("identity", q.identity)
                     .put("anime", q.anime)
                     .put("theme", q.theme)
                     .put("difficulty", q.difficulty)

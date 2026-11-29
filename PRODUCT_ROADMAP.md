@@ -109,7 +109,7 @@ Build these in order because they form one clear journey from launch to learning
 ## Logic and technical quality
 
 62. **★ Unified launch coordinator** — **P1 · L** — Model local, cached, generated, retry, fallback, and cancellation as explicit launch states.
-63. **Deterministic question identity** — **P1 · M** — Normalize IDs so cache, history, misses, and anti-repeat logic agree.
+63. **Deterministic question identity** — **P1 · M** — Normalize IDs so cache, history, misses, and anti-repeat logic agree. **Implemented with one versioned, Unicode-normalized, franchise-aware content ID that survives option shuffles, Reverse Quiz transforms, process snapshots, missed-deck persistence, and legacy backup migration; local/generated dedup, cache entries, session memory, and persistent history now consume the same identity.**
 64. **Question quality scoring** — **P1 · L** — Reject ambiguous, duplicate, malformed, or giveaway AI questions before play.
 65. **Cache freshness policy** — **P1 · M** — Balance instant launches with topic variety, age, model changes, and offline availability.
 66. **Session event ledger** — **P2 · L** — Record idempotent gameplay events so restore, stats, and rewards cannot diverge.

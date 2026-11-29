@@ -15,6 +15,7 @@ import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceRating
 import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.QuestionIdentity
 import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
@@ -248,7 +249,10 @@ internal object ActiveSessionJson {
         savedAtEpochMs = savedAt,
         destination = ActiveQuizSession.Destination.valueOf(o.strictString("destination")),
         mode = o.strictString("mode"),
-        questions = o.strictArray("questions").objects(::questionFromJson),
+        questions = restoreQuestionIdentities(
+            mode = o.strictString("mode"),
+            questions = o.strictArray("questions").objects(::questionFromJson),
+        ),
         userAnswers = nullableStringList(o.strictArray("answers")),
         currentQuestionIndex = o.strictInt("index"),
         score = o.strictInt("score"),
@@ -467,6 +471,7 @@ internal object ActiveSessionJson {
         require(q.options.distinct().size == 4 && q.correctAnswer in q.options)
         require(q.anime.length <= MAX_TEXT && q.theme.length <= MAX_TEXT)
         require(q.difficulty.length <= 100 && q.explanation.length <= MAX_TEXT)
+        require(QuestionIdentity.isSupportedKey(q.identity))
     }
 
     private fun validatePayload(p: GuessPayload) {
@@ -523,18 +528,42 @@ internal object ActiveSessionJson {
         reason = AdaptiveReason.valueOf(o.strictString("reason")),
     )
 
+    private fun restoreQuestionIdentities(
+        mode: String,
+        questions: List<Question>,
+    ): List<Question> = questions.map { question ->
+        val identityText = if (mode == ReverseQuiz.MODE) {
+            ReverseQuiz.sourcePrompt(question) ?: question.text
+        } else {
+            question.text
+        }
+        question.copy(
+            identity = QuestionIdentity.create(question.anime, identityText),
+        )
+    }
+
     private fun questionJson(q: Question) = JSONObject().apply {
-        put("id", q.id); put("anime", q.anime); put("theme", q.theme); put("difficulty", q.difficulty)
-        put("text", q.text); put("options", JSONArray(q.options)); put("correct", q.correctAnswer)
+        put("id", q.id); put("identity", q.identity); put("anime", q.anime)
+        put("theme", q.theme); put("difficulty", q.difficulty); put("text", q.text)
+        put("options", JSONArray(q.options)); put("correct", q.correctAnswer)
         put("explanation", q.explanation)
     }
 
-    private fun questionFromJson(o: JSONObject) = Question(
-        id = o.strictInt("id"), anime = o.strictString("anime"), theme = o.strictString("theme"),
-        difficulty = o.strictString("difficulty"), text = o.strictString("text"),
-        options = o.strictArray("options").strings(), correctAnswer = o.strictString("correct"),
-        explanation = o.strictString("explanation"),
-    )
+    private fun questionFromJson(o: JSONObject): Question {
+        val anime = o.strictString("anime")
+        val text = o.strictString("text")
+        return Question(
+            id = o.strictInt("id"),
+            anime = anime,
+            theme = o.strictString("theme"),
+            difficulty = o.strictString("difficulty"),
+            text = text,
+            options = o.strictArray("options").strings(),
+            correctAnswer = o.strictString("correct"),
+            explanation = o.strictString("explanation"),
+            identity = QuestionIdentity.create(anime, text),
+        )
+    }
 
     private fun payloadJson(p: GuessPayload) = JSONObject().apply {
         put("target", p.targetEntity); put("aliases", JSONArray(p.aliases)); put("query", p.imageQuery)

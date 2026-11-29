@@ -280,6 +280,16 @@ class QuizResponseParserTest {
     }
 
     @Test
+    fun cosmeticDuplicateQuestionsDoNotSatisfyTheRequestedCount() {
+        val duplicate = q(question = " WHO IS THE FIFTH HOKAGE!!! ")
+        val err = assertThrows(Exception::class.java) {
+            parse("[" + q() + "," + duplicate + "]", expectedCount = 2)
+        }
+
+        assertTrue(err.message!!.contains("1 of 2 unique valid questions"))
+    }
+
+    @Test
     fun allInvalidPayloadThrows() {
         val err = assertThrows(Exception::class.java) {
             parse(

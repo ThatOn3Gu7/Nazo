@@ -131,8 +131,10 @@ class ActiveSessionStoreTest {
         val store = ActiveSessionStore(FakeSharedPreferences()) { now }
 
         store.save(original)
+        val restored = store.load() as ActiveQuizSession
 
-        assertEquals(original, store.load())
+        assertEquals(original, restored)
+        assertEquals(question(1).identity, restored.questions.first().identity)
     }
 
     @Test

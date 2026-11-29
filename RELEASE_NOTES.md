@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Questions now carry one deterministic content ID across built-in and AI decks, cache entries, recent-history checks, missed-question practice, Reverse Quiz transformations, and process restoration. Unicode, case, punctuation, apostrophe, and whitespace variants resolve consistently while identical generic prompts from different anime remain distinct; existing text-only history backups continue to load conservatively.
+
 - **Improved** — Every Home mode now declares one offline capability contract: whether it has packaged questions and whether online play requires AI, prefers AI with a local fallback, or always stays local. The same deterministic route now controls Home validation, launch labels and portals, question-mode starts, and Guessing retry/prefetch behavior, keeping Offline, disconnected, missing-provider, and ready-AI decisions consistent without changing gameplay.
 
 - **Improved** — Home now validates a custom setup before launch in both its focused and Classic layouts. Guessing and AI-generated modes explain missing connectivity, provider keys, or models beside provider status, while Offline, Blitz, and local-fallback modes mark unsupported typed topics directly at the topic field, offer suggested or mixed recovery, and keep the start action disabled until the setup can work. Validation cards retain their copy through coordinated fade-and-size exits, field and status states settle with them, and Remove animations remains immediate.

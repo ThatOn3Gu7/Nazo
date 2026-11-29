@@ -599,12 +599,16 @@ Hard rules:
                 explanation = o.optString("explanation", ""),
             )
         }
-        if (expectedCount > 0 && list.size < expectedCount) {
+        // Provider batches and the cache use the same stable identity as local,
+        // history, and missed-question logic. Cosmetic duplicate prompts do not
+        // count toward a complete playable response.
+        val unique = list.distinctBy(Question::identity)
+        if (expectedCount > 0 && unique.size < expectedCount) {
             throw IllegalStateException(
-                "Provider returned only ${list.size} of $expectedCount valid questions"
+                "Provider returned only ${unique.size} of $expectedCount unique valid questions"
             )
         }
-        return if (expectedCount > 0) list.take(expectedCount) else list
+        return if (expectedCount > 0) unique.take(expectedCount) else unique
     }
 
     private fun buildUserPrompt(
@@ -750,7 +754,9 @@ object QuizCache {
 
     fun put(key: String, value: List<Question>) = synchronized(lock) {
         map.remove(key)
-        map[key] = value
+        map[key] = value.distinctBy(Question::identity)
         while (map.size > MAX) map.remove(map.keys.first())
     }
+
+    internal fun clearForTests() = synchronized(lock) { map.clear() }
 }
