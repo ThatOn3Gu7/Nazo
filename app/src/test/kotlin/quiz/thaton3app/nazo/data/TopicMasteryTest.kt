@@ -7,6 +7,65 @@ import org.junit.Test
 class TopicMasteryTest {
 
     @Test
+    fun topicKeysStayCanonicalAcrossProviderCasingAndWhitespaceChanges() {
+        val stats = QuizStats().record(
+            difficulty = "Medium",
+            questions = listOf(
+                question("Naruto", "First"),
+                question(" naruto ", "Second"),
+                question("NARUTO", "Third"),
+            ),
+            userAnswers = listOf("Correct", "Wrong", "Correct"),
+        )
+
+        assertEquals(mapOf("Naruto" to 3), stats.animeAnswered)
+        assertEquals(mapOf("Naruto" to 2), stats.animeCorrect)
+        assertEquals("101", stats.animeRecentOutcomes["Naruto"])
+        assertEquals(listOf("NARUTO"), stats.recentTopics)
+        assertEquals("Naruto", stats.topicMastery().single().topic)
+    }
+
+    @Test
+    fun masteryMapPrioritizesUsefulNextStepsAndKeepsMixedPlaySecondary() {
+        fun row(
+            topic: String,
+            status: TopicMasteryStatus,
+            confidence: Int,
+            answered: Int = 5,
+            misconceptions: Int = 0,
+        ) = TopicMastery(
+            topic = topic,
+            answered = answered,
+            correct = 3,
+            accuracyPercent = 60,
+            recentAccuracyPercent = 60,
+            confidencePercent = confidence,
+            trendDeltaPercent = 0,
+            status = status,
+            misconceptions = misconceptions,
+        )
+
+        val map = topicMasteryMap(
+            listOf(
+                row("Strong", TopicMasteryStatus.Strong, 90, answered = 10),
+                row("Mixed topics", TopicMasteryStatus.NeedsPractice, 10),
+                row("Practice", TopicMasteryStatus.NeedsPractice, 42, misconceptions = 1),
+                row("Improving", TopicMasteryStatus.Improving, 61),
+                row("Building", TopicMasteryStatus.Building, 55),
+            ),
+        )
+
+        assertEquals("Practice", map.recommendedTopic?.topic)
+        assertEquals("Practice", map.topics.first().topic)
+        assertTrue(map.topics.indexOfFirst { it.topic == "Mixed topics" } >= 0)
+        assertEquals(1, map.strongCount)
+        assertEquals(1, map.improvingCount)
+        assertEquals(2, map.needsPracticeCount)
+        assertEquals(1, map.buildingCount)
+        assertTrue(map.averageConfidencePercent in 0..100)
+    }
+
+    @Test
     fun completedQuizKeepsOnlyTheLatestEightOrderedOutcomesPerTopic() {
         val outcomes = listOf(false, false, true, true, true, false, true, true, true, true)
         val questions = outcomes.indices.map { index -> question("Naruto", "Question $index") }

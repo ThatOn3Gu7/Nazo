@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — The new **Topic Mastery Map**, opened from Statistics, turns durable accuracy, recent direction, repetition, and Confidence Mode evidence into an action-first view of every tracked subject. Search or filter by Strong, Improving, Building, and Needs practice, inspect the evidence behind each signal, follow a recommended next topic, and launch a five-question Adaptive practice run in one tap. Topic identities now remain stable when an AI provider changes only capitalization or whitespace between games.
+
 - **Improved** — Replay-first Results now pair their rematch action with an explicit **Back to Home** button in Survival, Sudden Death, Confidence, Category Climb, Reverse Quiz, Blitz, and curated Challenge Packs, so returning Home never depends on knowing the system back gesture.
 
 - **Added** — Reverse Quiz flips familiar trivia into an answer-first challenge: each clue reveals a correct answer and asks players to identify the question it solves. Local and AI source decks, cross-mode anti-repeat memory, per-difficulty timers and hints, exact process recovery, saved Collections, statistics, separate records, backups, dedicated replay/Results, mistake rematches, and privacy-safe sharing carry the mode end to end.

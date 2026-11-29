@@ -207,6 +207,7 @@ sealed interface Screen {
     data object Settings : Screen
     data object AiProvider : Screen
     data object Statistics : Screen
+    data object TopicMasteryMap : Screen
     data object Appearance : Screen
     data object Accessibility : Screen
     data object BackupRestore : Screen
@@ -333,6 +334,7 @@ internal fun Screen.predictiveBackTitle(): String = when (this) {
     Screen.Settings -> "Settings"
     Screen.AiProvider -> "AI Provider"
     Screen.Statistics -> "Statistics"
+    Screen.TopicMasteryMap -> "Topic Mastery Map"
     Screen.Appearance -> "Appearance"
     Screen.Accessibility -> "Accessibility Studio"
     Screen.BackupRestore -> "Backup & Restore"
@@ -427,12 +429,13 @@ private fun subtleScreenNavigationTransform(
 private fun Screen.asSettingsDetail(): Screen? = when (this) {
     Screen.AiProvider,
     Screen.Statistics,
+    Screen.TopicMasteryMap,
     Screen.Appearance,
     Screen.Accessibility,
     Screen.BackupRestore,
     Screen.About,
-    // The About sub-screens are pushed from About, so they belong in the same
-    // detail pane rather than taking over the window in landscape.
+    // Nested Statistics/About routes stay in the same detail pane rather than
+    // taking over the window in landscape.
     Screen.Changelog,
     Screen.Licenses,
     Screen.Credits -> this
@@ -440,15 +443,13 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
 }
 
 /**
- * The About sub-screens.
- *
- * They render in the settings detail pane like the other sections, but unlike
- * the sections they are pushed FROM About rather than from the settings list,
- * so they must stack on top of it instead of replacing it — otherwise backing
- * out of the changelog would land on Settings and skip About entirely.
+ * Detail routes pushed from another detail route, rather than directly from
+ * the Settings list. They stack on their parent so Back returns to the screen
+ * that opened them instead of skipping straight to Settings.
  */
-private fun Screen.isAboutDetail(): Boolean =
-    this == Screen.Changelog || this == Screen.Licenses || this == Screen.Credits
+private fun Screen.stacksOnSettingsDetail(): Boolean =
+    this == Screen.TopicMasteryMap ||
+        this == Screen.Changelog || this == Screen.Licenses || this == Screen.Credits
 
 /** Shown in the detail pane before the user has picked a settings section. */
 @Composable
@@ -998,7 +999,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // not stack on it.
             if (navigationStack.lastOrNull()?.asSettingsDetail() != null &&
                 screen.asSettingsDetail() != null &&
-                !screen.isAboutDetail()
+                !screen.stacksOnSettingsDetail()
             ) {
                 ordinaryNavigationDirection = 1
                 navigationStack[navigationStack.lastIndex] = screen
@@ -3423,6 +3424,27 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             achievements = achievements,
                             onBackClick = { goBack() },
                             onHomeClick = { goHome() },
+                            onOpenMasteryMap = { navigate(Screen.TopicMasteryMap) },
+                        )
+                    }
+
+                    Screen.TopicMasteryMap -> {
+                        val mastery = remember(quizStats) { quizStats.topicMastery() }
+                        TopicMasteryMapScreen(
+                            mastery = mastery,
+                            onBackClick = { goBack() },
+                            onHomeClick = { goHome() },
+                            onPracticeTopic = { displayedTopic ->
+                                val practiceTopic = displayedTopic.takeUnless {
+                                    it.equals("Mixed topics", ignoreCase = true)
+                                }.orEmpty()
+                                homeMode = NazoMode.QUIZ.name
+                                themePrefs.lastMode = NazoMode.QUIZ.name
+                                homeTopic = practiceTopic
+                                homeDifficultyName = Difficulty.ADAPTIVE.name
+                                homeQuestionCount = 5
+                                startQuiz(practiceTopic, Difficulty.ADAPTIVE.label, 5)
+                            },
                         )
                     }
 

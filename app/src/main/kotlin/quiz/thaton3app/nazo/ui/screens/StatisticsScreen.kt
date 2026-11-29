@@ -68,6 +68,7 @@ import quiz.thaton3app.nazo.progression.PlayerProgression
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
+import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
@@ -189,6 +190,7 @@ fun StatisticsScreen(
     achievements: List<Achievement> = emptyList(),
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
+    onOpenMasteryMap: () -> Unit = {},
 ) {
     val data = remember(stats, progression) { stats.toStatsData(progression) }
     val reduceMotion = rememberSystemReduceMotion()
@@ -301,7 +303,11 @@ fun StatisticsScreen(
                 Spacer(Modifier.height(16.dp))
             }
             item {
-                TopicMasteryCard(data.topicMastery, animate = playAnimations)
+                TopicMasteryCard(
+                    rows = data.topicMastery,
+                    animate = playAnimations,
+                    onOpenMap = onOpenMasteryMap,
+                )
                 Spacer(Modifier.height(16.dp))
             }
             // Achievements (Phase 5): badge wall computed from already-persisted
@@ -677,7 +683,11 @@ private fun DifficultyRow(row: DifficultyStat, animate: Boolean) {
 }
 
 @Composable
-private fun TopicMasteryCard(rows: List<TopicMastery>, animate: Boolean) {
+private fun TopicMasteryCard(
+    rows: List<TopicMastery>,
+    animate: Boolean,
+    onOpenMap: () -> Unit,
+) {
     val highlights = remember(rows) { topicMasteryHighlights(rows) }
     Column(
         modifier = Modifier
@@ -727,6 +737,15 @@ private fun TopicMasteryCard(rows: List<TopicMastery>, animate: Boolean) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = NazoTextSecondary,
             )
+            Spacer(Modifier.height(14.dp))
+            NazoSecondaryButton(
+                onClick = onOpenMap,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open Mastery Map", fontWeight = FontWeight.Bold)
+            }
             return@Column
         }
 
@@ -766,6 +785,15 @@ private fun TopicMasteryCard(rows: List<TopicMastery>, animate: Boolean) {
                 color = NazoTextSecondary,
                 modifier = Modifier.align(Alignment.End),
             )
+        }
+        Spacer(Modifier.height(16.dp))
+        NazoSecondaryButton(
+            onClick = onOpenMap,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("View Full Mastery Map", fontWeight = FontWeight.Bold)
         }
     }
 }

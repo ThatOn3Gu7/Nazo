@@ -24,6 +24,58 @@ enum class TopicMasteryStatus {
     Building,
 }
 
+/** Stable, UI-independent summary used by the full Topic Mastery Map. */
+data class TopicMasteryMap(
+    val topics: List<TopicMastery>,
+    val averageConfidencePercent: Int,
+    val strongCount: Int,
+    val improvingCount: Int,
+    val needsPracticeCount: Int,
+    val buildingCount: Int,
+    val recommendedTopic: TopicMastery?,
+)
+
+/**
+ * Builds an action-first map: urgent misconceptions and weaker topics lead,
+ * followed by improving/building subjects and finally strong topics. Mixed
+ * play remains visible but never displaces a named subject as the next step.
+ */
+fun topicMasteryMap(mastery: List<TopicMastery>): TopicMasteryMap {
+    val priority = mapOf(
+        TopicMasteryStatus.NeedsPractice to 0,
+        TopicMasteryStatus.Improving to 1,
+        TopicMasteryStatus.Building to 2,
+        TopicMasteryStatus.Strong to 3,
+    )
+    val ordered = mastery.sortedWith(
+        compareBy<TopicMastery> { priority.getValue(it.status) }
+            .thenByDescending { it.misconceptions }
+            .thenBy { it.confidencePercent }
+            .thenByDescending { it.answered }
+            .thenBy { it.topic.lowercase() },
+    )
+    val namedTopics = ordered.filterNot { it.topic.equals("Mixed topics", ignoreCase = true) }
+    val recommended = (namedTopics.ifEmpty { ordered }).firstOrNull()
+    val weightedAnswered = mastery.sumOf { it.answered }.coerceAtLeast(0)
+    val averageConfidence = if (weightedAnswered == 0) {
+        0
+    } else {
+        (
+            mastery.sumOf { it.confidencePercent.toLong() * it.answered.toLong() } /
+                weightedAnswered.toLong()
+        ).toInt().coerceIn(0, 100)
+    }
+    return TopicMasteryMap(
+        topics = ordered,
+        averageConfidencePercent = averageConfidence,
+        strongCount = mastery.count { it.status == TopicMasteryStatus.Strong },
+        improvingCount = mastery.count { it.status == TopicMasteryStatus.Improving },
+        needsPracticeCount = mastery.count { it.status == TopicMasteryStatus.NeedsPractice },
+        buildingCount = mastery.count { it.status == TopicMasteryStatus.Building },
+        recommendedTopic = recommended,
+    )
+}
+
 /**
  * Turns the aggregate counters and bounded recent outcome windows into a stable
  * mastery signal. Accuracy supplies quality; repeated exposure supplies

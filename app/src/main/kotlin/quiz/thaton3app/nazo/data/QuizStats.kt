@@ -103,7 +103,10 @@ data class QuizStats(
             }
             dAnswered[difficulty] = dAnswered.getOrDefault(difficulty, 0) + 1
             if (isCorrect) dCorrect[difficulty] = dCorrect.getOrDefault(difficulty, 0) + 1
-            val anime = q.anime.ifBlank { "Unknown" }
+            // AI providers can vary only the casing or surrounding whitespace
+            // of a topic between runs. Reuse the durable stored key so one
+            // subject never fragments into several mastery-map entries.
+            val anime = canonicalTopicKey(q.anime, aAnswered.keys)
             aAnswered[anime] = aAnswered.getOrDefault(anime, 0) + 1
             if (isCorrect) aCorrect[anime] = aCorrect.getOrDefault(anime, 0) + 1
             aRecent[anime] = appendRecentOutcomes(
@@ -184,7 +187,7 @@ data class QuizStats(
         dPlays[difficulty] = dPlays.getOrDefault(difficulty, 0) + 1
         dAnswered[difficulty] = dAnswered.getOrDefault(difficulty, 0) + answered
         dCorrect[difficulty] = dCorrect.getOrDefault(difficulty, 0) + correct
-        val anime = topic.ifBlank { "Unknown" }
+        val anime = canonicalTopicKey(topic, aAnswered.keys)
         aAnswered[anime] = aAnswered.getOrDefault(anime, 0) + answered
         aCorrect[anime] = aCorrect.getOrDefault(anime, 0) + correct
         val recordedOutcomes = outcomes.take(answered.coerceAtLeast(0))
@@ -259,6 +262,16 @@ data class QuizStats(
         internal const val RECENT_TOPIC_OUTCOME_LIMIT = 8
         internal const val RECENT_CONFIDENCE_EVIDENCE_LIMIT = 8
         internal const val RECENT_TOPIC_LIMIT = 6
+
+        internal fun canonicalTopicKey(
+            rawTopic: String,
+            existingKeys: Collection<String>,
+        ): String {
+            val normalized = rawTopic.trim().ifBlank { "Unknown" }
+            return existingKeys.firstOrNull { stored ->
+                stored.trim().equals(normalized, ignoreCase = true)
+            } ?: normalized
+        }
 
         private fun updateRecentTopics(
             existing: List<String>,

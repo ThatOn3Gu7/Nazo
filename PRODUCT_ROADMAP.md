@@ -82,7 +82,7 @@ Build these in order because they form one clear journey from launch to learning
 
 ## Progression and retention
 
-42. **★ Topic mastery map** — **P0 · L** — Build the durable topic-level model needed by practice and recommendations.
+42. **★ Topic mastery map** — **P0 · L** — Build the durable topic-level model needed by practice and recommendations. **Implemented with canonical topic identities, an action-first full map, status/search filters, evidence and trend detail, a recommended next topic, and one-tap five-question Adaptive practice.**
 43. **Weekly learning recap** — **P1 · M** — Summarize play, improvement, weak topics, and one suggested next step.
 44. **Meaningful level rewards** — **P1 · M** — Unlock visual choices, challenge variants, or titles rather than empty numbers.
 45. **Badge progress previews** — **P1 · S** — Show exact progress toward locked achievements when it does not spoil them.
