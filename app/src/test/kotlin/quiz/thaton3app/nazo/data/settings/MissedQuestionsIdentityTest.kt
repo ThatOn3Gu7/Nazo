@@ -9,13 +9,17 @@ import quiz.thaton3app.nazo.data.ReverseQuiz
 
 class MissedQuestionsIdentityTest {
 
-    private fun question(anime: String, text: String) = Question(
+    private fun question(
+        anime: String,
+        text: String,
+        answer: String = "A",
+    ) = Question(
         anime = anime,
         theme = "Story",
         difficulty = "Medium",
         text = text,
-        options = listOf("A", "B", "C", "D"),
-        correctAnswer = "A",
+        options = listOf(answer, "Wrong B $answer", "Wrong C $answer", "Wrong D $answer"),
+        correctAnswer = answer,
         explanation = "Explanation",
     )
 
@@ -36,10 +40,10 @@ class MissedQuestionsIdentityTest {
     @Test
     fun reverseQuizIdentitySurvivesPersistenceAndRemovesWithItsSourceQuestion() {
         val source = listOf(
-            question("Naruto", "Question one?"),
-            question("Naruto", "Question two?"),
-            question("Naruto", "Question three?"),
-            question("Naruto", "Question four?"),
+            question("Naruto", "Question one?", "Answer one"),
+            question("Naruto", "Question two?", "Answer two"),
+            question("Naruto", "Question three?", "Answer three"),
+            question("Naruto", "Question four?", "Answer four"),
         )
         val reversed = ReverseQuiz.transformDeck(source).first()
         val prefs = FakeSharedPreferences()
