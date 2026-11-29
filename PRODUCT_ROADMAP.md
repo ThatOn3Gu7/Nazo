@@ -71,14 +71,14 @@ Build these in order because they form one clear journey from launch to learning
 31. **Confidence mode** — **P2 · M** — Answer, then rate confidence so lucky guesses can be separated from mastery. **Implemented with pre-reveal Guessing / Pretty sure / Certain ratings, assisted-evidence weighting, calibration Results, mastery and recommendation signals, exact session recovery, and privacy-safe sharing.**
 32. **Category climb** — **P2 · L** — Clear themed tiers from broad knowledge to specialist questions. **Implemented with four visible broad-to-specialist tiers, tier-calibrated local and AI deck construction, finite-run recovery, saved Collections, separate personal bests, and accessible in-play progress.**
 33. **Reverse quiz** — **P2 · M** — Show an answer or clue and choose the matching question, character, or series. **Implemented as answer-first question matching with local and AI source decks, cross-mode anti-repeat memory, exact session recovery, dedicated Results and records, saved Collections, and privacy-safe sharing.**
-34. **Timeline order** — **P3 · L** — Arrange events, arcs, releases, or transformations in the correct sequence.
-35. **Connection chains** — **P3 · L** — Link characters, studios, powers, creators, or series through shared clues.
-36. **Draft-and-duel Versus** — **P2 · L** — Players choose categories before alternating equal question sets.
-37. **Co-op lives** — **P3 · L** — Two players share hearts and try to extend one local run.
-38. **Weekly gauntlet** — **P2 · L** — A seeded multi-stage challenge that stays comparable for the whole week.
-39. **Mystery topic** — **P2 · M** — Hide the topic until clues across several questions reveal it.
-40. **Speed sorting** — **P3 · L** — Drag items into groups under a short timer with accessible tap controls too.
-41. **Study mode** — **P1 · M** — Remove score pressure, allow reveal-first learning, and repeat weak material.
+34. **Timeline order** — **P3 · L** — Arrange events, arcs, releases, or transformations in the correct sequence. **Skipped by product decision; the current mode lineup is broad enough.**
+35. **Connection chains** — **P3 · L** — Link characters, studios, powers, creators, or series through shared clues. **Skipped by product decision; the current mode lineup is broad enough.**
+36. **Draft-and-duel Versus** — **P2 · L** — Players choose categories before alternating equal question sets. **Skipped by product decision; the current mode lineup is broad enough.**
+37. **Co-op lives** — **P3 · L** — Two players share hearts and try to extend one local run. **Skipped by product decision; the current mode lineup is broad enough.**
+38. **Weekly gauntlet** — **P2 · L** — A seeded multi-stage challenge that stays comparable for the whole week. **Skipped by product decision; the current mode lineup is broad enough.**
+39. **Mystery topic** — **P2 · M** — Hide the topic until clues across several questions reveal it. **Skipped by product decision; the current mode lineup is broad enough.**
+40. **Speed sorting** — **P3 · L** — Drag items into groups under a short timer with accessible tap controls too. **Skipped by product decision; the current mode lineup is broad enough.**
+41. **Study mode** — **P1 · M** — Remove score pressure, allow reveal-first learning, and repeat weak material. **Skipped by product decision; the current mode lineup is broad enough.**
 
 ## Progression and retention
 
