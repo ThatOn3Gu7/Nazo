@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Replay-first Results now pair their rematch action with an explicit **Back to Home** button in Survival, Sudden Death, Confidence, Category Climb, Reverse Quiz, Blitz, and curated Challenge Packs, so returning Home never depends on knowing the system back gesture.
+
 - **Added** — Reverse Quiz flips familiar trivia into an answer-first challenge: each clue reveals a correct answer and asks players to identify the question it solves. Local and AI source decks, cross-mode anti-repeat memory, per-difficulty timers and hints, exact process recovery, saved Collections, statistics, separate records, backups, dedicated replay/Results, mistake rematches, and privacy-safe sharing carry the mode end to end.
 
 - **Added** — Category Climb turns one chosen theme into a visible four-tier journey from Broad Knowledge through Core Theme and Deep Cuts to Specialist. Local and AI decks are tier-calibrated, sparse offline themes borrow the nearest fair material without duplicates, and in-play tier progress, saved Collections, process recovery, statistics, backups, privacy-safe sharing, replay, and a separate personal best carry the mode end to end.

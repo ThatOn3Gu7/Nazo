@@ -150,6 +150,10 @@ internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean 
 internal fun quizResultUsesCountHero(modeLabel: String?): Boolean =
     modeLabel in setOf("Survival", "Sudden Death", "Blitz")
 
+/** Replay-first Results also expose an explicit Home action; gestures are never required. */
+internal fun quizResultShowsSeparateHomeAction(daily: Boolean, modeLabel: String?): Boolean =
+    !quizResultReturnsHome(daily, modeLabel)
+
 internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String = when {
     quizResultReturnsHome(daily, modeLabel) -> "Back to Home"
     modeLabel == "Survival" -> "Try Survival Again"
@@ -182,14 +186,15 @@ fun QuizCompleteScreen(
     rivalGhostResult: RivalGhostResult? = null,
     challengePackResult: ChallengePackResult? = null,
     mistakeCount: Int = 0,
-    // Special-mode label used by Survival, Sudden Death, Confidence, Blitz, and
-    // Challenge Packs. Only timed/endless modes replace accuracy with a count.
+    // Special-mode label used by replayable finite, timed, endless, and pack modes.
+    // Only timed/endless modes replace accuracy with a count.
     modeLabel: String? = null,
     /** True only for the first presentation immediately after gameplay ends. */
     playEntranceSequence: Boolean = true,
     /** Consumes the owner-level one-shot before any sound or delay can run. */
     onEntranceSequenceStarted: () -> Unit = {},
     onPlayAnother: () -> Unit,
+    onHomeClick: () -> Unit,
     onPracticeMistakes: () -> Unit,
     onReviewAnswers: () -> Unit,
     onSettingsClick: () -> Unit
@@ -566,6 +571,35 @@ fun QuizCompleteScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = playAgainLabel,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        if (quizResultShowsSeparateHomeAction(daily, modeLabel)) {
+                            Spacer(Modifier.height(12.dp))
+                            NazoSecondaryButton(
+                                onClick = {
+                                    Haptics.light(context)
+                                    onHomeClick()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                                containerColor = NazoBackground,
+                                muted = true,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Home,
+                                    contentDescription = null,
+                                    tint = NazoTextPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Back to Home",
+                                    color = NazoTextPrimary,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
                                 )

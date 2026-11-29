@@ -121,6 +121,26 @@ class QuizResultsStoryTest {
     }
 
     @Test
+    fun everyReplayFirstResultAlsoShowsAnExplicitHomeAction() {
+        val replayModes = listOf(
+            "Survival",
+            "Sudden Death",
+            "Confidence",
+            "Category Climb",
+            "Reverse Quiz",
+            "Blitz",
+            "Challenge Pack",
+        )
+
+        replayModes.forEach { mode ->
+            assertFalse(quizResultReturnsHome(daily = false, modeLabel = mode))
+            assertTrue(quizResultShowsSeparateHomeAction(daily = false, modeLabel = mode))
+        }
+        assertFalse(quizResultShowsSeparateHomeAction(daily = false, modeLabel = null))
+        assertFalse(quizResultShowsSeparateHomeAction(daily = true, modeLabel = null))
+    }
+
+    @Test
     fun suddenDeathResultReportsTheStreakAndOffersARealRetryPath() {
         assertEquals(
             "SUDDEN DEATH REPORT",

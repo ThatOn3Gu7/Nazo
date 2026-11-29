@@ -3786,6 +3786,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                     ?: goHome()
                             }
                         },
+                        onHomeClick = {
+                            clearChallengePack()
+                            goHome()
+                        },
                         onPracticeMistakes = { startMistakeRematch() },
                         onReviewAnswers = { navigate(Screen.Review) },
                         onSettingsClick = { navigate(Screen.Settings) },
