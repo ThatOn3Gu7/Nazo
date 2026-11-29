@@ -3,6 +3,7 @@ package quiz.thaton3app.nazo.ui.home
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.data.DailyLearningActivity
 import quiz.thaton3app.nazo.data.QuizStats
 
 class PersonalizedHomeFocusTest {
@@ -111,6 +112,40 @@ class PersonalizedHomeFocusTest {
         assertEquals("Naruto", focus.topic)
         assertTrue(focus.reason.contains("Confidence Mode"))
         assertTrue(focus.reason.contains("recalibrate"))
+    }
+
+    @Test
+    fun quietFamiliarTopicBecomesAGentleComebackBeforeGenericContinuation() {
+        val focus = personalizedHomeFocus(
+            stats = QuizStats(
+                totalQuizzes = 2,
+                totalQuestionsAnswered = 8,
+                totalCorrect = 7,
+                animeAnswered = mapOf("Frieren" to 8),
+                animeCorrect = mapOf("Frieren" to 7),
+                animeRecentOutcomes = mapOf("Frieren" to "11110111"),
+                recentTopics = listOf("Frieren"),
+                learningDays = listOf(
+                    DailyLearningActivity(
+                        epochDay = today - 10,
+                        games = 1,
+                        answered = 5,
+                        correct = 4,
+                        topicAnswered = mapOf("Frieren" to 5),
+                        topicCorrect = mapOf("Frieren" to 4),
+                    )
+                ),
+            ),
+            dailyCompleted = true,
+            practiceCount = 0,
+            todayEpochDay = today,
+        )
+
+        assertEquals(HomeFocusAction.TopicQuiz, focus.action)
+        assertEquals("Frieren", focus.topic)
+        assertTrue(focus.title.contains("Reconnect"))
+        assertTrue(focus.reason.contains("10 days"))
+        assertEquals(5, focus.questionCount)
     }
 
     @Test

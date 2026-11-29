@@ -3,6 +3,7 @@ package quiz.thaton3app.nazo.ui.home
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.TopicMastery
 import quiz.thaton3app.nazo.data.TopicMasteryStatus
+import quiz.thaton3app.nazo.data.topicComebackGoal
 import quiz.thaton3app.nazo.data.topicMastery
 
 /** The single best next action surfaced near the top of Home. */
@@ -26,8 +27,9 @@ data class PersonalizedHomeFocus(
  *  1. protect a live streak when the last play was yesterday;
  *  2. turn outstanding mistakes into the next learning action;
  *  3. offer today's Daily Ladder;
- *  4. revisit a recent weak topic, then any recent topic;
- *  5. use existing mastery as a legacy fallback, then offer a mixed Adaptive quiz.
+ *  4. revisit a recent weak topic;
+ *  5. offer a short comeback for dated, once-familiar knowledge that has gone quiet;
+ *  6. continue any recent topic, then use mastery as a legacy fallback.
  */
 fun personalizedHomeFocus(
     stats: QuizStats,
@@ -70,6 +72,16 @@ fun personalizedHomeFocus(
         it.status == TopicMasteryStatus.NeedsPractice
     }
     if (weakRecent != null) return weakTopicFocus(weakRecent)
+
+    stats.topicComebackGoal(todayEpochDay)?.let { comeback ->
+        return PersonalizedHomeFocus(
+            action = HomeFocusAction.TopicQuiz,
+            title = "Reconnect with ${comeback.topic}",
+            reason = "It’s been ${comeback.daysSincePractice} days. A short Adaptive refresher can bring familiar knowledge back into reach.",
+            topic = comeback.topic,
+            questionCount = comeback.questionCount,
+        )
+    }
 
     val recent = stats.recentTopics.firstOrNull()
     if (recent != null) {

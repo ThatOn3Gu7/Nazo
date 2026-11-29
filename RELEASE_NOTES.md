@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Home can now offer a gentle five-question Topic Comeback when a once-familiar subject has been quiet for at least a week. The suggestion derives only from existing mastery and private dated recap aggregates, never lowers earned confidence, yields to streak, mistake, Daily, and current weak-topic priorities, and stays absent when there is not enough dated evidence.
+
 - **Added** — Statistics now keeps a bounded, newest-first Personal Best Timeline for strict accuracy gains, fastest perfect-run average pace within the same mode/difficulty/length setup, Survival and Sudden Death runs, Blitz scores, and meaningful streak thresholds. The expandable history stores no question content, survives restart, and travels in the existing personal-records backup.
 
 - **Improved** — Statistics now surfaces the closest locked achievement with its exact current count and progress bar, while every ordinary locked badge announces that progress to accessibility services and still opens its full requirement detail. A dedicated spoiler-safe rule keeps deliberately hidden conditions out of previews instead of leaking their counts.
