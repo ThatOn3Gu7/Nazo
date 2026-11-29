@@ -71,6 +71,7 @@ object BackupRepository {
         "nazo_daily",
         "nazo_sound",
         "nazo_reminders",
+        StreakRoutinePreferences.PREFS_NAME,
         "nazo_qhistory",   // persistent question anti-repeat memory
         "nazo_missed",     // practice deck (missed questions)
         "nazo_collections", // player-saved Home challenge setups
@@ -121,6 +122,7 @@ object BackupRepository {
         "nazo_daily" -> "Daily challenge" to "Streak days and daily bonus state"
         "nazo_sound" -> "Sound" to "Audio cue and sound-style preferences"
         "nazo_reminders" -> "Reminders" to "Scheduled practice notifications"
+        StreakRoutinePreferences.PREFS_NAME -> "Streak routine" to "Daily, weekly or weekend practice goal"
         "nazo_qhistory" -> "Question history" to "Anti-repeat memory of seen questions"
         "nazo_missed" -> "Practice deck" to "Questions you answered incorrectly"
         "nazo_collections" -> "Quiz collections" to "Saved Home challenge setups"

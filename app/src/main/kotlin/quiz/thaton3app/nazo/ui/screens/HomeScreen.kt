@@ -109,6 +109,8 @@ import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.StreakProtection
+import quiz.thaton3app.nazo.progression.StreakRoutine
+import quiz.thaton3app.nazo.progression.StreakRoutineProgress
 import quiz.thaton3app.nazo.data.settings.QuizCollection
 import quiz.thaton3app.nazo.data.settings.QuizCollectionPolicy
 import quiz.thaton3app.nazo.data.settings.QuizCollectionSetup
@@ -384,6 +386,16 @@ fun HomeScreen(
     streakProtectionTokens: Int = 0,
     streakProtectionProgress: Int = 0,
     protectedStreakEpochDay: Long? = null,
+    streakRoutine: StreakRoutine = StreakRoutine.Daily,
+    streakRoutineProgress: StreakRoutineProgress = StreakRoutineProgress(
+        routine = StreakRoutine.Daily,
+        completedDays = 0,
+        targetDays = 7,
+        playedToday = false,
+        isEligibleToday = true,
+        remainingOpportunityDays = 1,
+    ),
+    onStreakRoutineChange: (StreakRoutine) -> Unit = {},
     rivalGhost: RivalGhostProfile? = null,
     totalQuizzes: Int = 0,
     practiceCount: Int = 0,
@@ -592,6 +604,9 @@ fun HomeScreen(
                     streakProtectionTokens = streakProtectionTokens,
                     streakProtectionProgress = streakProtectionProgress,
                     protectedStreakEpochDay = protectedStreakEpochDay,
+                    streakRoutine = streakRoutine,
+                    streakRoutineProgress = streakRoutineProgress,
+                    onStreakRoutineChange = onStreakRoutineChange,
                     totalQuizzes = totalQuizzes,
                 )
             }
@@ -712,6 +727,9 @@ fun HomeScreen(
                     streakProtectionTokens = streakProtectionTokens,
                     streakProtectionProgress = streakProtectionProgress,
                     protectedStreakEpochDay = protectedStreakEpochDay,
+                    streakRoutine = streakRoutine,
+                    streakRoutineProgress = streakRoutineProgress,
+                    onStreakRoutineChange = onStreakRoutineChange,
                     totalQuizzes = totalQuizzes,
                 )
             }
@@ -1513,6 +1531,9 @@ private fun StreakFlameChip(
     streakProtectionTokens: Int,
     streakProtectionProgress: Int,
     protectedStreakEpochDay: Long?,
+    streakRoutine: StreakRoutine,
+    streakRoutineProgress: StreakRoutineProgress,
+    onStreakRoutineChange: (StreakRoutine) -> Unit,
     totalQuizzes: Int,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -1589,7 +1610,9 @@ private fun StreakFlameChip(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = when {
+            text = if (streakRoutine != StreakRoutine.Daily) {
+                streakRoutineProgress.compactLabel
+            } else when {
                 streakDays == 1 -> "1-day streak"
                 streakDays > 1 -> "$streakDays-day streak"
                 else -> "Streak shield"
@@ -1634,6 +1657,9 @@ private fun StreakFlameChip(
             streakProtectionTokens = streakProtectionTokens,
             streakProtectionProgress = streakProtectionProgress,
             protectedStreakEpochDay = protectedStreakEpochDay,
+            streakRoutine = streakRoutine,
+            streakRoutineProgress = streakRoutineProgress,
+            onStreakRoutineChange = onStreakRoutineChange,
             totalQuizzes = totalQuizzes,
             flameColor = flameColor,
             onDismiss = { expanded = false },
@@ -1660,6 +1686,9 @@ private fun StreakDetailDialog(
     streakProtectionTokens: Int,
     streakProtectionProgress: Int,
     protectedStreakEpochDay: Long?,
+    streakRoutine: StreakRoutine,
+    streakRoutineProgress: StreakRoutineProgress,
+    onStreakRoutineChange: (StreakRoutine) -> Unit,
     totalQuizzes: Int,
     flameColor: Color,
     onDismiss: () -> Unit,
@@ -1722,6 +1751,32 @@ private fun StreakDetailDialog(
             }
 
             Spacer(Modifier.height(18.dp))
+            Text(
+                text = "YOUR ROUTINE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoTextSecondary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            StreakRoutine.entries.forEach { routine ->
+                StreakRoutineOption(
+                    routine = routine,
+                    selected = routine == streakRoutine,
+                    progress = if (routine == streakRoutine) streakRoutineProgress else null,
+                    onClick = { onStreakRoutineChange(routine) },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            Text(
+                text = "Changing your routine never erases your best daily streak or spends a shield.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(18.dp))
             NazoSecondaryButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
@@ -1729,6 +1784,57 @@ private fun StreakDetailDialog(
             ) {
                 Text("Close")
             }
+        }
+    }
+}
+
+@Composable
+private fun StreakRoutineOption(
+    routine: StreakRoutine,
+    selected: Boolean,
+    progress: StreakRoutineProgress?,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) NazoPrimary.copy(alpha = 0.10f) else NazoBackground)
+            .border(
+                if (selected) 2.dp else 1.dp,
+                if (selected) NazoPrimary else NazoTextSecondary.copy(alpha = 0.10f),
+                shape,
+            )
+            .clickable {
+                Haptics.soft(context)
+                onClick()
+            }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+            contentDescription = null,
+            tint = if (selected) NazoPrimary else NazoTextSecondary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = routine.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = progress?.let {
+                    "${it.completedDays}/${it.targetDays} active days · ${routine.description}"
+                } ?: routine.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
         }
     }
 }

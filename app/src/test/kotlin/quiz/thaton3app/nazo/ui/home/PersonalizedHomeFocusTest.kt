@@ -1,10 +1,12 @@
 package quiz.thaton3app.nazo.ui.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.DailyLearningActivity
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.progression.StreakRoutine
 
 class PersonalizedHomeFocusTest {
     private val today = 20_000L
@@ -61,6 +63,33 @@ class PersonalizedHomeFocusTest {
 
         assertEquals(HomeFocusAction.Practice, focus.action)
         assertTrue(focus.title.contains("1 miss"))
+    }
+
+    @Test
+    fun flexibleRoutineUsesItsOwnUrgencyWithoutDailyPressure() {
+        val threeDayFocus = personalizedHomeFocus(
+            stats = QuizStats(),
+            dailyCompleted = false,
+            practiceCount = 0,
+            todayEpochDay = today, // Friday: three opportunities remain.
+            streakRoutine = StreakRoutine.ThreePerWeek,
+        )
+        assertTrue(threeDayFocus.title.contains("3-day routine"))
+
+        val quietWeekdayFocus = personalizedHomeFocus(
+            stats = QuizStats(
+                animeAnswered = mapOf("Frieren" to 8),
+                animeCorrect = mapOf("Frieren" to 7),
+                animeRecentOutcomes = mapOf("Frieren" to "11110111"),
+                recentTopics = listOf("Frieren"),
+            ),
+            dailyCompleted = false,
+            practiceCount = 0,
+            todayEpochDay = today, // Friday, not part of the weekend routine.
+            streakRoutine = StreakRoutine.Weekends,
+        )
+        assertEquals("Frieren", quietWeekdayFocus.topic)
+        assertFalse(quietWeekdayFocus.title.contains("Daily"))
     }
 
     @Test

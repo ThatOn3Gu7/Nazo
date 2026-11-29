@@ -5,6 +5,8 @@ import quiz.thaton3app.nazo.data.TopicMastery
 import quiz.thaton3app.nazo.data.TopicMasteryStatus
 import quiz.thaton3app.nazo.data.topicComebackGoal
 import quiz.thaton3app.nazo.data.topicMastery
+import quiz.thaton3app.nazo.progression.StreakRoutine
+import quiz.thaton3app.nazo.progression.streakRoutineProgress
 
 /** The single best next action surfaced near the top of Home. */
 enum class HomeFocusAction {
@@ -36,11 +38,21 @@ fun personalizedHomeFocus(
     dailyCompleted: Boolean,
     practiceCount: Int,
     todayEpochDay: Long = QuizStats.localEpochDay(),
+    streakRoutine: StreakRoutine = StreakRoutine.Daily,
 ): PersonalizedHomeFocus {
-    val streakAtRisk = !dailyCompleted &&
-        stats.currentStreakDays > 0 &&
+    val routineProgress = stats.streakRoutineProgress(streakRoutine, todayEpochDay)
+    val classicStreakAtRisk = streakRoutine == StreakRoutine.Daily &&
+        !dailyCompleted && stats.currentStreakDays > 0 &&
         stats.lastStreakActivityEpochDay() == todayEpochDay - 1
-    if (streakAtRisk) {
+    val flexibleRoutineDue = !routineProgress.complete && !routineProgress.playedToday &&
+        routineProgress.isEligibleToday &&
+        when (streakRoutine) {
+            StreakRoutine.Daily -> false
+            StreakRoutine.ThreePerWeek ->
+                routineProgress.remainingDays >= routineProgress.remainingOpportunityDays
+            StreakRoutine.Weekends -> true
+        }
+    if (classicStreakAtRisk) {
         return PersonalizedHomeFocus(
             action = HomeFocusAction.Daily,
             title = "Keep your ${stats.currentStreakDays}-day streak moving",
@@ -56,7 +68,19 @@ fun personalizedHomeFocus(
         )
     }
 
-    if (!dailyCompleted) {
+    if (flexibleRoutineDue) {
+        return PersonalizedHomeFocus(
+            action = HomeFocusAction.Daily,
+            title = when (streakRoutine) {
+                StreakRoutine.ThreePerWeek -> "Move your 3-day routine forward"
+                StreakRoutine.Weekends -> "Enjoy a weekend learning session"
+                StreakRoutine.Daily -> "Climb today's Daily Ladder"
+            },
+            reason = "${routineProgress.completedDays}/${routineProgress.targetDays} active days this week. Any short game counts, and there’s no catch-up pressure.",
+        )
+    }
+
+    if (!dailyCompleted && streakRoutine == StreakRoutine.Daily) {
         return PersonalizedHomeFocus(
             action = HomeFocusAction.Daily,
             title = "Climb today's Daily Ladder",

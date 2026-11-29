@@ -80,6 +80,7 @@ import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
 import quiz.thaton3app.nazo.challenge.ChallengePackProgressStore
 import quiz.thaton3app.nazo.challenge.ChallengePackResult
 import quiz.thaton3app.nazo.progression.PlayerProgression
+import quiz.thaton3app.nazo.progression.streakRoutineProgress
 import quiz.thaton3app.nazo.progression.ProgressionReward
 import quiz.thaton3app.nazo.daily.DailyChallenge
 import quiz.thaton3app.nazo.daily.DailyStore
@@ -115,6 +116,7 @@ import quiz.thaton3app.nazo.data.settings.QuizCollection
 import quiz.thaton3app.nazo.data.settings.QuizCollectionSetup
 import quiz.thaton3app.nazo.data.settings.QuizCollectionStore
 import quiz.thaton3app.nazo.data.settings.QuizStatsStore
+import quiz.thaton3app.nazo.data.settings.StreakRoutinePreferences
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.data.profile.AutomaticCoverState
 import quiz.thaton3app.nazo.data.profile.AutomaticCoverStore
@@ -540,6 +542,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     val apiKeyStore = remember { ApiKeyStore(context) }
     val themePrefs = remember { ThemePreferences(context) }
+    val streakRoutinePrefs = remember { StreakRoutinePreferences(context) }
+    var streakRoutine by remember { mutableStateOf(streakRoutinePrefs.routine) }
     val accessibilityPrefs = remember { AccessibilityPreferences(context.applicationContext) }
     val statsStore = remember { QuizStatsStore(context.applicationContext) }
     var quizStats by remember { mutableStateOf(statsStore.get()) }
@@ -3326,6 +3330,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             stats = quizStats,
                             dailyCompleted = dailyStore.isCompletedToday(),
                             practiceCount = missedCount,
+                            streakRoutine = streakRoutine,
                         ),
                         onPlayDaily = { startDailyChallenge() },
                         streakDays = quizStats.currentStreakDays,
@@ -3334,6 +3339,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         streakProtectionTokens = quizStats.streakProtectionTokens,
                         streakProtectionProgress = quizStats.streakProtectionProgress,
                         protectedStreakEpochDay = quizStats.protectedStreakEpochDay,
+                        streakRoutine = streakRoutine,
+                        streakRoutineProgress = quizStats.streakRoutineProgress(streakRoutine),
+                        onStreakRoutineChange = { routine ->
+                            streakRoutine = routine
+                            streakRoutinePrefs.routine = routine
+                        },
                         rivalGhost = selectedHomeRival,
                         totalQuizzes = quizStats.totalQuizzes,
                         practiceCount = missedCount,
@@ -3656,6 +3667,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             coverPictureUri = profilePrefs.coverPictureUri
                             coverPresetId = profilePrefs.coverPresetId
                             automaticCoverEnabled = profilePrefs.automaticCoverEnabled
+                            streakRoutine = streakRoutinePrefs.routine
                             themeMode = themePrefs.mode
                             accentName = themePrefs.accent
                             navBarFloating = themePrefs.floatingNavBar

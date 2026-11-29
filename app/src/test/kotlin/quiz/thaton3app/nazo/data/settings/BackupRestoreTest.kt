@@ -138,6 +138,27 @@ class BackupRestoreTest {
     }
 
     @Test
+    fun flexibleStreakRoutineRoundTripsThroughPortableBackupData() {
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    StreakRoutinePreferences.PREFS_NAME to mapOf(
+                        StreakRoutinePreferences.KEY_ROUTINE to tag("string", "weekends"),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        assertEquals(
+            "weekends",
+            target.getString(StreakRoutinePreferences.KEY_ROUTINE, null),
+        )
+    }
+
+    @Test
     fun specialModeRecordsRoundTripWithoutTouchingOrdinaryQuizBest() {
         val parsed = BackupRepository.parseAndValidate(
             bundle(
