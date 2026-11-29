@@ -45,7 +45,7 @@ class QuizCollectionStoreTest {
     }
 
     @Test
-    fun allEightModesKeepOnlyTheirMeaningfulLength() {
+    fun storedModesKeepOnlyTheirMeaningfulLength() {
         val store = QuizCollectionStore(FakeSharedPreferences())
 
         store.save(setup(mode = "QUIZ", amount = 15))
@@ -70,6 +70,17 @@ class QuizCollectionStoreTest {
     }
 
     @Test
+    fun reverseQuizCollectionKeepsItsQuestionCountAndDifficulty() {
+        val saved = QuizCollectionStore(FakeSharedPreferences()).save(
+            setup(mode = "REVERSE_QUIZ", difficulty = "Hard", amount = 15),
+        )
+
+        assertEquals("REVERSE_QUIZ", saved.mode)
+        assertEquals("Hard", saved.difficulty)
+        assertEquals(15, saved.amount)
+    }
+
+    @Test
     fun adaptiveCollectionsAreQuizOnly() {
         val store = QuizCollectionStore(FakeSharedPreferences())
 
@@ -82,6 +93,9 @@ class QuizCollectionStoreTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             store.save(setup(mode = "CATEGORY_CLIMB", difficulty = "Adaptive", amount = 5))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(setup(mode = "REVERSE_QUIZ", difficulty = "Adaptive", amount = 5))
         }
     }
 

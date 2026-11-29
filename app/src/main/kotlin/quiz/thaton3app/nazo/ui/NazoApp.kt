@@ -94,6 +94,7 @@ import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizEngine
+import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.data.topicMastery
@@ -489,6 +490,8 @@ private data class GenerationRequest(
     val finaleDifficulty: String? = null,
     /** Requests and preserves a broad-to-specialist four-tier deck. */
     val categoryClimb: Boolean = false,
+    /** Transforms the generated source deck into answer-first question matching. */
+    val reverseQuiz: Boolean = false,
     /** True when this request is the automatic one-shot retry with another model. */
     val isFallback: Boolean = false,
     val fallbackFromModel: String? = null,
@@ -1282,7 +1285,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var lastProgressionReward by remember { mutableStateOf<ProgressionReward?>(null) }
 
     // ---- Question-based game modes (share the quiz screen/flow) ----
-    // Finite Quiz/Confidence/Category Climb and endless/timed/party variants.
+    // Finite Quiz/Confidence/Category Climb/Reverse Quiz and endless/timed/party variants.
     // Survival: 3 lives; the run ends on the 3rd wrong answer. Batches of 5
     // keep getting appended (AI when available, local bank otherwise).
     var survivalWrongs by remember { mutableIntStateOf(restoredQuiz?.survivalWrongs ?: 0) }
@@ -1486,6 +1489,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 candidates = if (fresh.size >= count) fresh else unseenFirst(pool),
                 count = count,
             )
+        } else if (quizMode == ReverseQuiz.MODE) {
+            ReverseQuiz.selectSourceDeck(unseenFirst(pool), count)
         } else {
             BossQuestion.buildLocalDeck(
                 regularCandidates = unseenFirst(pool),
@@ -1496,7 +1501,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 adaptiveTarget = adaptiveQuizState.tier,
             )
         }
-        questions = if (quizMode != CategoryClimb.MODE && AdaptiveDifficulty.isAdaptive(difficulty)) {
+        val ordered = if (
+            quizMode != CategoryClimb.MODE && AdaptiveDifficulty.isAdaptive(difficulty)
+        ) {
             AdaptiveDifficulty.prioritizeNextQuestion(
                 questions = selected,
                 answeredQuestionIndex = -1,
@@ -1506,6 +1513,17 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         } else {
             selected
         }
+        val playable = if (quizMode == ReverseQuiz.MODE) {
+            if (ordered.size < count) emptyList() else ReverseQuiz.transformDeck(ordered)
+        } else {
+            ordered
+        }
+        if (playable.isEmpty()) {
+            offlineDialogMode = null
+            localTopicMiss = LocalTopicMissRequest(topic, difficulty, count, quizMode)
+            return
+        }
+        questions = playable
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
@@ -1531,6 +1549,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             req.count,
             req.finaleDifficulty,
             req.categoryClimb,
+            req.reverseQuiz,
         )
         // Skip the cache when this exact set was already answered this session — otherwise the
         // user keeps getting the same questions. Fall through to a fresh API call instead.
@@ -1543,6 +1562,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 val shuffled = prioritized.take(cached.size).map { it.withShuffledOptions() }
                 val selected = if (req.categoryClimb) {
                     CategoryClimb.arrangeDeck(shuffled, req.count)
+                } else if (req.reverseQuiz) {
+                    ReverseQuiz.selectSourceDeck(shuffled, req.count)
                 } else {
                     BossQuestion.arrangeGeneratedDeck(
                         candidates = shuffled,
@@ -1552,7 +1573,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         preferredFinalIdentity = cached.lastOrNull()?.identity,
                     )
                 }
-                questions = if (!req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)) {
+                val ordered = if (
+                    !req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)
+                ) {
                     AdaptiveDifficulty.prioritizeNextQuestion(
                         questions = selected,
                         answeredQuestionIndex = -1,
@@ -1562,26 +1585,36 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 } else {
                     selected
                 }
-                userAnswers = emptyList()
-                currentQuestionIndex = 0
-                score = 0
-                aiGenerated = true
-                generationState = GenerationState.Idle
-                restartQuizClock()
-                quizProgressionGate.startSession()
-                if (req.isFallback) {
-                    Toast.makeText(
-                        context,
-                        "${req.fallbackFromModel ?: "The selected model"} failed; using ${req.model} for this quiz.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
-                    replace(Screen.Quiz)
+                val playable = if (req.reverseQuiz && ordered.size < req.count) {
+                    emptyList()
+                } else if (req.reverseQuiz) {
+                    ReverseQuiz.transformDeck(ordered)
                 } else {
-                    navigate(Screen.Quiz)
+                    ordered
                 }
-                return
+                if (playable.isNotEmpty()) {
+                    questions = playable
+                    userAnswers = emptyList()
+                    currentQuestionIndex = 0
+                    score = 0
+                    aiGenerated = true
+                    generationState = GenerationState.Idle
+                    restartQuizClock()
+                    quizProgressionGate.startSession()
+                    if (req.isFallback) {
+                        Toast.makeText(
+                            context,
+                            "${req.fallbackFromModel ?: "The selected model"} failed; using ${req.model} for this quiz.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+                        replace(Screen.Quiz)
+                    } else {
+                        navigate(Screen.Quiz)
+                    }
+                    return
+                }
             }
         }
         generationState = GenerationState.Loading(
@@ -1630,6 +1663,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     val shuffled = prioritized.take(qs.size).map { it.withShuffledOptions() }
                     val selected = if (req.categoryClimb) {
                         CategoryClimb.arrangeDeck(shuffled, req.count)
+                    } else if (req.reverseQuiz) {
+                        ReverseQuiz.selectSourceDeck(shuffled, req.count)
                     } else {
                         BossQuestion.arrangeGeneratedDeck(
                             candidates = shuffled,
@@ -1639,7 +1674,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             preferredFinalIdentity = qs.lastOrNull()?.identity,
                         )
                     }
-                    questions = if (!req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)) {
+                    val ordered = if (
+                        !req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)
+                    ) {
                         AdaptiveDifficulty.prioritizeNextQuestion(
                             questions = selected,
                             answeredQuestionIndex = -1,
@@ -1649,6 +1686,18 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     } else {
                         selected
                     }
+                    val playable = if (req.reverseQuiz && ordered.size < req.count) {
+                        emptyList()
+                    } else if (req.reverseQuiz) {
+                        ReverseQuiz.transformDeck(ordered)
+                    } else {
+                        ordered
+                    }
+                    if (playable.isEmpty()) {
+                        runLocal(req.topic, req.difficulty, req.count)
+                        return@onSuccess
+                    }
+                    questions = playable
                     userAnswers = emptyList()
                     currentQuestionIndex = 0
                     score = 0
@@ -1871,6 +1920,46 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             launchGeneration(request)
         } else {
             pendingQuizRequest = Triple(topic, generationDifficulty, count)
+            showAiMissingDialog = true
+        }
+    }
+
+    fun startReverseQuiz(topic: String, difficulty: String, count: Int) {
+        themePrefs.lastMode = NazoMode.REVERSE_QUIZ.name
+        clearChallengePack()
+        clearFriendlyRival()
+        isDailyQuiz = false
+        quizMode = ReverseQuiz.MODE
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = difficulty
+        restartQuizClock()
+        if (isOfflineMode) {
+            runLocal(topic, difficulty, count)
+            return
+        }
+        if (networkOffline) {
+            offlineDialogMode = StartupMode.OFFLINE
+            runLocal(topic, difficulty, count)
+            return
+        }
+        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
+        val key = provider?.let { apiKeyStore.getKey(it) }
+        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
+        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
+            val request = GenerationRequest(
+                topic = topic,
+                difficulty = difficulty,
+                count = count,
+                provider = provider,
+                key = key,
+                model = model,
+                reverseQuiz = true,
+            )
+            generationRequest = request
+            launchGeneration(request)
+        } else {
+            pendingQuizRequest = Triple(topic, difficulty, count)
             showAiMissingDialog = true
         }
     }
@@ -2319,6 +2408,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         questions.getOrNull(currentQuestionIndex)?.let { q ->
             SessionMemory.recordQuestion(q.text)
             questionHistory.record(q.text)
+            if (quizMode == ReverseQuiz.MODE) {
+                ReverseQuiz.sourcePrompt(q)?.let { sourcePrompt ->
+                    SessionMemory.recordQuestion(sourcePrompt)
+                    questionHistory.record(sourcePrompt)
+                }
+            }
             // Practice deck: a miss joins the deck; a correct answer anywhere
             // graduates it out. Versus is excluded — guest answers must not
             // pollute the owner's deck.
@@ -2443,6 +2538,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         it.count,
                         it.finaleDifficulty,
                         it.categoryClimb,
+                        it.reverseQuiz,
                     )
                 }
             }
@@ -2497,6 +2593,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 } else if (quizMode == CategoryClimb.MODE) {
                     quizPrevBest = recordsStore.categoryClimbBestPercent()
                     quizNewRecord = recordsStore.submitCategoryClimb(
+                        score,
+                        finishedQuestions.size,
+                    )
+                } else if (quizMode == ReverseQuiz.MODE) {
+                    quizPrevBest = recordsStore.reverseQuizBestPercent(finishedDifficulty)
+                    quizNewRecord = recordsStore.submitReverseQuiz(
+                        finishedDifficulty,
                         score,
                         finishedQuestions.size,
                     )
@@ -2886,7 +2989,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 quizProgressionGate.startSession()
                 restoredSession.questions
                     .take(restoredSession.currentQuestionIndex)
-                    .forEach { SessionMemory.recordQuestion(it.text) }
+                    .forEach { question ->
+                        SessionMemory.recordQuestion(question.text)
+                        if (restoredSession.mode == ReverseQuiz.MODE) {
+                            ReverseQuiz.sourcePrompt(question)?.let(SessionMemory::recordQuestion)
+                        }
+                    }
             }
             is ActiveGuessSession -> {
                 guessProgressionGate.startSession()
@@ -3157,6 +3265,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onStartCategoryClimb = { topic, count ->
                             startCategoryClimb(topic, count)
+                        },
+                        onStartReverseQuiz = { topic, difficulty, count ->
+                            startReverseQuiz(topic, difficulty, count)
                         },
                         onStartConfidence = { topic, difficulty, count ->
                             startConfidence(topic, difficulty, count)
@@ -3537,6 +3648,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         suddenDeath = quizMode == SuddenDeath.MODE,
                         confidenceMode = quizMode == ConfidenceMode.MODE,
                         categoryClimb = quizMode == CategoryClimb.MODE,
+                        reverseQuiz = quizMode == ReverseQuiz.MODE,
                         playerLabel = if (quizMode == "versus") "P$versusStage" else null,
                         daily = isDailyQuiz,
                         blitzDeadlineMs = if (quizMode == "blitz") blitzDeadline else null,
@@ -3640,6 +3752,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             SuddenDeath.MODE, SuddenDeath.DONE_MODE -> SuddenDeath.LABEL
                             ConfidenceMode.MODE -> ConfidenceMode.LABEL
                             CategoryClimb.MODE -> CategoryClimb.LABEL
+                            ReverseQuiz.MODE -> ReverseQuiz.LABEL
                             "blitz", "blitz-done" -> "Blitz"
                             else -> "Challenge Pack".takeIf { activeChallengePackId != null }
                         },
@@ -3658,6 +3771,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                     startConfidence(homeTopic, quizDifficulty, questions.size)
                                 CategoryClimb.MODE ->
                                     startCategoryClimb(homeTopic, questions.size)
+                                ReverseQuiz.MODE ->
+                                    startReverseQuiz(homeTopic, quizDifficulty, questions.size)
                                 "blitz", "blitz-done" ->
                                     startBlitz(homeTopic, homeDifficultyForMode(
                                         NazoMode.BLITZ,

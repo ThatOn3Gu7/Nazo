@@ -189,6 +189,29 @@ class QuizResultsStoryTest {
     }
 
     @Test
+    fun reverseQuizResultKeepsAnswerFirstIdentityAndReplay() {
+        assertEquals(
+            "REVERSE QUIZ REPORT",
+            quizResultEyebrow(daily = false, modeLabel = "Reverse Quiz"),
+        )
+        assertEquals(
+            "You found the questions",
+            quizResultHeading(
+                daily = false,
+                modeLabel = "Reverse Quiz",
+                difficulty = "Hard",
+                score = 4,
+            ),
+        )
+        assertFalse(quizResultUsesCountHero("Reverse Quiz"))
+        assertFalse(quizResultReturnsHome(daily = false, modeLabel = "Reverse Quiz"))
+        assertEquals(
+            "Reverse Another Quiz",
+            quizResultReturnLabel(daily = false, modeLabel = "Reverse Quiz"),
+        )
+    }
+
+    @Test
     fun curatedPackResultKeepsItsOwnIdentityAndReplayAction() {
         assertEquals(
             "CURATED PACK REPORT",

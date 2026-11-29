@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.PsychologyAlt
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
@@ -555,6 +556,48 @@ private fun CategoryClimbProgressPanel(
 }
 
 @Composable
+private fun ReverseQuizPanel(
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NazoPrimary.copy(alpha = 0.08f))
+            .border(1.dp, NazoPrimary.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.SwapHoriz,
+            contentDescription = null,
+            tint = NazoPrimary,
+            modifier = Modifier.size(21.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "REVERSE QUIZ · ANSWER → QUESTION",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                maxLines = 1,
+            )
+            if (!compact) {
+                Text(
+                    text = "Read the answer clue, then choose its matching question.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AdaptiveDifficultyPanel(
     currentDifficulty: String,
     nextDifficulty: String,
@@ -718,6 +761,8 @@ internal fun ActiveQuizScreen(
     confidenceMode: Boolean = false,
     /** Four visible tiers that rise from broad facts to specialist knowledge. */
     categoryClimb: Boolean = false,
+    /** Answer-first prompt where the options are matching source questions. */
+    reverseQuiz: Boolean = false,
     // Versus mode: whose turn it is ("P1" / "P2"), shown as a header badge.
     playerLabel: String? = null,
     // Daily Challenge: a header badge marking the once-a-day run.
@@ -1404,6 +1449,16 @@ internal fun ActiveQuizScreen(
                 CategoryClimbProgressPanel(
                     currentQuestionIndex = currentQuestionIndex,
                     totalQuestions = totalQuestions,
+                    compact = landscape,
+                    modifier = Modifier.questionStageEntrance(
+                        questionIndex = currentQuestionIndex,
+                        layer = QuestionEntranceLayer.Progress,
+                        enabled = stageEntranceActive,
+                    ),
+                )
+            } else if (reverseQuiz) {
+                Spacer(Modifier.height(chromeGap))
+                ReverseQuizPanel(
                     compact = landscape,
                     modifier = Modifier.questionStageEntrance(
                         questionIndex = currentQuestionIndex,

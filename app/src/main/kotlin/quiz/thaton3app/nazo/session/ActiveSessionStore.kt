@@ -15,6 +15,7 @@ import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceRating
 import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
 import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
@@ -329,6 +330,7 @@ internal object ActiveSessionJson {
                 SuddenDeath.MODE,
                 ConfidenceMode.MODE,
                 CategoryClimb.MODE,
+                ReverseQuiz.MODE,
                 "blitz",
                 "versus",
             )
@@ -364,6 +366,14 @@ internal object ActiveSessionJson {
             require(adaptive.strongStreak in 0..1)
             require(adaptive.recentMisses in 0..3)
             require(adaptive.shiftCount in 0..s.questions.size)
+        }
+        if (s.mode == ReverseQuiz.MODE) {
+            require(!s.daily && !s.bossEnabled)
+            require(s.adaptiveState == null && s.rivalSetup == null && s.challengePackId == null)
+            require(s.questions.all { question ->
+                question.text.contains("Which question does it match?") &&
+                    ReverseQuiz.sourcePrompt(question) != null
+            })
         }
         if (s.mode == CategoryClimb.MODE) {
             require(!s.daily && !s.bossEnabled)

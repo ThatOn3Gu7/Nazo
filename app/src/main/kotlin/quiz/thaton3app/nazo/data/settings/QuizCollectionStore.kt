@@ -37,6 +37,7 @@ object QuizCollectionPolicy {
     private val modes = setOf(
         "QUIZ",
         "CATEGORY_CLIMB",
+        "REVERSE_QUIZ",
         "GUESSING",
         "SURVIVAL",
         "SUDDEN_DEATH",
@@ -59,7 +60,8 @@ object QuizCollectionPolicy {
         // Home difficulty must never create duplicate collection identities.
         val difficulty = if (mode == "CATEGORY_CLIMB") "Medium" else requestedDifficulty
         val amount = when (mode) {
-            "QUIZ", "CATEGORY_CLIMB", "CONFIDENCE", "VERSUS" -> setup.amount.also {
+            "QUIZ", "CATEGORY_CLIMB", "REVERSE_QUIZ", "CONFIDENCE", "VERSUS" ->
+                setup.amount.also {
                 require(it in setOf(5, 10, 15)) { "Invalid question count" }
             }
             "GUESSING" -> setup.amount.also {

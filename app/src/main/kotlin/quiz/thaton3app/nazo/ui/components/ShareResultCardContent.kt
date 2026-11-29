@@ -72,6 +72,11 @@ class ShareResultCardContent private constructor(
                     ShareResultCardStat("Path", "Broad → Specialist"),
                     ShareResultCardStat("Tiers", "4 cleared"),
                 )
+                ResultCardMode.ReverseQuiz -> listOf(
+                    ShareResultCardStat("Score", "$correct / $total"),
+                    ShareResultCardStat("Direction", "Answer → Question"),
+                    ShareResultCardStat("Time", resultCardDuration(elapsedMillis)),
+                )
                 ResultCardMode.Confidence -> listOf(
                     ShareResultCardStat(
                         "Known",
@@ -224,6 +229,7 @@ private enum class ResultCardMode(
     SuddenDeath("SUDDEN DEATH REPORT", "One strike ended the run", "Sudden Death"),
     Confidence("CONFIDENCE REPORT", "What you knew, revealed", "Confidence Mode"),
     CategoryClimb("CATEGORY CLIMB", "Specialist tier reached", "Category Climb"),
+    ReverseQuiz("REVERSE QUIZ", "You found the questions", "Reverse Quiz"),
     Blitz("60-SECOND REPORT", "Blitz complete", "Blitz"),
     Practice("MISTAKE REMATCH", "Practice complete", "a Practice run"),
     Adaptive("ADAPTIVE QUIZ", "Adaptive quiz complete", "an Adaptive Quiz"),
@@ -239,6 +245,7 @@ private fun resultCardMode(
     modeLabel.equals("Sudden Death", ignoreCase = true) -> ResultCardMode.SuddenDeath
     modeLabel.equals("Confidence", ignoreCase = true) -> ResultCardMode.Confidence
     modeLabel.equals("Category Climb", ignoreCase = true) -> ResultCardMode.CategoryClimb
+    modeLabel.equals("Reverse Quiz", ignoreCase = true) -> ResultCardMode.ReverseQuiz
     modeLabel.equals("Blitz", ignoreCase = true) -> ResultCardMode.Blitz
     difficulty.equals("Practice", ignoreCase = true) -> ResultCardMode.Practice
     difficulty.equals("Adaptive", ignoreCase = true) -> ResultCardMode.Adaptive

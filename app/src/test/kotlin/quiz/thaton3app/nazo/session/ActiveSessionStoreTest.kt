@@ -15,6 +15,7 @@ import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceRating
 import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.settings.FakeSharedPreferences
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
 import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
@@ -107,6 +108,24 @@ class ActiveSessionStoreTest {
     fun categoryClimbRoundTripPreservesItsFiniteTierDeck() {
         val original = quiz(mode = CategoryClimb.MODE).copy(
             difficulty = CategoryClimb.LABEL,
+            bossEnabled = false,
+        )
+        val store = ActiveSessionStore(FakeSharedPreferences()) { now }
+
+        store.save(original)
+
+        assertEquals(original, store.load())
+    }
+
+    @Test
+    fun reverseQuizRoundTripPreservesAnswerFirstPromptPairings() {
+        val reversed = ReverseQuiz.transformDeck((1..5).map(::question))
+        val original = quiz(mode = ReverseQuiz.MODE).copy(
+            questions = reversed,
+            userAnswers = listOf(reversed.first().correctAnswer),
+            currentQuestionIndex = 1,
+            score = 1,
+            pendingAnswer = reversed[1].options.first(),
             bossEnabled = false,
         )
         val store = ActiveSessionStore(FakeSharedPreferences()) { now }

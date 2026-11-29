@@ -4,6 +4,7 @@ package quiz.thaton3app.nazo.ui.mode
 enum class NazoMode(val label: String) {
     QUIZ("Quiz"),
     CATEGORY_CLIMB("Category Climb"),
+    REVERSE_QUIZ("Reverse Quiz"),
     GUESSING("Guessing Game"),
     SURVIVAL("Survival"),
     SUDDEN_DEATH("Sudden Death"),
@@ -38,6 +39,12 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
         headline = "Climb four tiers of one theme",
         description = "Start with familiar facts, then rise into deep specialist knowledge.",
         cues = listOf("4 themed tiers", "Rising depth"),
+    )
+    NazoMode.REVERSE_QUIZ -> ModeIdentitySpec(
+        eyebrow = "ANSWER FIRST",
+        headline = "Find the question behind the clue",
+        description = "See a known answer, then choose the question it correctly solves.",
+        cues = listOf("Answer → question", "New perspective"),
     )
     NazoMode.GUESSING -> ModeIdentitySpec(
         eyebrow = "MYSTERY REVEAL",

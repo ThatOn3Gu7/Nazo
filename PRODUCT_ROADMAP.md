@@ -70,7 +70,7 @@ Build these in order because they form one clear journey from launch to learning
 30. **Sudden death** — **P2 · S** — One wrong answer ends the run; score is the correct streak. **Implemented with one life, no hints, double answer XP, records, and dedicated achievements.**
 31. **Confidence mode** — **P2 · M** — Answer, then rate confidence so lucky guesses can be separated from mastery. **Implemented with pre-reveal Guessing / Pretty sure / Certain ratings, assisted-evidence weighting, calibration Results, mastery and recommendation signals, exact session recovery, and privacy-safe sharing.**
 32. **Category climb** — **P2 · L** — Clear themed tiers from broad knowledge to specialist questions. **Implemented with four visible broad-to-specialist tiers, tier-calibrated local and AI deck construction, finite-run recovery, saved Collections, separate personal bests, and accessible in-play progress.**
-33. **Reverse quiz** — **P2 · M** — Show an answer or clue and choose the matching question, character, or series.
+33. **Reverse quiz** — **P2 · M** — Show an answer or clue and choose the matching question, character, or series. **Implemented as answer-first question matching with local and AI source decks, cross-mode anti-repeat memory, exact session recovery, dedicated Results and records, saved Collections, and privacy-safe sharing.**
 34. **Timeline order** — **P3 · L** — Arrange events, arcs, releases, or transformations in the correct sequence.
 35. **Connection chains** — **P3 · L** — Link characters, studios, powers, creators, or series through shared clues.
 36. **Draft-and-duel Versus** — **P2 · L** — Players choose categories before alternating equal question sets.

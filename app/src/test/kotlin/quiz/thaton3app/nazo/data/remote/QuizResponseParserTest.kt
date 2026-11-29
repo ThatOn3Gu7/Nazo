@@ -114,6 +114,21 @@ class QuizResponseParserTest {
     }
 
     @Test
+    fun reverseQuizUsesADistinctCacheIdentity() {
+        val ordinary = QuizCache.key("provider", "model", topic, "Medium", 10)
+        val reversed = QuizCache.key(
+            "provider",
+            "model",
+            topic,
+            "Medium",
+            10,
+            reverseQuiz = true,
+        )
+
+        assertNotEquals(ordinary, reversed)
+    }
+
+    @Test
     fun finaleDifficultyOnlyElevatesTheLastGeneratedQuestion() {
         val raw = "[" +
             q(question = "Regular one?", difficulty = "Medium") + "," +

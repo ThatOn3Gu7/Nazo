@@ -152,6 +152,27 @@ class ShareResultCardContentTest {
     }
 
     @Test
+    fun reverseQuizCardUsesFixedAnswerFirstVocabulary() {
+        val privateInput = "Private Series user@example.com"
+        val card = ShareResultCardContent.quiz(
+            score = 4,
+            totalQuestions = 5,
+            elapsedMillis = 42_000,
+            difficulty = privateInput,
+            daily = false,
+            modeLabel = "Reverse Quiz",
+        )
+        val visibleText = (card.stats.flatMap { listOf(it.label, it.value) } +
+            listOf(card.eyebrow, card.heading, card.shareText)).joinToString(" ")
+
+        assertEquals("REVERSE QUIZ", card.eyebrow)
+        assertEquals("80%", card.headline)
+        assertEquals(ShareResultCardStat("Direction", "Answer → Question"), card.stats[1])
+        assertFalse(visibleText.contains(privateInput))
+        assertFalse(visibleText.contains("user@example.com"))
+    }
+
+    @Test
     fun adaptiveCardSharesOnlyItsKnownFinalTier() {
         val card = ShareResultCardContent.quiz(
             score = 3,

@@ -111,6 +111,7 @@ internal fun quizResultEyebrow(daily: Boolean, modeLabel: String?): String = whe
     modeLabel == "Sudden Death" -> "SUDDEN DEATH REPORT"
     modeLabel == "Confidence" -> "CONFIDENCE REPORT"
     modeLabel == "Category Climb" -> "CATEGORY CLIMB"
+    modeLabel == "Reverse Quiz" -> "REVERSE QUIZ REPORT"
     modeLabel == "Blitz" -> "60-SECOND REPORT"
     modeLabel == "Challenge Pack" -> "CURATED PACK REPORT"
     else -> "FOCUSED QUIZ"
@@ -127,6 +128,7 @@ internal fun quizResultHeading(
     modeLabel == "Sudden Death" -> "One strike. $score cleared."
     modeLabel == "Confidence" -> "What you knew, revealed"
     modeLabel == "Category Climb" -> "Specialist tier reached"
+    modeLabel == "Reverse Quiz" -> "You found the questions"
     modeLabel == "Blitz" -> "Time's up!"
     modeLabel == "Challenge Pack" -> "Challenge Pack Complete"
     difficulty == "Practice" -> "Practice Complete"
@@ -140,6 +142,7 @@ internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean 
         "Sudden Death",
         "Confidence",
         "Category Climb",
+        "Reverse Quiz",
         "Blitz",
         "Challenge Pack",
     )
@@ -153,6 +156,7 @@ internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String =
     modeLabel == "Sudden Death" -> "Risk Another Run"
     modeLabel == "Confidence" -> "Try Confidence Again"
     modeLabel == "Category Climb" -> "Climb Again"
+    modeLabel == "Reverse Quiz" -> "Reverse Another Quiz"
     modeLabel == "Blitz" -> "Run Another Blitz"
     modeLabel == "Challenge Pack" -> "Replay This Pack"
     else -> "Back to Home"
@@ -382,6 +386,8 @@ fun QuizCompleteScreen(
                                             "Best Confidence accuracy: $bestPercent%"
                                         modeLabel == "Category Climb" ->
                                             "Best Category Climb accuracy: $bestPercent%"
+                                        modeLabel == "Reverse Quiz" ->
+                                            "Best Reverse Quiz accuracy: $bestPercent%"
                                         modeLabel == "Blitz" -> "Best blitz: $bestPercent correct"
                                         modeLabel == "Challenge Pack" -> "Previous pack best: $bestPercent%"
                                         else -> "Personal best on $difficulty: $bestPercent%"
@@ -662,6 +668,7 @@ private fun ResultBreakdownChapter(
                 text = when {
                     daily -> "LADDER BREAKDOWN • 3 STAGES"
                     modeLabel == "Category Climb" -> "CLIMB BREAKDOWN • 4 TIERS"
+                    modeLabel == "Reverse Quiz" -> "ANSWER-FIRST BREAKDOWN • ${difficulty.uppercase()}"
                     else -> "RUN BREAKDOWN • ${difficulty.uppercase()}"
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -992,6 +999,11 @@ private fun ScoreCardContent(
             accuracy >= 70 -> "Strong climb — the specialist tier exposed only a few gaps."
             else -> "You reached the summit. Review the deep cuts, then climb this theme again."
         }
+        "Reverse Quiz" -> when {
+            accuracy >= 90 -> "You recognized the question hiding behind nearly every answer."
+            accuracy >= 70 -> "Strong reversal — the answers still led you back to the right prompts."
+            else -> "A new angle changes familiar facts. Review the pairings and reverse it again."
+        }
         "Blitz" -> when {
             score >= 12 -> "Fast and accurate — you found a strong rhythm against the clock."
             score >= 6 -> "Good pace. Quicker decisions will open up the next sprint."
@@ -1010,6 +1022,7 @@ private fun ScoreCardContent(
         "Sudden Death" -> Icons.Outlined.HeartBroken
         "Confidence" -> Icons.Outlined.PsychologyAlt
         "Category Climb" -> Icons.Outlined.TrendingUp
+        "Reverse Quiz" -> Icons.Outlined.SwapHoriz
         "Blitz" -> Icons.Outlined.Bolt
         else -> if (isSuccess) Icons.Outlined.EmojiEvents else Icons.Outlined.FitnessCenter
     }

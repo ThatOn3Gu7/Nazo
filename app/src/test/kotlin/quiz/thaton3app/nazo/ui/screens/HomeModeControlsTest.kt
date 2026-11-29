@@ -20,6 +20,7 @@ class HomeModeControlsTest {
     fun eachModeGetsTheExpectedCountControls() {
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.QUIZ))
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.CATEGORY_CLIMB))
+        assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.REVERSE_QUIZ))
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.CONFIDENCE))
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.VERSUS))
         assertEquals(HomeCountControls.Rounds, homeCountControls(NazoMode.GUESSING))
@@ -33,6 +34,7 @@ class HomeModeControlsTest {
         // Offline question modes can reveal ready local content directly.
         assertTrue(homeLaunchUsesPortal(NazoMode.QUIZ, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.CATEGORY_CLIMB, offline = true))
+        assertTrue(homeLaunchUsesPortal(NazoMode.REVERSE_QUIZ, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = true))
@@ -42,6 +44,7 @@ class HomeModeControlsTest {
         // and informative destination; never queue the portal in front of it.
         assertFalse(homeLaunchUsesPortal(NazoMode.QUIZ, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.CATEGORY_CLIMB, offline = false))
+        assertFalse(homeLaunchUsesPortal(NazoMode.REVERSE_QUIZ, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = false))
@@ -135,6 +138,16 @@ class HomeModeControlsTest {
             ).amount,
         )
         assertEquals(
+            10,
+            homeCollectionSetup(
+                "Bleach",
+                NazoMode.REVERSE_QUIZ,
+                Difficulty.HARD,
+                10,
+                3,
+            ).amount,
+        )
+        assertEquals(
             5,
             homeCollectionSetup("Luffy", NazoMode.GUESSING, Difficulty.EASY, 15, 5).amount,
         )
@@ -163,6 +176,10 @@ class HomeModeControlsTest {
         assertEquals(
             "Confidence • Medium • 5 questions",
             quizCollectionDetail(collection("CONFIDENCE", 5)),
+        )
+        assertEquals(
+            "Reverse Quiz • Medium • 10 questions",
+            quizCollectionDetail(collection("REVERSE_QUIZ", 10)),
         )
         assertEquals(
             "Guessing Game • Medium • 1 round",

@@ -145,6 +145,7 @@ class BackupRestoreTest {
                         "quiz_best_Hard" to tag("int", 80),
                         "confidence_best_Hard" to tag("int", 60),
                         "category_climb_best" to tag("int", 70),
+                        "reverse_quiz_best_Hard" to tag("int", 75),
                     ),
                 ),
             ),
@@ -157,6 +158,7 @@ class BackupRestoreTest {
         assertEquals(80, records.quizBestPercent("Hard"))
         assertEquals(60, records.confidenceBestPercent("Hard"))
         assertEquals(70, records.categoryClimbBestPercent())
+        assertEquals(75, records.reverseQuizBestPercent("Hard"))
     }
 
     @Test

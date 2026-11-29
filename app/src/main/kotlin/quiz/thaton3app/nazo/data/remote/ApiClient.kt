@@ -742,7 +742,9 @@ object QuizCache {
         count: Int,
         finaleDifficulty: String? = null,
         categoryClimb: Boolean = false,
-    ): String = "$provider:$model:$topic:$difficulty:$count:finale=${finaleDifficulty.orEmpty()}:climb=$categoryClimb"
+        reverseQuiz: Boolean = false,
+    ): String = "$provider:$model:$topic:$difficulty:$count:" +
+        "finale=${finaleDifficulty.orEmpty()}:climb=$categoryClimb:reverse=$reverseQuiz"
 
     fun get(key: String): List<Question>? = synchronized(lock) { map[key] }
 
