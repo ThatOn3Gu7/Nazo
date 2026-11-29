@@ -55,7 +55,7 @@ object ReverseQuiz {
                         append(question.explanation.trim())
                     }
                 },
-            )
+            ).withStableIdentity(question.identity)
         }
     }
 

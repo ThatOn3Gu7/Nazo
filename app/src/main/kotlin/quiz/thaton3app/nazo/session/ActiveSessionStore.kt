@@ -537,8 +537,8 @@ internal object ActiveSessionJson {
         } else {
             question.text
         }
-        question.copy(
-            identity = QuestionIdentity.create(question.anime, identityText),
+        question.withStableIdentity(
+            QuestionIdentity.create(question.anime, identityText)
         )
     }
 
@@ -561,7 +561,6 @@ internal object ActiveSessionJson {
             options = o.strictArray("options").strings(),
             correctAnswer = o.strictString("correct"),
             explanation = o.strictString("explanation"),
-            identity = QuestionIdentity.create(anime, text),
         )
     }
 

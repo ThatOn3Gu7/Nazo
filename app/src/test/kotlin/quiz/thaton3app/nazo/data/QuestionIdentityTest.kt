@@ -62,7 +62,7 @@ class QuestionIdentityTest {
         val source = Question(anime = "Naruto", text = "Who invented the Rasengan?")
         val transformed = source.copy(
             text = "“Minato” is the answer. Which question does it match?",
-        )
+        ).withStableIdentity(source.identity)
 
         assertEquals(source.identity, transformed.identity)
         assertNotEquals(

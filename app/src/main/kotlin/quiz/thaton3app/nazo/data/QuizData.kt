@@ -13,17 +13,30 @@ data class Question(
     val options: List<String> = emptyList(),
     val correctAnswer: String = "",
     val explanation: String = "",
-    /**
-     * Durable content identity shared by every question consumer. Because this
-     * is constructor state, [copy] preserves it when Reverse Quiz changes the
-     * visible prompt or option shuffling changes presentation.
-     */
-    val identity: String = QuestionIdentity.create(anime, text),
 ) {
+    private var identityOverride: String? = null
+    private var computedIdentity: String? = null
+
+    /** One durable content identity shared by every question consumer. */
+    val identity: String
+        get() = identityOverride ?: computedIdentity ?: QuestionIdentity
+            .create(anime, text)
+            .also { computedIdentity = it }
+
+    /**
+     * Applies a previously resolved source identity to a fresh transformed or
+     * restored copy. Kept out of the constructor so the very large packaged
+     * bank's static initializer remains below the JVM method-size limit.
+     */
+    internal fun withStableIdentity(identity: String): Question = apply {
+        identityOverride = identity.takeIf(QuestionIdentity::isSupportedKey)
+    }
+
     /**
      * Returns a copy with the option ORDER shuffled. The [correctAnswer] string is
      * untouched, so the right answer simply lands in a different position — keeping
      * repeated questions from feeling repetitive across runs.
      */
-    fun withShuffledOptions(): Question = copy(options = options.shuffled())
+    fun withShuffledOptions(): Question =
+        copy(options = options.shuffled()).withStableIdentity(identity)
 }

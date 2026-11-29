@@ -56,9 +56,10 @@ class MissedQuestionsStore internal constructor(
                     options = options,
                     correctAnswer = correctAnswer,
                     explanation = o.optString("explanation"),
-                    identity = o.optString("identity")
+                ).withStableIdentity(
+                    o.optString("identity")
                         .takeIf(QuestionIdentity::isSupportedKey)
-                        ?: QuestionIdentity.create(anime, identityText),
+                        ?: QuestionIdentity.create(anime, identityText)
                 )
             }
             val unique = LinkedHashMap<String, Question>()

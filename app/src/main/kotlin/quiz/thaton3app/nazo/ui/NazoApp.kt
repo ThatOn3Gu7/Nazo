@@ -2400,9 +2400,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         questions.getOrNull(currentQuestionIndex)?.let { q ->
             val rememberedQuestion = if (quizMode == ReverseQuiz.MODE) {
                 ReverseQuiz.sourcePrompt(q)?.let { sourcePrompt ->
-                    q.copy(
-                        text = sourcePrompt,
-                        identity = QuestionIdentity.create(q.anime, sourcePrompt),
+                    q.copy(text = sourcePrompt).withStableIdentity(
+                        QuestionIdentity.create(q.anime, sourcePrompt)
                     )
                 } ?: q
             } else {
@@ -3024,12 +3023,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     .forEach { question ->
                         val rememberedQuestion = if (restoredSession.mode == ReverseQuiz.MODE) {
                             ReverseQuiz.sourcePrompt(question)?.let { sourcePrompt ->
-                                question.copy(
-                                    text = sourcePrompt,
-                                    identity = QuestionIdentity.create(
+                                question.copy(text = sourcePrompt).withStableIdentity(
+                                    QuestionIdentity.create(
                                         question.anime,
                                         sourcePrompt,
-                                    ),
+                                    )
                                 )
                             } ?: question
                         } else {
