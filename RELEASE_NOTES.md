@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Levels now unlock a permanent catalog of optional profile titles instead of stopping at an empty number. Appearance shows every requirement, the next reward, and a non-spendable equip choice; Profile displays the selected badge, Results names newly reached titles, locked or retired saved values fall back safely without being destroyed, and the selection travels with existing appearance backups.
+
 - **Added** — **Weekly Learning Recap** turns the last seven days into a private, rolling learning story: active days, games, answers, accuracy, a seven-day rhythm, comparison with the previous week, strongest and improving topics, a humane focus area, and one useful five-question Adaptive next step. Nazo stores only four weeks of small on-device daily totals—never question text—includes them in statistics backups, updates after every completed game, and treats an inactive week without guilt or catch-up pressure.
 
 - **Added** — The new **Topic Mastery Map**, opened from Statistics, turns durable accuracy, recent direction, repetition, and Confidence Mode evidence into an action-first view of every tracked subject. Search or filter by Strong, Improving, Building, and Needs practice with smoothly settling topic cards and a crossfading result summary, inspect the evidence behind each signal, follow a recommended next topic, and launch a five-question Adaptive practice run in one tap. Topic identities now remain stable when an AI provider changes only capitalization or whitespace between games, and Android’s Remove animations setting keeps every map transition still.

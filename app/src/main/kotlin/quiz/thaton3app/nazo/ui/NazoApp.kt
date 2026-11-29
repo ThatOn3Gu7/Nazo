@@ -807,6 +807,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var accentName by remember { mutableStateOf(themePrefs.accent) }
     var navBarFloating by remember { mutableStateOf(themePrefs.floatingNavBar) }
     var backgroundStyle by remember { mutableStateOf(themePrefs.backgroundStyle) }
+    var selectedTitleId by remember { mutableStateOf(themePrefs.selectedTitleId) }
     var celebrationStyle by remember { mutableStateOf(themePrefs.celebrationStyle) }
     var sparkleStyle by remember { mutableStateOf(themePrefs.sparkleStyle) }
     // sanitize(): an update can retire an icon variant, leaving the saved pref
@@ -3365,6 +3366,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             coverVideoPlaybackAllowed = profilePolicy.coverVideoPlaybackAllowed,
                             quizStats = quizStats,
                             progression = progression,
+                            selectedTitleId = selectedTitleId,
                             achievementsUnlocked = achievements.count { it.unlocked },
                             achievementCount = achievements.size,
                             offline = offlineMode,
@@ -3501,6 +3503,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             backgroundStyle = it
                             themePrefs.backgroundStyle = it
                         },
+                        playerLevel = PlayerProgression.from(
+                            quizStats,
+                            dailyStore.totalBonusXp(),
+                        ).level,
+                        selectedTitleId = selectedTitleId,
+                        onSelectedTitleChange = { id ->
+                            selectedTitleId = id
+                            themePrefs.selectedTitleId = id
+                        },
                         celebrationStyle = celebrationStyle,
                         onCelebrationStyleChange = {
                             celebrationStyle = it
@@ -3606,6 +3617,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             accentName = themePrefs.accent
                             navBarFloating = themePrefs.floatingNavBar
                             backgroundStyle = themePrefs.backgroundStyle
+                            selectedTitleId = themePrefs.selectedTitleId
                             celebrationStyle = themePrefs.celebrationStyle
                             sparkleStyle = themePrefs.sparkleStyle
                             guessRevealStyle = themePrefs.guessRevealStyle

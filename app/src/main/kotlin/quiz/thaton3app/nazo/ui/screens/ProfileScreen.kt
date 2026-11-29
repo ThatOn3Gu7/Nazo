@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import quiz.thaton3app.nazo.R
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.progression.LevelRewardCatalog
 import quiz.thaton3app.nazo.progression.PlayerProgress
 import quiz.thaton3app.nazo.progression.PlayerProgression
 import quiz.thaton3app.nazo.data.remote.ApiClient
@@ -346,6 +347,35 @@ private fun CoverEditButton(onClick: () -> Unit) {
     }
 }
 
+@Composable
+private fun ProfileTitlePill(title: String) {
+    Surface(
+        color = NazoPrimary.copy(alpha = 0.10f),
+        shape = CircleShape,
+        border = BorderStroke(1.dp, NazoPrimary.copy(alpha = 0.24f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Star,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = NazoPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -378,6 +408,7 @@ fun ProfileScreen(
     coverVideoPlaybackAllowed: Boolean = screenActive,
     quizStats: QuizStats = QuizStats(),
     progression: PlayerProgress = PlayerProgression.from(quizStats),
+    selectedTitleId: String? = null,
     achievementsUnlocked: Int = 0,
     achievementCount: Int = 0,
     /** When true, never hit the network: use the local generator directly. */
@@ -417,6 +448,9 @@ fun ProfileScreen(
     var pendingCoverSource by rememberRetained<ProfileImageSource?>("Profile.pendingCoverSource") { null }
     var pendingCoverIsVideo by rememberRetained("Profile.pendingCoverIsVideo") { false }
     val context = LocalContext.current
+    val equippedTitle = remember(selectedTitleId, progression.level) {
+        LevelRewardCatalog.equipped(selectedTitleId, progression.level)
+    }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val avatarOverscrollEffect = rememberOverscrollEffect()
@@ -707,6 +741,10 @@ fun ProfileScreen(
                         }
                     }
 
+                    equippedTitle?.let { title ->
+                        Spacer(Modifier.height(2.dp))
+                        ProfileTitlePill(title.title)
+                    }
                     Spacer(Modifier.height(8.dp))
                     // Discloses both picture gestures; the press-and-hold
                     // preview was previously a hidden easter egg.
@@ -865,6 +903,10 @@ fun ProfileScreen(
                         }
                     }
 
+                    equippedTitle?.let { title ->
+                        Spacer(Modifier.height(2.dp))
+                        ProfileTitlePill(title.title)
+                    }
                     Spacer(Modifier.height(8.dp))
                     // Discloses both picture gestures; the press-and-hold preview
                     // was previously a hidden easter egg.

@@ -84,7 +84,7 @@ Build these in order because they form one clear journey from launch to learning
 
 42. **★ Topic mastery map** — **P0 · L** — Build the durable topic-level model needed by practice and recommendations. **Implemented with canonical topic identities, an action-first full map, motion-aware status/search filters, evidence and trend detail, a recommended next topic, and one-tap five-question Adaptive practice.**
 43. **Weekly learning recap** — **P1 · M** — Summarize play, improvement, weak topics, and one suggested next step. **Implemented as a private rolling seven-day recap with four weeks of bounded daily aggregates, previous-week and topic comparisons, a gentle empty week, one recommended Adaptive practice action, Statistics integration, and backup-safe persistence.**
-44. **Meaningful level rewards** — **P1 · M** — Unlock visual choices, challenge variants, or titles rather than empty numbers.
+44. **Meaningful level rewards** — **P1 · M** — Unlock visual choices, challenge variants, or titles rather than empty numbers. **Implemented with a deterministic profile-title catalog derived from the existing XP level, explicit locked requirements and next reward in Appearance, durable backup-safe selection, safe legacy/locked fallback, equipped Profile badges, and named level-up notices in Results.**
 45. **Badge progress previews** — **P1 · S** — Show exact progress toward locked achievements when it does not spoil them.
 46. **Personal best timeline** — **P2 · M** — Record notable accuracy, speed, Survival, Blitz, and streak milestones.
 47. **Topic comeback goals** — **P2 · M** — Suggest a short return session when confidence in a past topic has decayed.

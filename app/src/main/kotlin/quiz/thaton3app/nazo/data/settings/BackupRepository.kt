@@ -112,7 +112,7 @@ object BackupRepository {
 
     private fun labelFor(store: String): Pair<String, String> = when (store) {
         "nazo_stats" -> "Quiz statistics" to "Quizzes, mastery, weekly recaps and totals"
-        "nazo_theme" -> "Appearance" to "Theme, accent colour and icon"
+        "nazo_theme" -> "Appearance" to "Theme, accent colour, profile title and icon"
         AccessibilityPreferences.PREFS_NAME -> "Accessibility" to
             "Home layout, motion, contrast, text size, timer and haptic assists"
         "nazo_profile" -> "Profile" to "Username and avatar"

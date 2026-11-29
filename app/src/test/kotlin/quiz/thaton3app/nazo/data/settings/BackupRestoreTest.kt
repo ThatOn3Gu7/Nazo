@@ -440,6 +440,7 @@ class BackupRestoreTest {
                         "guess_reveal_style" to tag("string", "pixel"),
                         "guess_auto_crop" to tag("bool", true),
                         "background_style" to tag("string", "sakura_petals"),
+                        "selected_profile_title" to tag("string", "quiz_pathfinder"),
                         "celebration_style" to tag("string", "confetti"),
                         "sparkle_style" to tag("string", "stars"),
                         "nav_bar_floating" to tag("bool", true),
@@ -457,6 +458,7 @@ class BackupRestoreTest {
         assertEquals("emoji:cherry_blossom", profile.getString("profile_picture_uri", null))
         assertEquals("dark", theme.getString("mode", null))
         assertEquals("sakura", theme.getString("accent", null))
+        assertEquals("quiz_pathfinder", theme.getString("selected_profile_title", null))
         assertEquals(true, theme.getBoolean("guess_auto_crop", false))
         assertEquals(true, theme.getBoolean("nav_bar_floating", false))
         // Restore is a replace, not a merge: keys that only existed before the

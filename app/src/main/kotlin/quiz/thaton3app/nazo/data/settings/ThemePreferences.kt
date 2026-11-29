@@ -68,6 +68,11 @@ class ThemePreferences(context: Context) {
         get() = prefs.getString(KEY_BG_STYLE, "shapes") ?: "shapes"
         set(value) = prefs.edit().putString(KEY_BG_STYLE, value).apply()
 
+    /** Equipped level-unlocked profile title, or null for no title. */
+    var selectedTitleId: String?
+        get() = prefs.getString(KEY_SELECTED_TITLE, null)
+        set(value) = prefs.edit().putString(KEY_SELECTED_TITLE, value).apply()
+
     /** End-of-game celebration ("graffiti") variant shown on the quiz / guessing
      *  completion screens: "none" | "burst" | "festive" | "rain" | "cannons" | "fireworks". */
     var celebrationStyle: String
@@ -95,6 +100,7 @@ class ThemePreferences(context: Context) {
         const val KEY_GUESS_REVEAL_STYLE = "guess_reveal_style"
         const val KEY_GUESS_AUTO_CROP = "guess_auto_crop"
         const val KEY_BG_STYLE = "background_style"
+        const val KEY_SELECTED_TITLE = "selected_profile_title"
         const val KEY_CELEBRATION_STYLE = "celebration_style"
         const val KEY_TOUCH_RIPPLES = "touch_ripples_enabled"
         const val KEY_SPARKLE_STYLE = "generate_sparkle_style"

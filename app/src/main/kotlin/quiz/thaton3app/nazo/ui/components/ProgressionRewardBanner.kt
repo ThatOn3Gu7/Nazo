@@ -92,6 +92,7 @@ internal data class RewardConstellationSummary(
     val levelProgressFraction: Float,
     val leveledUp: Boolean,
     val achievementTitles: List<String>,
+    val levelRewardTitles: List<String>,
     val nodes: List<RewardConstellationNode>,
 )
 
@@ -170,6 +171,7 @@ internal fun rewardConstellationSummary(
         levelProgressFraction = reward?.progress?.progressFraction ?: 0f,
         leveledUp = reward?.leveledUp == true,
         achievementTitles = reward?.unlockedAchievementTitles.orEmpty(),
+        levelRewardTitles = reward?.unlockedLevelRewards.orEmpty().map { it.title },
         nodes = nodes,
     )
 }
@@ -304,10 +306,23 @@ fun RewardConstellation(
                 )
             }
 
+            if (summary.levelRewardTitles.isNotEmpty()) {
+                Spacer(
+                    Modifier.height(
+                        if (summary.achievementTitles.isEmpty()) 18.dp else 12.dp
+                    )
+                )
+                LevelRewardUnlockNotice(summary.levelRewardTitles)
+            }
+
             if (summary.nodes.isNotEmpty()) {
                 Spacer(
                     Modifier.height(
-                        if (summary.achievementTitles.isEmpty()) 18.dp else 14.dp
+                        if (summary.achievementTitles.isEmpty() && summary.levelRewardTitles.isEmpty()) {
+                            18.dp
+                        } else {
+                            14.dp
+                        }
                     )
                 )
                 summary.nodes.chunked(3).forEachIndexed { rowIndex, nodes ->
@@ -394,6 +409,59 @@ private fun RewardConstellationCore(
                 color = if (summary.leveledUp) NazoSuccess else NazoPrimary,
                 trackColor = NazoBackground,
             )
+        }
+    }
+}
+
+@Composable
+private fun LevelRewardUnlockNotice(titles: List<String>) {
+    Surface(
+        color = NazoPrimary.copy(alpha = 0.08f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, NazoPrimary.copy(alpha = 0.30f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(NazoPrimary.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = null,
+                    tint = NazoPrimary,
+                    modifier = Modifier.size(23.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (titles.size == 1) "PROFILE TITLE UNLOCKED"
+                    else "${titles.size} PROFILE TITLES UNLOCKED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = titles.joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Equip it in Appearance when you’re ready.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+            }
         }
     }
 }

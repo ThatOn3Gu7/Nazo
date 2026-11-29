@@ -30,6 +30,7 @@ data class ProgressionReward(
     val progress: PlayerProgress,
     val unlockedAchievementTitles: List<String>,
     val streakProtectionEarned: Int = 0,
+    val unlockedLevelRewards: List<LevelReward> = emptyList(),
 ) {
     val leveledUp: Boolean get() = progress.level > previousLevel
 }
@@ -74,6 +75,7 @@ object PlayerProgression {
             previousLevel = before.level,
             progress = after,
             unlockedAchievementTitles = newlyUnlocked,
+            unlockedLevelRewards = LevelRewardCatalog.newlyUnlocked(before.level, after.level),
         )
     }
 }

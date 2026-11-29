@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.progression.LevelRewardCatalog
 import quiz.thaton3app.nazo.progression.PlayerProgress
 import quiz.thaton3app.nazo.progression.ProgressionReward
 
@@ -22,6 +23,7 @@ class RewardConstellationTest {
             ),
             unlockedAchievementTitles = listOf("Sharp Eye", "Five Alive"),
             streakProtectionEarned = 1,
+            unlockedLevelRewards = listOf(LevelRewardCatalog.rewards[1]),
         )
 
         val summary = rewardConstellationSummary(
@@ -49,6 +51,7 @@ class RewardConstellationTest {
             summary.nodes.map { it.kind },
         )
         assertEquals(listOf("Sharp Eye", "Five Alive"), summary.achievementTitles)
+        assertEquals(listOf("Trivia Rookie"), summary.levelRewardTitles)
     }
 
     @Test
@@ -62,6 +65,7 @@ class RewardConstellationTest {
         assertNull(empty.xpEarned)
         assertTrue(empty.nodes.isEmpty())
         assertTrue(empty.achievementTitles.isEmpty())
+        assertTrue(empty.levelRewardTitles.isEmpty())
 
         val recordOnly = rewardConstellationSummary(reward = null, isNewRecord = true)
         assertEquals(1, recordOnly.nodes.size)

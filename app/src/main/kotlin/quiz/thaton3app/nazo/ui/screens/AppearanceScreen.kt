@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.DesktopMac
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ModeNight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -72,6 +73,8 @@ import kotlin.math.sin
 import quiz.thaton3app.nazo.AppIconOption
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.R
+import quiz.thaton3app.nazo.progression.LevelReward
+import quiz.thaton3app.nazo.progression.LevelRewardCatalog
 import quiz.thaton3app.nazo.ui.components.CELEBRATION_STYLES
 import quiz.thaton3app.nazo.ui.components.CelebrationStyle
 import quiz.thaton3app.nazo.ui.components.Haptics
@@ -135,6 +138,9 @@ fun AppearanceScreen(
     onGuessAutoCropChange: (Boolean) -> Unit = {},
     backgroundStyle: String = "shapes",
     onBackgroundStyleChange: (String) -> Unit = {},
+    playerLevel: Int = 1,
+    selectedTitleId: String? = null,
+    onSelectedTitleChange: (String?) -> Unit = {},
     celebrationStyle: String = "burst",
     onCelebrationStyleChange: (String) -> Unit = {},
     sparkleStyle: String = SPARKLE_TWINKLE,
@@ -171,8 +177,10 @@ fun AppearanceScreen(
     var showCelebrationSheet by rememberRetained("Appearance.showCelebrationSheet") { false }
     val celebrationSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showIconSheet by rememberRetained("Appearance.showIconSheet") { false }
+    var showTitleSheet by rememberRetained("Appearance.showTitleSheet") { false }
     var showSparkleSheet by rememberRetained("Appearance.showSparkleSheet") { false }
     val iconSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val titleSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sparkleSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Icon awaiting the "the app will close" confirmation, or null.
     var pendingIcon by rememberRetained<AppIconOption?>("Appearance.pendingIcon") { null }
@@ -315,6 +323,71 @@ fun AppearanceScreen(
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = NazoTextSecondary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            // --- LEVEL-UNLOCKED PROFILE TITLES ---
+            SectionHeader("PROFILE TITLE")
+
+            val equippedTitle = LevelRewardCatalog.equipped(selectedTitleId, playerLevel)
+            val nextTitle = LevelRewardCatalog.next(playerLevel)
+            val titleInteraction = remember { MutableInteractionSource() }
+            val titleShape = rememberNazoRoundedCornerMorphShape(
+                interactionSource = titleInteraction,
+                restingCorner = 24.dp,
+                pressedCorner = 12.dp,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(titleShape)
+                    .background(NazoSurface, titleShape)
+                    .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), titleShape)
+                    .clickable(
+                        interactionSource = titleInteraction,
+                        indication = LocalIndication.current,
+                    ) {
+                        Haptics.soft(context)
+                        showTitleSheet = true
+                    }
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(NazoPrimary.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = NazoPrimary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = equippedTitle?.title ?: "No title equipped",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NazoTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = nextTitle?.let { "Next reward: Level ${it.level} · ${it.title}" }
+                            ?: "Every profile title is unlocked",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NazoTextSecondary,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = "Choose profile title",
+                    tint = NazoTextSecondary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(24.dp),
                 )
             }
 
@@ -638,6 +711,51 @@ fun AppearanceScreen(
         }
     }
 
+    // --- PROFILE TITLE SHEET ---
+    if (showTitleSheet) {
+        NazoModalSheet(
+            onDismissRequest = { showTitleSheet = false },
+            sheetState = titleSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Profile title",
+                    subtitle = "Titles unlock automatically from your existing XP level. They never cost points or change gameplay.",
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                ProfileTitleOptionCard(
+                    reward = null,
+                    selected = LevelRewardCatalog.equipped(selectedTitleId, playerLevel) == null,
+                    unlocked = true,
+                    onClick = {
+                        Haptics.soft(context)
+                        onSelectedTitleChange(null)
+                    },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LevelRewardCatalog.rewards.forEach { reward ->
+                    val unlocked = reward.level <= playerLevel
+                    ProfileTitleOptionCard(
+                        reward = reward,
+                        selected = unlocked && selectedTitleId == reward.id,
+                        unlocked = unlocked,
+                        onClick = {
+                            if (unlocked) {
+                                Haptics.soft(context)
+                                onSelectedTitleChange(reward.id)
+                            }
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+    }
+
     // --- APP ICON SHEET ---
     // Every launcher icon variant is drawn exactly as the adaptive icon renders
     // it (gradient background + its full-color foreground), so what you see in
@@ -867,6 +985,89 @@ private fun SectionHeader(text: String) {
         letterSpacing = 1.sp,
         modifier = Modifier.padding(start = 12.dp, bottom = 12.dp)
     )
+}
+
+@Composable
+private fun ProfileTitleOptionCard(
+    reward: LevelReward?,
+    selected: Boolean,
+    unlocked: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = rememberNazoRoundedCornerMorphShape(
+        interactionSource = interactionSource,
+        restingCorner = 20.dp,
+        pressedCorner = 10.dp,
+        enabled = unlocked,
+    )
+    val borderColor = if (selected) NazoPrimary else NazoTextSecondary.copy(alpha = 0.10f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) NazoPrimary.copy(alpha = 0.09f) else NazoSurface,
+                shape,
+            )
+            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .clickable(
+                enabled = unlocked,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(
+                    if (unlocked) NazoPrimary.copy(alpha = 0.12f)
+                    else NazoTextSecondary.copy(alpha = 0.08f),
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = when {
+                    !unlocked -> Icons.Outlined.Lock
+                    selected -> Icons.Outlined.Check
+                    else -> Icons.Outlined.AutoAwesome
+                },
+                contentDescription = null,
+                tint = if (unlocked) NazoPrimary else NazoTextSecondary.copy(alpha = 0.55f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = reward?.title ?: "No title",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (unlocked) NazoTextPrimary else NazoTextSecondary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = when {
+                    reward == null -> "Keep your profile name unadorned"
+                    !unlocked -> "Unlocks at Level ${reward.level}"
+                    else -> reward.description
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+        if (reward != null && unlocked) {
+            Text(
+                text = "LV ${reward.level}",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+    }
 }
 
 @Composable

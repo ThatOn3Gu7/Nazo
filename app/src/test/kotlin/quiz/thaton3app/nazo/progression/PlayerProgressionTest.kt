@@ -72,6 +72,7 @@ class PlayerProgressionTest {
         assertEquals(15, reward.xpEarned)
         assertTrue(reward.leveledUp)
         assertEquals(listOf("First Steps"), reward.unlockedAchievementTitles)
+        assertEquals(listOf("Curious Mind"), reward.unlockedLevelRewards.map { it.title })
     }
 
     @Test
@@ -86,6 +87,7 @@ class PlayerProgressionTest {
         assertEquals(0, reward.xpEarned)
         assertFalse(reward.leveledUp)
         assertTrue(reward.unlockedAchievementTitles.isEmpty())
+        assertTrue(reward.unlockedLevelRewards.isEmpty())
     }
 
     private fun achievement(id: String, title: String, unlocked: Boolean) = Achievement(
