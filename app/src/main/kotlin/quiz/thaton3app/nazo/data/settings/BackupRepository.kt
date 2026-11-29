@@ -117,7 +117,7 @@ object BackupRepository {
             "Home layout, motion, contrast, text size, timer and haptic assists"
         "nazo_profile" -> "Profile" to "Username and avatar"
         "nazo_provider_models" -> "AI providers" to "Selected provider and models"
-        "nazo_records" -> "Personal records" to "Best scores and streaks"
+        "nazo_records" -> "Personal records" to "Best scores, speed, streaks and milestone timeline"
         "nazo_daily" -> "Daily challenge" to "Streak days and daily bonus state"
         "nazo_sound" -> "Sound" to "Audio cue and sound-style preferences"
         "nazo_reminders" -> "Reminders" to "Scheduled practice notifications"

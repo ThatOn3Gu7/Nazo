@@ -147,6 +147,10 @@ class BackupRestoreTest {
                         "confidence_best_Hard" to tag("int", 60),
                         "category_climb_best" to tag("int", 70),
                         "reverse_quiz_best_Hard" to tag("int", 75),
+                        "personal_best_timeline_v1" to tag(
+                            "string",
+                            """[{"kind":"Accuracy","title":"Quiz accuracy record","detail":"Hard","value":"80%","achievedAt":1234}]""",
+                        ),
                     ),
                 ),
             ),
@@ -160,6 +164,8 @@ class BackupRestoreTest {
         assertEquals(60, records.confidenceBestPercent("Hard"))
         assertEquals(70, records.categoryClimbBestPercent())
         assertEquals(75, records.reverseQuizBestPercent("Hard"))
+        assertEquals("Quiz accuracy record", records.personalBestTimeline().single().title)
+        assertEquals("80%", records.personalBestTimeline().single().valueLabel)
     }
 
     @Test

@@ -2162,6 +2162,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         quizPrevBest = recordsStore.survivalBest()
         quizNewRecord = recordsStore.submitSurvival(score)
+        recordsStore.recordStreakMilestones(
+            previousBest = beforeStats.bestStreakDays,
+            currentBest = afterStats.bestStreakDays,
+        )
         lastDailyBonus = 0
         lastBossBonus = 0
         lastSuddenDeathBonus = 0
@@ -2236,6 +2240,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         quizPrevBest = recordsStore.suddenDeathBest()
         quizNewRecord = recordsStore.submitSuddenDeath(score)
+        recordsStore.recordStreakMilestones(
+            previousBest = beforeStats.bestStreakDays,
+            currentBest = afterStats.bestStreakDays,
+        )
         lastDailyBonus = 0
         lastBossBonus = 0
         lastSuddenDeathBonus = bonusXp
@@ -2306,6 +2314,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         quizPrevBest = recordsStore.blitzBest()
         quizNewRecord = recordsStore.submitBlitz(score)
+        recordsStore.recordStreakMilestones(
+            previousBest = beforeStats.bestStreakDays,
+            currentBest = afterStats.bestStreakDays,
+        )
         lastDailyBonus = 0
         lastBossBonus = 0
         lastSuddenDeathBonus = 0
@@ -2564,6 +2576,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 bonusXpEarned = bossBonus,
                 confidenceResponses = finishedConfidenceResponses,
             )
+            freezeQuizClock()
             scope.launch {
                 statsStore.record(
                     difficulty = finishedDifficulty,
@@ -2618,6 +2631,29 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     )
                 }
             }
+            val speedMode = when {
+                isDailyQuiz -> "Daily"
+                finishedPack != null -> "Challenge Pack"
+                quizMode == ConfidenceMode.MODE -> "Confidence"
+                quizMode == CategoryClimb.MODE -> "Category Climb"
+                quizMode == ReverseQuiz.MODE -> "Reverse Quiz"
+                else -> "Quiz"
+            }
+            recordsStore.submitSpeed(
+                mode = speedMode,
+                difficulty = finishedDifficulty,
+                questionCount = finishedQuestions.size,
+                correctCount = score,
+                elapsedMillis = quizElapsedMillis(
+                    quizStartedAt,
+                    quizFinishedAt,
+                    quizElapsedBaseMs,
+                ),
+            )
+            recordsStore.recordStreakMilestones(
+                previousBest = beforeStats.bestStreakDays,
+                currentBest = afterStats.bestStreakDays,
+            )
             // Daily challenge completion banks its bonus XP (0 for normal quizzes).
             lastDailyBonus = if (isDailyQuiz) {
                 dailyStore.recordCompletion(score, finishedQuestions.size)
@@ -2635,7 +2671,6 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             } else {
                 null
             }
-            freezeQuizClock()
             lastRivalGhostResult = activeRivalSetup?.let { setup ->
                 rivalGhostStore.submit(
                     setup = setup,
@@ -2952,6 +2987,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // Personal best check (previous best captured first for the caption).
             guessPrevBest = recordsStore.guessBestPoints(finishedDifficulty, guessTotalRounds)
             guessNewRecord = recordsStore.submitGuess(finishedDifficulty, guessTotalRounds, guessScore)
+            recordsStore.recordStreakMilestones(
+                previousBest = beforeStats.bestStreakDays,
+                currentBest = afterStats.bestStreakDays,
+            )
             captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
             guessPhase = GuessPhase.Idle
             replace(Screen.GuessingResults)
@@ -3423,11 +3462,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         val progression = remember(quizStats, bonusXp) {
                             PlayerProgression.from(quizStats, bonusXp)
                         }
+                        val personalBestEvents = remember(quizStats) {
+                            recordsStore.personalBestTimeline()
+                        }
                         StatisticsScreen(
                             stats = quizStats,
                             bonusXp = bonusXp,
                             progression = progression,
                             achievements = achievements,
+                            personalBestEvents = personalBestEvents,
                             onBackClick = { goBack() },
                             onHomeClick = { goHome() },
                             onOpenMasteryMap = { navigate(Screen.TopicMasteryMap) },

@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -68,6 +69,8 @@ import quiz.thaton3app.nazo.achievements.Achievement
 import quiz.thaton3app.nazo.achievements.AchievementsCard
 import quiz.thaton3app.nazo.progression.PlayerProgress
 import quiz.thaton3app.nazo.progression.PlayerProgression
+import quiz.thaton3app.nazo.records.PersonalBestEvent
+import quiz.thaton3app.nazo.records.PersonalBestKind
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
@@ -106,6 +109,10 @@ import androidx.core.content.res.ResourcesCompat
 import quiz.thaton3app.nazo.R
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -193,6 +200,7 @@ fun StatisticsScreen(
     bonusXp: Int = 0,
     progression: PlayerProgress = PlayerProgression.from(stats, bonusXp),
     achievements: List<Achievement> = emptyList(),
+    personalBestEvents: List<PersonalBestEvent> = emptyList(),
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
     onOpenMasteryMap: () -> Unit = {},
@@ -323,6 +331,10 @@ fun StatisticsScreen(
                 )
                 Spacer(Modifier.height(16.dp))
             }
+            item {
+                PersonalBestTimelineCard(personalBestEvents)
+                Spacer(Modifier.height(16.dp))
+            }
             // Achievements (Phase 5): badge wall computed from already-persisted
             // data; hidden entirely when the caller passes no achievements.
             if (achievements.isNotEmpty()) {
@@ -337,6 +349,168 @@ fun StatisticsScreen(
                 ShareButton(data)
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun PersonalBestTimelineCard(events: List<PersonalBestEvent>) {
+    var expanded by remember(events.size) { mutableStateOf(false) }
+    val visibleEvents = if (expanded) events else events.take(5)
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NazoStatsCardBg)
+            .border(
+                1.dp,
+                NazoTextSecondary.copy(alpha = 0.08f),
+                RoundedCornerShape(20.dp),
+            )
+            .padding(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "PERSONAL BESTS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
+                Text(
+                    text = "Milestone Timeline",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(NazoPrimary.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = events.size.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+
+        if (events.isEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Your next accuracy, speed, Survival, Blitz, or streak best will appear here.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextSecondary,
+            )
+            return@Column
+        }
+
+        Spacer(Modifier.height(16.dp))
+        visibleEvents.forEachIndexed { index, event ->
+            PersonalBestTimelineRow(
+                event = event,
+                date = runCatching {
+                    Instant.ofEpochMilli(event.achievedAtEpochMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .format(dateFormatter)
+                }.getOrDefault("—"),
+            )
+            if (index != visibleEvents.lastIndex) Spacer(Modifier.height(12.dp))
+        }
+
+        if (events.size > 5) {
+            Spacer(Modifier.height(14.dp))
+            NazoSecondaryButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth(),
+                muted = true,
+            ) {
+                Text(
+                    text = if (expanded) "Show latest 5" else "Show all ${events.size}",
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalBestTimelineRow(
+    event: PersonalBestEvent,
+    date: String,
+) {
+    val icon = when (event.kind) {
+        PersonalBestKind.Accuracy -> Icons.Filled.TrackChanges
+        PersonalBestKind.Speed -> Icons.Filled.Speed
+        PersonalBestKind.Survival -> Icons.Filled.EmojiEvents
+        PersonalBestKind.Blitz -> Icons.Filled.Bolt
+        PersonalBestKind.Streak -> Icons.Filled.LocalFireDepartment
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(NazoPrimary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = event.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (event.detail.isNotBlank()) {
+                Text(
+                    text = event.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = event.valueLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = date,
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoTextSecondary,
+            )
         }
     }
 }

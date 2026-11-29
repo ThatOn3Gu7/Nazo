@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Statistics now keeps a bounded, newest-first Personal Best Timeline for strict accuracy gains, fastest perfect-run average pace within the same mode/difficulty/length setup, Survival and Sudden Death runs, Blitz scores, and meaningful streak thresholds. The expandable history stores no question content, survives restart, and travels in the existing personal-records backup.
+
 - **Improved** — Statistics now surfaces the closest locked achievement with its exact current count and progress bar, while every ordinary locked badge announces that progress to accessibility services and still opens its full requirement detail. A dedicated spoiler-safe rule keeps deliberately hidden conditions out of previews instead of leaking their counts.
 
 - **Added** — Levels now unlock a permanent catalog of optional profile titles instead of stopping at an empty number. Appearance shows every requirement, the next reward, and a non-spendable equip choice; Profile displays the selected badge, Results names newly reached titles, locked or retired saved values fall back safely without being destroyed, and the selection travels with existing appearance backups.
