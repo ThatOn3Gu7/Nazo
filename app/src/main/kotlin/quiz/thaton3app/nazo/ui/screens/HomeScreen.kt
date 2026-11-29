@@ -218,6 +218,76 @@ internal fun homePrimaryLaunchLabel(mode: NazoMode, offline: Boolean): String = 
     NazoMode.QUIZ -> if (offline) "Generate Quiz" else "Generate AI Quiz"
 }
 
+internal data class HomeSetupValidation(
+    val topicMessage: String? = null,
+    val providerMessage: String? = null,
+) {
+    val canLaunch: Boolean get() = topicMessage == null && providerMessage == null
+}
+
+private val HOME_PROVIDER_REQUIRED_MODES = setOf(
+    NazoMode.QUIZ,
+    NazoMode.CATEGORY_CLIMB,
+    NazoMode.REVERSE_QUIZ,
+    NazoMode.CONFIDENCE,
+)
+
+private val HOME_LOCAL_FALLBACK_MODES = setOf(
+    NazoMode.SURVIVAL,
+    NazoMode.SUDDEN_DEATH,
+    NazoMode.VERSUS,
+)
+
+/**
+ * Mirrors the launch routes before a button can be pressed: AI-only Guessing,
+ * provider-required generation, and every path that will use the local bank.
+ */
+internal fun homeSetupValidation(
+    mode: NazoMode,
+    topic: String,
+    offline: Boolean,
+    networkAvailable: Boolean,
+    providerReady: Boolean,
+    keyWithoutModel: Boolean,
+    localTopicAvailable: Boolean,
+): HomeSetupValidation {
+    if (mode == NazoMode.GUESSING) {
+        val message = when {
+            offline -> "Guessing Game is unavailable in Offline mode because its answer set and image are fetched online."
+            !networkAvailable -> "Guessing Game needs an internet connection to fetch its answer set and image."
+            !providerReady && keyWithoutModel ->
+                "Choose a model for your selected AI provider before starting Guessing Game."
+            !providerReady ->
+                "Add an AI provider key and choose a model before starting Guessing Game."
+            else -> null
+        }
+        return HomeSetupValidation(providerMessage = message)
+    }
+
+    val providerRequired = mode in HOME_PROVIDER_REQUIRED_MODES &&
+        !offline && networkAvailable
+    if (providerRequired && !providerReady) {
+        val message = if (keyWithoutModel) {
+            "Choose a model for your selected AI provider before starting ${mode.label}, or use Offline mode for built-in topics."
+        } else {
+            "Add an AI provider key and choose a model before starting ${mode.label}, or use Offline mode for built-in topics."
+        }
+        return HomeSetupValidation(providerMessage = message)
+    }
+
+    val usesLocalBank = mode == NazoMode.BLITZ || offline || !networkAvailable ||
+        (!providerReady && mode in HOME_LOCAL_FALLBACK_MODES)
+    if (usesLocalBank && topic.isNotBlank() && !localTopicAvailable) {
+        val normalized = topic.trim()
+        val displayTopic = if (normalized.length <= 42) normalized else normalized.take(41) + "…"
+        return HomeSetupValidation(
+            topicMessage = "“$displayTopic” isn’t in the built-in question bank. Choose a suggested topic or clear it for mixed anime.",
+        )
+    }
+
+    return HomeSetupValidation()
+}
+
 internal fun challengeSummary(
     mode: NazoMode,
     difficulty: Difficulty,
@@ -333,6 +403,7 @@ fun HomeScreen(
     apiKeyPresentWithoutModel: Boolean = false,
     activeProvider: String? = null,
     offline: Boolean = false,
+    networkAvailable: Boolean = true,
     /** Generate-button tap effect: SPARKLE_TWINKLE or SPARKLE_METEORS. */
     sparkleStyle: String = SPARKLE_TWINKLE,
     onSettingsClick: () -> Unit = {},
@@ -418,6 +489,18 @@ fun HomeScreen(
     }
     val collectionLimitReached = !currentSetupSaved &&
         quizCollections.size >= QuizCollectionPolicy.MAX_COLLECTIONS
+    val localTopicAvailable = remember(topic) {
+        LocalQuestionBank.hasQuestionsFor(topic)
+    }
+    val setupValidation = homeSetupValidation(
+        mode = nazoMode,
+        topic = topic,
+        offline = offline,
+        networkAvailable = networkAvailable,
+        providerReady = apiKeyActive,
+        keyWithoutModel = apiKeyPresentWithoutModel,
+        localTopicAvailable = localTopicAvailable,
+    )
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val reduceMotion = rememberSystemReduceMotion()
@@ -590,6 +673,29 @@ fun HomeScreen(
 
     // Home is a launchpad: the custom builder is always ahead of reusable
     // content. Packs and Collections live one tap away in Play Library.
+    val providerSetupNotice: @Composable () -> Unit = {
+        AnimatedVisibility(
+            visible = setupValidation.providerMessage != null,
+            enter = fadeIn(tween(120)) + expandVertically(tween(170)),
+            exit = fadeOut(tween(90)) + shrinkVertically(tween(130)),
+            label = "providerSetupValidation",
+        ) {
+            setupValidation.providerMessage?.let { message ->
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    SetupValidationNotice(
+                        message = message,
+                        onClick = if (!offline && networkAvailable) {
+                            { showProviderSheet = true }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     val launchpadLeftContent: @Composable () -> Unit = {
         Spacer(Modifier.height(16.dp))
 
@@ -629,6 +735,7 @@ fun HomeScreen(
                 )
             }
         }
+        providerSetupNotice()
 
         Spacer(Modifier.height(14.dp))
         HomeGameLaunchpad(
@@ -639,6 +746,7 @@ fun HomeScreen(
             guessingRounds = guessingRounds,
             sparkleStyle = sparkleStyle,
             offline = offline,
+            validation = setupValidation,
             setupSaved = currentSetupSaved,
             collectionLimitReached = collectionLimitReached,
             rivalGhost = rivalGhost,
@@ -752,6 +860,7 @@ fun HomeScreen(
                 )
             }
         }
+        providerSetupNotice()
         Spacer(Modifier.height(16.dp))
         PersonalizedHomeFocusCard(
             focus = personalizedFocus,
@@ -855,7 +964,11 @@ fun HomeScreen(
             }
         }
 
-        TopicInputCard(topic = topic, onTopicChange = onTopicChange)
+        TopicInputCard(
+            topic = topic,
+            validationMessage = setupValidation.topicMessage,
+            onTopicChange = onTopicChange,
+        )
         Spacer(Modifier.height(16.dp))
         ChallengeSetupCard(
             mode = nazoMode,
@@ -965,7 +1078,7 @@ fun HomeScreen(
             sparkleStyle = sparkleStyle,
             portalEnabled = homeLaunchUsesPortal(nazoMode, offline),
             onLaunchPortal = onLaunchPortal,
-            enabled = collectionLoadProgress == null,
+            enabled = collectionLoadProgress == null && setupValidation.canLaunch,
             label = if (collectionLoadProgress != null) {
                 "Applying saved setup…"
             } else {
@@ -1614,6 +1727,62 @@ private fun ApiKeyBadge(
                 contentDescription = null,
                 tint = text,
                 modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetupValidationNotice(
+    message: String,
+    onClick: (() -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(NazoErrorBg, shape)
+            .border(1.dp, NazoError.copy(alpha = 0.28f), shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .semantics { contentDescription = message }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.ErrorOutline,
+            contentDescription = null,
+            tint = NazoError,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoError,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        if (onClick != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "FIX",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoError,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.7.sp,
             )
         }
     }
@@ -2630,6 +2799,7 @@ private fun HomeGameLaunchpad(
     guessingRounds: Int,
     sparkleStyle: String,
     offline: Boolean,
+    validation: HomeSetupValidation,
     setupSaved: Boolean,
     collectionLimitReached: Boolean,
     rivalGhost: RivalGhostProfile?,
@@ -2697,7 +2867,11 @@ private fun HomeGameLaunchpad(
         )
 
         Spacer(Modifier.height(9.dp))
-        CompactTopicField(topic = topic, onTopicChange = onTopicChange)
+        CompactTopicField(
+            topic = topic,
+            validationMessage = validation.topicMessage,
+            onTopicChange = onTopicChange,
+        )
 
         Spacer(Modifier.height(9.dp))
         CompactLaunchpadSelector(
@@ -2745,6 +2919,7 @@ private fun HomeGameLaunchpad(
             label = homePrimaryLaunchLabel(mode, offline),
             sparkleStyle = sparkleStyle,
             portalEnabled = homeLaunchUsesPortal(mode, offline),
+            enabled = validation.canLaunch,
             onLaunchPortal = onLaunchPortal,
             onClick = onStart,
         )
@@ -2823,7 +2998,11 @@ private fun CompactLaunchpadSelector(
 }
 
 @Composable
-private fun CompactTopicField(topic: String, onTopicChange: (String) -> Unit) {
+private fun CompactTopicField(
+    topic: String,
+    validationMessage: String?,
+    onTopicChange: (String) -> Unit,
+) {
     val focusManager = LocalFocusManager.current
     val allSuggestions = remember { LocalQuestionBank.suggestions() }
     val suggestions = remember(topic, allSuggestions) {
@@ -2849,7 +3028,11 @@ private fun CompactTopicField(topic: String, onTopicChange: (String) -> Unit) {
             cursorBrush = SolidColor(NazoPrimary),
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = "Challenge topic, optional" }
+                .semantics {
+                    contentDescription = validationMessage?.let {
+                        "Challenge topic. $it"
+                    } ?: "Challenge topic, optional"
+                }
                 .onFocusChanged { focused = it.isFocused },
             decorationBox = { innerField ->
                 Row(
@@ -2857,13 +3040,20 @@ private fun CompactTopicField(topic: String, onTopicChange: (String) -> Unit) {
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 58.dp)
                         .background(
-                            if (focused) NazoPrimary.copy(alpha = 0.09f) else NazoSurfaceVariant,
+                            when {
+                                validationMessage != null -> NazoErrorBg
+                                focused -> NazoPrimary.copy(alpha = 0.09f)
+                                else -> NazoSurfaceVariant
+                            },
                             fieldShape,
                         )
                         .border(
                             1.dp,
-                            if (focused) NazoPrimary.copy(alpha = 0.46f)
-                            else NazoTextSecondary.copy(alpha = 0.10f),
+                            when {
+                                validationMessage != null -> NazoError.copy(alpha = 0.46f)
+                                focused -> NazoPrimary.copy(alpha = 0.46f)
+                                else -> NazoTextSecondary.copy(alpha = 0.10f)
+                            },
                             fieldShape,
                         )
                         .padding(start = 13.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
@@ -2872,7 +3062,11 @@ private fun CompactTopicField(topic: String, onTopicChange: (String) -> Unit) {
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = null,
-                        tint = if (focused) NazoPrimary else NazoTextSecondary,
+                        tint = when {
+                            validationMessage != null -> NazoError
+                            focused -> NazoPrimary
+                            else -> NazoTextSecondary
+                        },
                         modifier = Modifier.size(20.dp),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -2880,7 +3074,11 @@ private fun CompactTopicField(topic: String, onTopicChange: (String) -> Unit) {
                         Text(
                             text = "TOPIC • OPTIONAL",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (focused) NazoPrimary else NazoTextSecondary,
+                            color = when {
+                                validationMessage != null -> NazoError
+                                focused -> NazoPrimary
+                                else -> NazoTextSecondary
+                            },
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp,
                         )
@@ -2912,6 +3110,19 @@ private fun CompactTopicField(topic: String, onTopicChange: (String) -> Unit) {
                 }
             },
         )
+        AnimatedVisibility(
+            visible = validationMessage != null,
+            enter = fadeIn(tween(120)) + expandVertically(tween(170)),
+            exit = fadeOut(tween(90)) + shrinkVertically(tween(130)),
+            label = "topicSetupValidation",
+        ) {
+            validationMessage?.let { message ->
+                Column {
+                    Spacer(Modifier.height(7.dp))
+                    SetupValidationNotice(message = message)
+                }
+            }
+        }
         AnimatedVisibility(
             visible = focused && suggestions.isNotEmpty(),
             enter = fadeIn(tween(120)) + expandVertically(tween(170)),
@@ -3096,7 +3307,11 @@ private fun HomeQuickPathCard(
 }
 
 @Composable
-private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
+private fun TopicInputCard(
+    topic: String,
+    validationMessage: String?,
+    onTopicChange: (String) -> Unit,
+) {
     val focusManager = LocalFocusManager.current
     val reduceMotion = rememberSystemReduceMotion()
     val allSuggestions = remember { LocalQuestionBank.suggestions() }
@@ -3107,20 +3322,21 @@ private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
     val showSuggestions = focused && suggestions.isNotEmpty()
     val cardShape = RoundedCornerShape(24.dp)
     val fieldShape = RoundedCornerShape(18.dp)
+    val darkError = Color(0xFFFFB4AB)
     val fieldBorder by animateColorAsState(
-        targetValue = if (focused) {
-            NazoOnDarkCard.copy(alpha = 0.62f)
-        } else {
-            NazoOnDarkCard.copy(alpha = 0.18f)
+        targetValue = when {
+            validationMessage != null -> darkError.copy(alpha = 0.72f)
+            focused -> NazoOnDarkCard.copy(alpha = 0.62f)
+            else -> NazoOnDarkCard.copy(alpha = 0.18f)
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "topicFieldBorder",
     )
     val fieldBackground by animateColorAsState(
-        targetValue = if (focused) {
-            NazoOnDarkCard.copy(alpha = 0.13f)
-        } else {
-            NazoOnDarkCard.copy(alpha = 0.08f)
+        targetValue = when {
+            validationMessage != null -> darkError.copy(alpha = 0.13f)
+            focused -> NazoOnDarkCard.copy(alpha = 0.13f)
+            else -> NazoOnDarkCard.copy(alpha = 0.08f)
         },
         animationSpec = tween(180, easing = FastOutSlowInEasing),
         label = "topicFieldBackground",
@@ -3181,7 +3397,10 @@ private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
                 )
             }
             Spacer(Modifier.width(8.dp))
-            TopicStatusBadge(ready = topic.isNotBlank())
+            TopicStatusBadge(
+                ready = topic.isNotBlank() && validationMessage == null,
+                invalid = validationMessage != null,
+            )
         }
 
         Spacer(Modifier.height(13.dp))
@@ -3205,7 +3424,11 @@ private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
             cursorBrush = SolidColor(NazoOnDarkCard),
             modifier = Modifier
                 .fillMaxWidth()
-                .semantics { contentDescription = "Challenge topic, optional" }
+                .semantics {
+                    contentDescription = validationMessage?.let {
+                        "Challenge topic. $it"
+                    } ?: "Challenge topic, optional"
+                }
                 .onFocusChanged { focused = it.isFocused },
             decorationBox = { innerTextField ->
                 Row(
@@ -3221,7 +3444,11 @@ private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = null,
-                        tint = if (focused) NazoOnDarkCard else NazoOnDarkCardMuted,
+                        tint = when {
+                            validationMessage != null -> darkError
+                            focused -> NazoOnDarkCard
+                            else -> NazoOnDarkCardMuted
+                        },
                         modifier = Modifier.size(21.dp),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -3268,23 +3495,33 @@ private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
         )
 
         Spacer(Modifier.height(9.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.semantics {
+                validationMessage?.let { contentDescription = it }
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(
-                imageVector = if (topic.isBlank()) Icons.Filled.Shuffle else Icons.Filled.CheckCircle,
+                imageVector = when {
+                    validationMessage != null -> Icons.Filled.ErrorOutline
+                    topic.isBlank() -> Icons.Filled.Shuffle
+                    else -> Icons.Filled.CheckCircle
+                },
                 contentDescription = null,
-                tint = NazoOnDarkCardMuted,
+                tint = if (validationMessage != null) darkError else NazoOnDarkCardMuted,
                 modifier = Modifier.size(15.dp),
             )
             Spacer(Modifier.width(7.dp))
             Text(
-                text = if (topic.isBlank()) {
+                text = validationMessage ?: if (topic.isBlank()) {
                     "Leave blank for a mixed challenge"
                 } else {
                     "Your challenge will center on this focus"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = NazoOnDarkCardMuted,
-                fontWeight = FontWeight.Medium,
+                color = if (validationMessage != null) darkError else NazoOnDarkCardMuted,
+                fontWeight = if (validationMessage != null) FontWeight.SemiBold else FontWeight.Medium,
+                modifier = Modifier.weight(1f),
             )
         }
 
@@ -3356,33 +3593,56 @@ private fun TopicInputCard(topic: String, onTopicChange: (String) -> Unit) {
 }
 
 @Composable
-private fun TopicStatusBadge(ready: Boolean) {
+private fun TopicStatusBadge(ready: Boolean, invalid: Boolean = false) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(
-                if (ready) NazoOnDarkCard.copy(alpha = 0.14f)
-                else NazoOnDarkCard.copy(alpha = 0.08f),
+                when {
+                    invalid -> Color(0xFFFFB4AB).copy(alpha = 0.14f)
+                    ready -> NazoOnDarkCard.copy(alpha = 0.14f)
+                    else -> NazoOnDarkCard.copy(alpha = 0.08f)
+                },
             )
             .border(
                 1.dp,
-                NazoOnDarkCard.copy(alpha = if (ready) 0.24f else 0.12f),
+                when {
+                    invalid -> Color(0xFFFFB4AB).copy(alpha = 0.30f)
+                    ready -> NazoOnDarkCard.copy(alpha = 0.24f)
+                    else -> NazoOnDarkCard.copy(alpha = 0.12f)
+                },
                 RoundedCornerShape(50),
             )
             .padding(horizontal = 9.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = if (ready) Icons.Filled.Check else Icons.Filled.Edit,
+            imageVector = when {
+                invalid -> Icons.Filled.ErrorOutline
+                ready -> Icons.Filled.Check
+                else -> Icons.Filled.Edit
+            },
             contentDescription = null,
-            tint = if (ready) NazoOnDarkCard else NazoOnDarkCardMuted,
+            tint = when {
+                invalid -> Color(0xFFFFB4AB)
+                ready -> NazoOnDarkCard
+                else -> NazoOnDarkCardMuted
+            },
             modifier = Modifier.size(13.dp),
         )
         Spacer(Modifier.width(5.dp))
         Text(
-            text = if (ready) "READY" else "OPTIONAL",
+            text = when {
+                invalid -> "FIX TOPIC"
+                ready -> "READY"
+                else -> "OPTIONAL"
+            },
             style = MaterialTheme.typography.labelSmall,
-            color = if (ready) NazoOnDarkCard else NazoOnDarkCardMuted,
+            color = when {
+                invalid -> Color(0xFFFFB4AB)
+                ready -> NazoOnDarkCard
+                else -> NazoOnDarkCardMuted
+            },
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.7.sp,
             maxLines = 1,
@@ -4587,7 +4847,7 @@ private fun GenerateButton(
             // while pressed so the two effects never overlap.
             .drawWithContent {
                 drawContent()
-                if (!pressed && !reduceMotion) {
+                if (enabled && !pressed && !reduceMotion) {
                     val bandWidth = size.width * 0.38f
                     val center = size.width * sheenX
                     drawRect(

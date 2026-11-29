@@ -3289,6 +3289,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         apiKeyPresentWithoutModel = keyWithoutUsableModel,
                         activeProvider = generationProvider ?: activeProvider,
                         offline = isOfflineMode,
+                        networkAvailable = !networkOffline,
                         sparkleStyle = sparkleStyle,
                         configuredProviders = configuredProviders,
                         onSelectProvider = { id ->

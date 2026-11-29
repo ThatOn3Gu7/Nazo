@@ -1,6 +1,7 @@
 package quiz.thaton3app.nazo.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -155,6 +156,14 @@ class LocalQuestionBankTest {
         )
 
         assertTrue("an unknown topic must return an explicit miss", qs.isEmpty())
+    }
+
+    @Test
+    fun localAvailabilityCheckMatchesBlankKnownPartialAndUnknownTopics() {
+        assertTrue(LocalQuestionBank.hasQuestionsFor(""))
+        assertTrue(LocalQuestionBank.hasQuestionsFor("Frieren"))
+        assertTrue(LocalQuestionBank.hasQuestionsFor("Jujutsu"))
+        assertFalse(LocalQuestionBank.hasQuestionsFor("Definitely Not A Nazo Franchise 987654"))
     }
 
     @Test

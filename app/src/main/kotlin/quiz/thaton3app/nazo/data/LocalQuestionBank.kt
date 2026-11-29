@@ -1150,6 +1150,10 @@ object LocalQuestionBank {
             .distinct()
             .sorted()
 
+    /** True when a typed focus can be served without AI generation. */
+    fun hasQuestionsFor(topic: String): Boolean =
+        topic.isBlank() || canonical.any { it.matches(topic) }
+
     private fun Question.matches(topic: String): Boolean {
         val t = topic.trim()
         if (t.isEmpty()) return true

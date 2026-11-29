@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Home now validates a custom setup before launch in both its focused and Classic layouts. Guessing and AI-generated modes explain missing connectivity, provider keys, or models beside provider status, while Offline, Blitz, and local-fallback modes mark unsupported typed topics directly at the topic field, offer suggested or mixed recovery, and keep the start action disabled until the setup can work.
+
 - **Added** — After seven quiet days, Home now offers one concise Welcome Back sheet with an honest recap from private Weekly Recap aggregates and saved mastery, plus the same easy next action already selected by personalized Home guidance. It never warns about a lost streak or asks players to catch up, works entirely on device, carries its acknowledgement through normal backup, and stays out of the way after either action or dismissal until a genuinely new return period.
 
 - **Added** — Topic Mastery Map cards now award Bronze, Silver, and Gold crowns from sustained answer volume, overall accuracy, recent recall, confidence, and misconception-free evidence. Every card shows the next exact threshold and the maintenance rule; because crowns remain evidence-based, slipping recent recall can lower a tier without changing lifetime totals.
