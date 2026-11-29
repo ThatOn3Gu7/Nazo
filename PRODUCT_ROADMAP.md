@@ -92,7 +92,7 @@ Build these in order because they form one clear journey from launch to learning
 49. **Mastery crowns** — **P2 · M** — Award topic crowns from sustained evidence, with visible requirements and decay rules. **Implemented with Bronze, Silver, and Gold crowns on every Topic Mastery Map card, requiring progressively stronger answer volume, overall accuracy, recent recall, confidence, and zero misconceptions; the next threshold and maintenance rule stay visible, and crowns derive downward when recent evidence decays.**
 50. **Collection titles** — **P3 · M** — Earn profile titles from varied accomplishments, not repetitive grinding.
 51. **Seasonal archive, not pass** — **P3 · L** — Add optional themed chapters that remain playable after the season ends.
-52. **Gentle return path** — **P1 · S** — Welcome returning players with a recap and easy next action, never guilt language.
+52. **Gentle return path** — **P1 · S** — Welcome returning players with a recap and easy next action, never guilt language. **Implemented as a once-per-return Welcome Back sheet after seven quiet days, combining private Weekly Recap aggregates and saved mastery with the existing personalized Home action; dismissing or starting the action records a backup-safe acknowledgement, while later activity can establish a new return period.**
 
 ## Layout and usability
 

@@ -131,6 +131,7 @@ import quiz.thaton3app.nazo.ui.components.SPARKLE_TWINKLE
 import quiz.thaton3app.nazo.ui.components.drawMeteorShower
 import quiz.thaton3app.nazo.ui.components.drawTwinklingStars
 import quiz.thaton3app.nazo.ui.components.isLandscape
+import quiz.thaton3app.nazo.ui.home.GentleReturnPath
 import quiz.thaton3app.nazo.ui.home.HomeFocusAction
 import quiz.thaton3app.nazo.ui.home.PersonalizedHomeFocus
 import quiz.thaton3app.nazo.ui.mode.NazoMode
@@ -379,6 +380,8 @@ fun HomeScreen(
         title = "Climb today's Daily Ladder",
         reason = "Five questions with bonus XP.",
     ),
+    gentleReturn: GentleReturnPath? = null,
+    onGentleReturnAcknowledged: (lastActivityEpochDay: Long) -> Unit = {},
     onPlayDaily: () -> Unit = {},
     streakDays: Int = 0,
     bestStreakDays: Int = 0,
@@ -427,6 +430,9 @@ fun HomeScreen(
     var showProviderSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
     var showSetupSheet by remember { mutableStateOf(false) }
+    var showGentleReturnSheet by rememberSaveable(gentleReturn?.lastActivityEpochDay) {
+        mutableStateOf(gentleReturn != null)
+    }
     var focusPortalOrigin by remember { mutableStateOf<QuizLaunchOrigin?>(null) }
     var practicePortalOrigin by remember { mutableStateOf<QuizLaunchOrigin?>(null) }
 
@@ -447,9 +453,9 @@ fun HomeScreen(
         )
     }
 
-    fun launchPersonalizedFocus() {
+    fun launchPersonalizedFocus(focus: PersonalizedHomeFocus = personalizedFocus) {
         if (collectionLoadProgress != null) return
-        when (personalizedFocus.action) {
+        when (focus.action) {
             HomeFocusAction.Daily -> launchDailyFromFocus()
             HomeFocusAction.Practice -> launchReadyChallenge(
                 origin = focusPortalOrigin,
@@ -458,20 +464,20 @@ fun HomeScreen(
             )
             HomeFocusAction.TopicQuiz -> {
                 val focusDifficulty = Difficulty.entries.firstOrNull {
-                    it.label.equals(personalizedFocus.difficulty, ignoreCase = true)
+                    it.label.equals(focus.difficulty, ignoreCase = true)
                 } ?: Difficulty.ADAPTIVE
                 onModeChange(NazoMode.QUIZ.name)
-                onTopicChange(personalizedFocus.topic)
+                onTopicChange(focus.topic)
                 onDifficultyChange(focusDifficulty.name)
-                onQuestionCountChange(personalizedFocus.questionCount)
+                onQuestionCountChange(focus.questionCount)
                 launchReadyChallenge(
                     origin = focusPortalOrigin.takeIf { offline },
-                    label = personalizedFocus.title,
+                    label = focus.title,
                 ) {
                     onStartQuiz(
-                        personalizedFocus.topic,
+                        focus.topic,
                         focusDifficulty.label,
-                        personalizedFocus.questionCount,
+                        focus.questionCount,
                     )
                 }
             }
@@ -546,6 +552,7 @@ fun HomeScreen(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val modeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val setupSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val gentleReturnSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Smooth dismiss helpers let each slide-down finish before its sheet unmounts.
     fun dismissSheet(onComplete: () -> Unit = {}) {
@@ -563,6 +570,17 @@ fun HomeScreen(
         }.invokeOnCompletion {
             showModeSheet = false
             onComplete()
+        }
+    }
+
+    fun dismissGentleReturn(startNextStep: Boolean = false) {
+        val returnPath = gentleReturn ?: return
+        scope.launch {
+            gentleReturnSheetState.hide()
+        }.invokeOnCompletion {
+            showGentleReturnSheet = false
+            onGentleReturnAcknowledged(returnPath.lastActivityEpochDay)
+            if (startNextStep) launchPersonalizedFocus(returnPath.nextStep)
         }
     }
 
@@ -665,7 +683,7 @@ fun HomeScreen(
             dailyBonus = dailyBonus,
             enabled = true,
             motionAllowed = !reduceMotion,
-            onPrimaryClick = ::launchPersonalizedFocus,
+            onPrimaryClick = { launchPersonalizedFocus() },
             onDailyClick = ::launchDailyFromFocus,
             modifier = Modifier.onGloballyPositioned { coordinates ->
                 focusPortalOrigin = QuizLaunchOrigin.from(coordinates.boundsInRoot())
@@ -742,7 +760,7 @@ fun HomeScreen(
             dailyBonus = dailyBonus,
             enabled = collectionLoadProgress == null,
             motionAllowed = !reduceMotion,
-            onPrimaryClick = ::launchPersonalizedFocus,
+            onPrimaryClick = { launchPersonalizedFocus() },
             onDailyClick = ::launchDailyFromFocus,
             modifier = Modifier.onGloballyPositioned { coordinates ->
                 focusPortalOrigin = QuizLaunchOrigin.from(coordinates.boundsInRoot())
@@ -1038,6 +1056,102 @@ fun HomeScreen(
                 // Spacer separating the sections dynamically when in portrait
                 Spacer(Modifier.height(16.dp))
                 rightContent()
+            }
+        }
+
+        if (showGentleReturnSheet && gentleReturn != null) {
+            NazoModalSheet(
+                onDismissRequest = {
+                    showGentleReturnSheet = false
+                    onGentleReturnAcknowledged(gentleReturn.lastActivityEpochDay)
+                },
+                sheetState = gentleReturnSheetState,
+            ) {
+                NazoSheetColumn {
+                    NazoSheetHeader(
+                        icon = Icons.Filled.Favorite,
+                        title = "Welcome back",
+                        subtitle = "Your progress waited for you.",
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(NazoPrimary.copy(alpha = 0.09f))
+                            .padding(16.dp),
+                    ) {
+                        Text(
+                            text = gentleReturn.recapTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = NazoTextPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = gentleReturn.recapDetail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NazoTextSecondary,
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = "ONE EASY NEXT STEP",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NazoPrimary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = gentleReturn.nextStep.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NazoTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = gentleReturn.nextStep.reason,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NazoTextSecondary,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    val returnActionInteraction = remember { MutableInteractionSource() }
+                    val returnActionShape = rememberNazoRoundedCornerMorphShape(
+                        interactionSource = returnActionInteraction,
+                        restingCorner = 16.dp,
+                        pressedCorner = 8.dp,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(returnActionShape)
+                            .background(NazoPrimary, returnActionShape)
+                            .clickable(
+                                interactionSource = returnActionInteraction,
+                                indication = LocalIndication.current,
+                            ) {
+                                Haptics.light(context)
+                                dismissGentleReturn(startNextStep = true)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Start this quick step",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = NazoOnPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    TextButton(
+                        onClick = { dismissGentleReturn() },
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        Text("Continue to Home", color = NazoTextSecondary)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
             }
         }
 

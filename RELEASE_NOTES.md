@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — After seven quiet days, Home now offers one concise Welcome Back sheet with an honest recap from private Weekly Recap aggregates and saved mastery, plus the same easy next action already selected by personalized Home guidance. It never warns about a lost streak or asks players to catch up, works entirely on device, carries its acknowledgement through normal backup, and stays out of the way after either action or dismissal until a genuinely new return period.
+
 - **Added** — Topic Mastery Map cards now award Bronze, Silver, and Gold crowns from sustained answer volume, overall accuracy, recent recall, confidence, and misconception-free evidence. Every card shows the next exact threshold and the maintenance rule; because crowns remain evidence-based, slipping recent recall can lower a tier without changing lifetime totals.
 
 - **Added** — The Home streak detail now lets players choose a Daily, any-3-days-a-week, or Weekend routine. Existing private activity days drive weekly progress, personalized Home guidance waits for the selected routine’s real opportunity window, Weekend weekdays stay quiet, the choice travels in backup, and switching never erases classic daily-streak records or consumes shields.

@@ -26,7 +26,7 @@ import java.util.LinkedHashSet
  * location) or a fixed app-external file (automatic backup).
  *
  * Included stores: quiz stats, profile, theme, saved collections, curated-pack
- * progress, friendly rival ghosts, and AI provider models. API-key ciphertext is deliberately excluded: it is bound
+ * progress, friendly rival ghosts, gentle-return acknowledgement, and AI provider models. API-key ciphertext is deliberately excluded: it is bound
  * to one Android Keystore and is neither portable nor useful in a backup.
  * Restore therefore leaves the destination install's current encrypted keys untouched. Internal
  * update-checker stores are also excluded (not user data).
@@ -72,6 +72,7 @@ object BackupRepository {
         "nazo_sound",
         "nazo_reminders",
         StreakRoutinePreferences.PREFS_NAME,
+        GentleReturnPreferences.PREFS_NAME,
         "nazo_qhistory",   // persistent question anti-repeat memory
         "nazo_missed",     // practice deck (missed questions)
         "nazo_collections", // player-saved Home challenge setups
@@ -123,6 +124,7 @@ object BackupRepository {
         "nazo_sound" -> "Sound" to "Audio cue and sound-style preferences"
         "nazo_reminders" -> "Reminders" to "Scheduled practice notifications"
         StreakRoutinePreferences.PREFS_NAME -> "Streak routine" to "Daily, weekly or weekend practice goal"
+        GentleReturnPreferences.PREFS_NAME -> "Welcome back" to "Acknowledged return period"
         "nazo_qhistory" -> "Question history" to "Anti-repeat memory of seen questions"
         "nazo_missed" -> "Practice deck" to "Questions you answered incorrectly"
         "nazo_collections" -> "Quiz collections" to "Saved Home challenge setups"
@@ -483,6 +485,9 @@ object BackupRepository {
                 entry[k] = t to v
             }
             if (name == "nazo_stats") validateQuizStatsEntry(entry)
+            if (name == GentleReturnPreferences.PREFS_NAME) {
+                validateGentleReturnEntry(entry)
+            }
             if (name == RivalGhostStore.PREFS_NAME) validateRivalGhostsEntry(entry)
             if (name == ChallengePackProgressStore.PREFS_NAME) {
                 validateChallengePackProgressEntry(entry)
@@ -504,6 +509,13 @@ object BackupRepository {
             throw IllegalArgumentException("Invalid backup file (quiz statistics)", e)
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("Invalid backup file (quiz statistics)", e)
+        }
+    }
+
+    private fun validateGentleReturnEntry(entry: Map<String, Pair<String, Any?>>) {
+        val tagged = entry[GentleReturnPreferences.KEY_ACKNOWLEDGED_ACTIVITY_DAY] ?: return
+        if (tagged.first != "long" || tagged.second !is Long) {
+            throw IllegalArgumentException("Invalid backup file (welcome-back acknowledgement type)")
         }
     }
 

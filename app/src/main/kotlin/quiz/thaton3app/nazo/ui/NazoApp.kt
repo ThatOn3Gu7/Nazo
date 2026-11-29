@@ -109,6 +109,7 @@ import quiz.thaton3app.nazo.data.settings.AccessibilityPolicy
 import quiz.thaton3app.nazo.data.settings.AccessibilityPreferences
 import quiz.thaton3app.nazo.data.settings.ApiKeyStore
 import quiz.thaton3app.nazo.data.settings.BackupPrefs
+import quiz.thaton3app.nazo.data.settings.GentleReturnPreferences
 import quiz.thaton3app.nazo.data.settings.MissedQuestionsStore
 import quiz.thaton3app.nazo.data.settings.ProfilePreferences
 import quiz.thaton3app.nazo.data.settings.QuestionHistoryStore
@@ -169,6 +170,7 @@ import quiz.thaton3app.nazo.ui.components.StartupMode
 import quiz.thaton3app.nazo.ui.components.WhatsNewSheet
 import quiz.thaton3app.nazo.ui.components.WhatsNewStore
 import quiz.thaton3app.nazo.ui.components.isLandscape
+import quiz.thaton3app.nazo.ui.home.gentleReturnPath
 import quiz.thaton3app.nazo.ui.home.personalizedHomeFocus
 import quiz.thaton3app.nazo.ui.launch.IntroOverlay
 import quiz.thaton3app.nazo.ui.mode.NazoMode
@@ -547,6 +549,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     val accessibilityPrefs = remember { AccessibilityPreferences(context.applicationContext) }
     val statsStore = remember { QuizStatsStore(context.applicationContext) }
     var quizStats by remember { mutableStateOf(statsStore.get()) }
+    val gentleReturnPreferences = remember {
+        GentleReturnPreferences(context.applicationContext)
+    }
+    var acknowledgedReturnActivityDay by remember {
+        mutableStateOf(gentleReturnPreferences.acknowledgedActivityEpochDay)
+    }
     val quizCollectionStore = remember { QuizCollectionStore(context.applicationContext) }
     var quizCollections by remember { mutableStateOf(quizCollectionStore.get()) }
     val challengePackStore = remember { ChallengePackProgressStore(context.applicationContext) }
@@ -3255,6 +3263,18 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             } else {
                 null
             }
+            val homeDailyCompleted = dailyStore.isCompletedToday()
+            val currentHomeFocus = personalizedHomeFocus(
+                stats = quizStats,
+                dailyCompleted = homeDailyCompleted,
+                practiceCount = missedCount,
+                streakRoutine = streakRoutine,
+            )
+            val currentGentleReturn = gentleReturnPath(
+                stats = quizStats,
+                nextStep = currentHomeFocus,
+                acknowledgedActivityEpochDay = acknowledgedReturnActivityDay,
+            )
 
             // The screen switch is reused twice: once full-screen, and once as the
             // DETAIL pane of the landscape Settings list-detail layout. Declaring
@@ -3323,15 +3343,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onStartBlitz = { topic, difficulty -> startBlitz(topic, difficulty) },
                         onStartVersus = { topic, difficulty, count -> startVersus(topic, difficulty, count) },
-                        dailyCompleted = dailyStore.isCompletedToday(),
+                        dailyCompleted = homeDailyCompleted,
                         dailyScore = dailyStore.lastScore(),
                         dailyBonus = dailyStore.lastBonus(),
-                        personalizedFocus = personalizedHomeFocus(
-                            stats = quizStats,
-                            dailyCompleted = dailyStore.isCompletedToday(),
-                            practiceCount = missedCount,
-                            streakRoutine = streakRoutine,
-                        ),
+                        personalizedFocus = currentHomeFocus,
+                        gentleReturn = currentGentleReturn,
+                        onGentleReturnAcknowledged = { activityDay ->
+                            acknowledgedReturnActivityDay = activityDay
+                            gentleReturnPreferences.acknowledgedActivityEpochDay = activityDay
+                        },
                         onPlayDaily = { startDailyChallenge() },
                         streakDays = quizStats.currentStreakDays,
                         bestStreakDays = quizStats.bestStreakDays,
@@ -3668,6 +3688,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             coverPresetId = profilePrefs.coverPresetId
                             automaticCoverEnabled = profilePrefs.automaticCoverEnabled
                             streakRoutine = streakRoutinePrefs.routine
+                            acknowledgedReturnActivityDay =
+                                gentleReturnPreferences.acknowledgedActivityEpochDay
                             themeMode = themePrefs.mode
                             accentName = themePrefs.accent
                             navBarFloating = themePrefs.floatingNavBar
