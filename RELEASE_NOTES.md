@@ -9,6 +9,8 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Home now keeps a compact newest-first row of the six most recently played topics above its editable topic field in both focused and Classic layouts. A tap reuses the topic without retyping, the current choice stays visibly selected, Quiz and Guessing completions update the same restart- and backup-safe trail, and restored blanks, unknown placeholders, or casing duplicates cannot crowd the row.
+
 - **Improved** — Questions now carry one deterministic content ID across built-in and AI decks, cache entries, recent-history checks, missed-question practice, Reverse Quiz transformations, and process restoration. Unicode, case, punctuation, apostrophe, and whitespace variants resolve consistently while identical generic prompts from different anime remain distinct; existing text-only history backups continue to load conservatively.
 
 - **Improved** — Every Home mode now declares one offline capability contract: whether it has packaged questions and whether online play requires AI, prefers AI with a local fallback, or always stays local. The same deterministic route now controls Home validation, launch labels and portals, question-mode starts, and Guessing retry/prefetch behavior, keeping Offline, disconnected, missing-provider, and ready-AI decisions consistent without changing gameplay.

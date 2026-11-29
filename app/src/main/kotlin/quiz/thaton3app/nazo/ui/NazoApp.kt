@@ -3287,6 +3287,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onStartQuiz = { topic, difficulty, count -> startQuiz(topic, difficulty, count) },
                         onLaunchPortal = ::requestQuizLaunch,
                         topic = homeTopic,
+                        recentTopics = quizStats.recentTopics,
                         difficultyName = homeDifficultyName,
                         questionCount = homeQuestionCount,
                         onTopicChange = { homeTopic = it },

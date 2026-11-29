@@ -45,4 +45,32 @@ class HomeTopicInputTest {
             homeTopicSuggestions("", listOf("Characters", "Naruto")),
         )
     }
+
+    @Test
+    fun recentTopicRowTrimsDeduplicatesAndKeepsTheNewestSix() {
+        assertEquals(
+            listOf(
+                "Naruto",
+                "One Piece",
+                "Bleach",
+                "Jujutsu Kaisen",
+                "Demon Slayer",
+                "Spy x Family",
+            ),
+            homeRecentTopics(
+                listOf(
+                    "  Naruto  ",
+                    "naruto",
+                    "",
+                    " unknown ",
+                    "One Piece",
+                    "Bleach",
+                    "Jujutsu Kaisen",
+                    "Demon Slayer",
+                    "Spy x Family",
+                    "Sailor Moon",
+                ),
+            ),
+        )
+    }
 }

@@ -89,6 +89,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -389,6 +390,20 @@ internal fun homeTopicSuggestions(topic: String, available: List<String>): List<
     return available.filter { it.contains(query, ignoreCase = true) }.take(8)
 }
 
+/**
+ * Defensive display boundary for the durable recent-topic trail.
+ *
+ * Normal gameplay already stores this list newest-first and deduplicated, but
+ * restored older backups can contain whitespace, casing variants, or the
+ * internal Unknown fallback. Home never lets those crowd the one-tap row.
+ */
+internal fun homeRecentTopics(topics: List<String>): List<String> = topics.asSequence()
+    .map(String::trim)
+    .filter { it.isNotEmpty() && !it.equals("Unknown", ignoreCase = true) }
+    .distinctBy { it.lowercase(Locale.ROOT) }
+    .take(QuizStats.RECENT_TOPIC_LIMIT)
+    .toList()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -408,6 +423,7 @@ fun HomeScreen(
     /** Lets the app-level overlay cover navigation before this launch action runs. */
     onLaunchPortal: (QuizLaunchOrigin, String, () -> Unit) -> Unit = { _, _, launch -> launch() },
     topic: String = "",
+    recentTopics: List<String> = emptyList(),
     difficultyName: String = Difficulty.MEDIUM.name,
     questionCount: Int = 5,
     onTopicChange: (String) -> Unit = {},
@@ -471,6 +487,7 @@ fun HomeScreen(
 ) {
     val difficulty = Difficulty.valueOf(difficultyName)
     val nazoMode = NazoMode.entries.firstOrNull { it.name == mode } ?: NazoMode.QUIZ
+    val displayedRecentTopics = remember(recentTopics) { homeRecentTopics(recentTopics) }
     val currentCollectionSetup = homeCollectionSetup(
         topic = topic,
         mode = nazoMode,
@@ -750,6 +767,7 @@ fun HomeScreen(
         HomeGameLaunchpad(
             mode = nazoMode,
             topic = topic,
+            recentTopics = displayedRecentTopics,
             difficulty = difficulty,
             questionCount = questionCount,
             guessingRounds = guessingRounds,
@@ -974,6 +992,7 @@ fun HomeScreen(
 
         TopicInputCard(
             topic = topic,
+            recentTopics = displayedRecentTopics,
             validationMessage = setupValidation.topicMessage,
             onTopicChange = onTopicChange,
         )
@@ -2811,6 +2830,7 @@ private fun SectionLabel(text: String) {
 private fun HomeGameLaunchpad(
     mode: NazoMode,
     topic: String,
+    recentTopics: List<String>,
     difficulty: Difficulty,
     questionCount: Int,
     guessingRounds: Int,
@@ -2885,6 +2905,7 @@ private fun HomeGameLaunchpad(
         Spacer(Modifier.height(9.dp))
         CompactTopicField(
             topic = topic,
+            recentTopics = recentTopics,
             validationMessage = validation.topicMessage,
             onTopicChange = onTopicChange,
         )
@@ -3016,6 +3037,7 @@ private fun CompactLaunchpadSelector(
 @Composable
 private fun CompactTopicField(
     topic: String,
+    recentTopics: List<String>,
     validationMessage: String?,
     onTopicChange: (String) -> Unit,
 ) {
@@ -3029,6 +3051,14 @@ private fun CompactTopicField(
     var focused by remember { mutableStateOf(false) }
     val fieldShape = RoundedCornerShape(17.dp)
     Column {
+        if (recentTopics.isNotEmpty()) {
+            RecentTopicsRow(
+                topics = recentTopics,
+                selectedTopic = topic,
+                onTopicSelected = onTopicChange,
+            )
+            Spacer(Modifier.height(7.dp))
+        }
         BasicTextField(
             value = topic,
             onValueChange = onTopicChange,
@@ -3348,6 +3378,7 @@ private fun HomeQuickPathCard(
 @Composable
 private fun TopicInputCard(
     topic: String,
+    recentTopics: List<String>,
     validationMessage: String?,
     onTopicChange: (String) -> Unit,
 ) {
@@ -3443,6 +3474,16 @@ private fun TopicInputCard(
         }
 
         Spacer(Modifier.height(13.dp))
+
+        if (recentTopics.isNotEmpty()) {
+            RecentTopicsRow(
+                topics = recentTopics,
+                selectedTopic = topic,
+                onTopicSelected = onTopicChange,
+                onDarkSurface = true,
+            )
+            Spacer(Modifier.height(9.dp))
+        }
 
         BasicTextField(
             value = topic,
@@ -3736,6 +3777,115 @@ private fun TopicStatusBadge(ready: Boolean, invalid: Boolean = false) {
                 maxLines = 1,
             )
         }
+    }
+}
+
+@Composable
+private fun RecentTopicsRow(
+    topics: List<String>,
+    selectedTopic: String,
+    onTopicSelected: (String) -> Unit,
+    onDarkSurface: Boolean = false,
+) {
+    val labelColor = if (onDarkSurface) NazoOnDarkCardMuted else NazoTextSecondary
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "RECENT",
+            style = MaterialTheme.typography.labelSmall,
+            color = labelColor,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+        )
+        Spacer(Modifier.width(9.dp))
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(
+                items = topics,
+                key = { it.lowercase(Locale.ROOT) },
+            ) { recentTopic ->
+                RecentTopicChip(
+                    topic = recentTopic,
+                    selected = selectedTopic.trim().equals(recentTopic, ignoreCase = true),
+                    onDarkSurface = onDarkSurface,
+                    onClick = { onTopicSelected(recentTopic) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentTopicChip(
+    topic: String,
+    selected: Boolean,
+    onDarkSurface: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember(topic) { MutableInteractionSource() }
+    val shape = rememberNazoPillCornerMorphShape(
+        interactionSource = interactionSource,
+        pressedCornerPercent = 30f,
+    )
+    val background = when {
+        onDarkSurface && selected -> NazoOnDarkCard.copy(alpha = 0.20f)
+        onDarkSurface -> NazoOnDarkCard.copy(alpha = 0.08f)
+        selected -> NazoPrimary.copy(alpha = 0.20f)
+        else -> NazoSurfaceVariant
+    }
+    val border = when {
+        onDarkSurface && selected -> NazoOnDarkCard.copy(alpha = 0.36f)
+        onDarkSurface -> NazoOnDarkCard.copy(alpha = 0.15f)
+        selected -> NazoPrimary.copy(alpha = 0.46f)
+        else -> NazoTextSecondary.copy(alpha = 0.12f)
+    }
+    val foreground = if (onDarkSurface) NazoOnDarkCard else {
+        if (selected) NazoPrimary else NazoTextPrimary
+    }
+    Row(
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(shape)
+            .background(background, shape)
+            .border(1.dp, border, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClickLabel = "Use recent topic $topic",
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = if (selected) {
+                    "Recent topic $topic, selected"
+                } else {
+                    "Use recent topic $topic"
+                }
+            }
+            .padding(horizontal = 11.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (selected) Icons.Filled.Check else Icons.Filled.History,
+            contentDescription = null,
+            tint = foreground,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = topic,
+            style = MaterialTheme.typography.labelLarge,
+            color = foreground,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 180.dp),
+        )
     }
 }
 
