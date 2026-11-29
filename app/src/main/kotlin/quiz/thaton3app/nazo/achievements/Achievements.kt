@@ -82,7 +82,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
  * personal-best records, and Daily completion counts. The combo tiers use the
  * single best-combo field folded into QuizStats when a quiz is recorded; badge
  * unlocks themselves are still never persisted separately. Locked badges
- * expose progress toward unlocking.
+ * expose exact progress only when [Achievement.progressPreviewSafe] permits it.
  */
 data class Achievement(
     val id: String,
@@ -92,7 +92,29 @@ data class Achievement(
     val unlocked: Boolean,
     val progress: Float,
     val progressText: String,
+    /** False only when an exact locked count would reveal a deliberately hidden condition. */
+    val progressPreviewSafe: Boolean = true,
 )
+
+/**
+ * Picks the nearest locked, non-spoiler badge while keeping catalog order as
+ * the deterministic tie-breaker. Unlocked and deliberately hidden goals never
+ * occupy the preview slot.
+ */
+internal fun nextAchievementProgressPreview(achievements: List<Achievement>): Achievement? {
+    var closest: Achievement? = null
+    achievements.forEach { achievement ->
+        if (
+            !achievement.unlocked &&
+            achievement.progressPreviewSafe &&
+            achievement.progress.coerceIn(0f, 1f) >
+            (closest?.progress?.coerceIn(0f, 1f) ?: -1f)
+        ) {
+            closest = achievement
+        }
+    }
+    return closest
+}
 
 object AchievementEngine {
 
@@ -240,6 +262,7 @@ fun AchievementsCard(
     val context = LocalContext.current
     var selectedId by remember { mutableStateOf<String?>(null) }
     val unlockedCount = achievements.count { it.unlocked }
+    val nextProgressPreview = nextAchievementProgressPreview(achievements)
     val badgeScroll = rememberScrollState()
 
     Column(
@@ -283,6 +306,17 @@ fun AchievementsCard(
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
+        }
+
+        nextProgressPreview?.let { achievement ->
+            Spacer(Modifier.height(14.dp))
+            AchievementProgressPreviewCard(
+                achievement = achievement,
+                onClick = {
+                    Haptics.light(context)
+                    selectedId = achievement.id
+                },
+            )
         }
         Spacer(Modifier.height(16.dp))
 
@@ -367,35 +401,132 @@ fun AchievementsCard(
                             color = NazoTextSecondary,
                         )
                         Spacer(Modifier.height(10.dp))
-                        val barProgress by animateFloatAsState(
-                            targetValue = if (a.unlocked) 1f else a.progress,
-                            animationSpec = tween(500),
-                            label = "achievementProgress",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(NazoSurface),
-                        ) {
+                        if (a.unlocked || a.progressPreviewSafe) {
+                            val barProgress by animateFloatAsState(
+                                targetValue = if (a.unlocked) 1f else a.progress,
+                                animationSpec = tween(500),
+                                label = "achievementProgress",
+                            )
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(barProgress)
-                                    .fillMaxHeight()
+                                    .fillMaxWidth()
+                                    .height(6.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (a.unlocked) NazoSuccess else NazoPrimary),
+                                    .background(NazoSurface),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(barProgress)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (a.unlocked) NazoSuccess else NazoPrimary),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = a.progressText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (a.unlocked) NazoSuccess else NazoTextSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else {
+                            Text(
+                                text = "Keep playing to discover this badge’s hidden condition.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NazoTextSecondary,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = a.progressText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (a.unlocked) NazoSuccess else NazoTextSecondary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AchievementProgressPreviewCard(
+    achievement: Achievement,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
+    val shape = rememberNazoRoundedCornerMorphShape(
+        interactionSource = interactionSource,
+        restingCorner = 16.dp,
+        pressedCorner = 8.dp,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(NazoPrimary.copy(alpha = 0.08f), shape)
+            .border(1.dp, NazoPrimary.copy(alpha = 0.22f), shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = indication,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(NazoPrimary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = achievement.icon,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "CLOSEST BADGE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = achievement.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = achievement.progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(NazoSurface),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(achievement.progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(NazoPrimary),
+                )
             }
         }
     }
@@ -467,7 +598,12 @@ private fun AchievementBadge(
             ) {
                 Icon(
                     imageVector = achievement.icon,
-                    contentDescription = "${achievement.title}, ${if (achievement.unlocked) "collected" else "locked"}",
+                    contentDescription = when {
+                        achievement.unlocked -> "${achievement.title}, collected"
+                        achievement.progressPreviewSafe ->
+                            "${achievement.title}, locked, ${achievement.progressText}"
+                        else -> "${achievement.title}, locked, hidden condition"
+                    },
                     tint = if (achievement.unlocked) NazoPrimary
                     else NazoTextSecondary.copy(alpha = 0.34f),
                     modifier = Modifier.size(25.dp),

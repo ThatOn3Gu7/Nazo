@@ -2,6 +2,7 @@ package quiz.thaton3app.nazo.achievements
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.QuizStats
@@ -68,6 +69,48 @@ class AchievementEngineTest {
         val atTen = AchievementEngine.compute(QuizStats(), false, 0, suddenDeathBest = 10)
             .associateBy { it.id }
         assertTrue(atTen.getValue("sudden_10").unlocked)
+    }
+
+    @Test
+    fun `nearest progress preview is exact stable and never exposes a hidden goal`() {
+        val template = AchievementEngine.compute(QuizStats(), false, 0).first()
+        val firstAtHalf = template.copy(
+            id = "first_half",
+            title = "First at half",
+            progress = 0.5f,
+            progressText = "5 / 10 games",
+        )
+        val tiedLater = template.copy(
+            id = "later_half",
+            title = "Later at half",
+            progress = 0.5f,
+            progressText = "10 / 20 games",
+        )
+        val hiddenCloser = template.copy(
+            id = "hidden",
+            title = "Hidden",
+            progress = 0.95f,
+            progressText = "19 / 20 secrets",
+            progressPreviewSafe = false,
+        )
+        val collected = template.copy(id = "collected", unlocked = true, progress = 1f)
+
+        assertEquals(
+            firstAtHalf,
+            nextAchievementProgressPreview(
+                listOf(firstAtHalf, tiedLater, hiddenCloser, collected),
+            ),
+        )
+        assertNull(nextAchievementProgressPreview(listOf(hiddenCloser, collected)))
+    }
+
+    @Test
+    fun `existing locked badges opt into spoiler safe exact progress`() {
+        val locked = AchievementEngine.compute(QuizStats(), false, 0).filterNot { it.unlocked }
+
+        assertTrue(locked.isNotEmpty())
+        assertTrue(locked.all { it.progressPreviewSafe })
+        assertTrue(locked.all { it.progressText.isNotBlank() })
     }
 
     @Test
