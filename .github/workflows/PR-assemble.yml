@@ -295,6 +295,7 @@ jobs:
           ERRORS=$(
             {
               grep -E '^e: ' gradle-build.log | head -60
+              grep -E -B 20 -A 140 'Backend Internal error|Exception while analyzing|CompilationException|Internal compiler error' gradle-build.log | head -180
               grep -A 12 'What went wrong' gradle-build.log | head -30
               grep -E 'FAILED$|FAILURE:' gradle-build.log | head -20
             } 2>/dev/null | head -100
