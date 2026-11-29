@@ -671,16 +671,31 @@ fun HomeScreen(
     val avatarOverscrollEffect = rememberOverscrollEffect()
     val videoAvatarOverscrolling = avatarOverscrollEffect?.isInProgress == true
 
+    // Keep the last non-null copy mounted while AnimatedVisibility runs its
+    // exit. Reading the nullable live value inside the animation used to drop
+    // the warning content one frame before its container could fade/shrink.
+    val retainedProviderMessage = retainedValidationMessage(setupValidation.providerMessage)
+
     // Home is a launchpad: the custom builder is always ahead of reusable
     // content. Packs and Collections live one tap away in Play Library.
     val providerSetupNotice: @Composable () -> Unit = {
         AnimatedVisibility(
             visible = setupValidation.providerMessage != null,
-            enter = fadeIn(tween(120)) + expandVertically(tween(170)),
-            exit = fadeOut(tween(90)) + shrinkVertically(tween(130)),
+            enter = if (reduceMotion) {
+                fadeIn(tween(1))
+            } else {
+                fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                    expandVertically(tween(220, easing = FastOutSlowInEasing))
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(1))
+            } else {
+                fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(tween(220, easing = FastOutSlowInEasing))
+            },
             label = "providerSetupValidation",
         ) {
-            setupValidation.providerMessage?.let { message ->
+            retainedProviderMessage?.let { message ->
                 Column {
                     Spacer(Modifier.height(8.dp))
                     SetupValidationNotice(
@@ -1730,6 +1745,15 @@ private fun ApiKeyBadge(
             )
         }
     }
+}
+
+@Composable
+private fun retainedValidationMessage(message: String?): String? {
+    var lastNonNull by remember { mutableStateOf(message) }
+    SideEffect {
+        if (message != null) lastNonNull = message
+    }
+    return message ?: lastNonNull
 }
 
 @Composable
@@ -3004,10 +3028,12 @@ private fun CompactTopicField(
     onTopicChange: (String) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val reduceMotion = rememberSystemReduceMotion()
     val allSuggestions = remember { LocalQuestionBank.suggestions() }
     val suggestions = remember(topic, allSuggestions) {
         homeTopicSuggestions(topic, allSuggestions)
     }
+    val retainedMessage = retainedValidationMessage(validationMessage)
     var focused by remember { mutableStateOf(false) }
     val fieldShape = RoundedCornerShape(17.dp)
     Column {
@@ -3112,11 +3138,21 @@ private fun CompactTopicField(
         )
         AnimatedVisibility(
             visible = validationMessage != null,
-            enter = fadeIn(tween(120)) + expandVertically(tween(170)),
-            exit = fadeOut(tween(90)) + shrinkVertically(tween(130)),
+            enter = if (reduceMotion) {
+                fadeIn(tween(1))
+            } else {
+                fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                    expandVertically(tween(220, easing = FastOutSlowInEasing))
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(1))
+            } else {
+                fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(tween(220, easing = FastOutSlowInEasing))
+            },
             label = "topicSetupValidation",
         ) {
-            validationMessage?.let { message ->
+            retainedMessage?.let { message ->
                 Column {
                     Spacer(Modifier.height(7.dp))
                     SetupValidationNotice(message = message)
@@ -3125,8 +3161,19 @@ private fun CompactTopicField(
         }
         AnimatedVisibility(
             visible = focused && suggestions.isNotEmpty(),
-            enter = fadeIn(tween(120)) + expandVertically(tween(170)),
-            exit = fadeOut(tween(90)) + shrinkVertically(tween(130)),
+            enter = if (reduceMotion) {
+                fadeIn(tween(1))
+            } else {
+                fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                    expandVertically(tween(220, easing = FastOutSlowInEasing))
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(1))
+            } else {
+                fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(tween(220, easing = FastOutSlowInEasing))
+            },
+            label = "compactTopicSuggestions",
         ) {
             val trayShape = RoundedCornerShape(16.dp)
             Row(
@@ -3495,34 +3542,56 @@ private fun TopicInputCard(
         )
 
         Spacer(Modifier.height(9.dp))
-        Row(
-            modifier = Modifier.semantics {
-                validationMessage?.let { contentDescription = it }
-            },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = when {
-                    validationMessage != null -> Icons.Filled.ErrorOutline
-                    topic.isBlank() -> Icons.Filled.Shuffle
-                    else -> Icons.Filled.CheckCircle
-                },
-                contentDescription = null,
-                tint = if (validationMessage != null) darkError else NazoOnDarkCardMuted,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = validationMessage ?: if (topic.isBlank()) {
-                    "Leave blank for a mixed challenge"
+        AnimatedContent(
+            targetState = validationMessage,
+            transitionSpec = {
+                val contentTransition = if (reduceMotion) {
+                    fadeIn(tween(1)) togetherWith fadeOut(tween(1))
                 } else {
-                    "Your challenge will center on this focus"
+                    (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 5 })
+                        .togetherWith(
+                            fadeOut(tween(140, easing = FastOutSlowInEasing)) +
+                                slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { -it / 5 },
+                        )
+                }
+                contentTransition.using(
+                    SizeTransform(clip = false) { _, _ ->
+                        if (reduceMotion) snap() else tween(220, easing = FastOutSlowInEasing)
+                    },
+                )
+            },
+            label = "classicTopicValidationCopy",
+        ) { message ->
+            Row(
+                modifier = Modifier.semantics {
+                    message?.let { contentDescription = it }
                 },
-                style = MaterialTheme.typography.labelMedium,
-                color = if (validationMessage != null) darkError else NazoOnDarkCardMuted,
-                fontWeight = if (validationMessage != null) FontWeight.SemiBold else FontWeight.Medium,
-                modifier = Modifier.weight(1f),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = when {
+                        message != null -> Icons.Filled.ErrorOutline
+                        topic.isBlank() -> Icons.Filled.Shuffle
+                        else -> Icons.Filled.CheckCircle
+                    },
+                    contentDescription = null,
+                    tint = if (message != null) darkError else NazoOnDarkCardMuted,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = message ?: if (topic.isBlank()) {
+                        "Leave blank for a mixed challenge"
+                    } else {
+                        "Your challenge will center on this focus"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (message != null) darkError else NazoOnDarkCardMuted,
+                    fontWeight = if (message != null) FontWeight.SemiBold else FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -3592,61 +3661,89 @@ private fun TopicInputCard(
     }
 }
 
+private enum class TopicStatusBadgeState { Invalid, Ready, Optional }
+
 @Composable
 private fun TopicStatusBadge(ready: Boolean, invalid: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(
-                when {
-                    invalid -> Color(0xFFFFB4AB).copy(alpha = 0.14f)
-                    ready -> NazoOnDarkCard.copy(alpha = 0.14f)
-                    else -> NazoOnDarkCard.copy(alpha = 0.08f)
+    val reduceMotion = rememberSystemReduceMotion()
+    val state = when {
+        invalid -> TopicStatusBadgeState.Invalid
+        ready -> TopicStatusBadgeState.Ready
+        else -> TopicStatusBadgeState.Optional
+    }
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = {
+            val contentTransition = if (reduceMotion) {
+                fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+            } else {
+                fadeIn(tween(160, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(130, easing = FastOutSlowInEasing))
+            }
+            contentTransition.using(
+                SizeTransform(clip = false) { _, _ ->
+                    if (reduceMotion) snap() else tween(190, easing = FastOutSlowInEasing)
                 },
             )
-            .border(
-                1.dp,
-                when {
-                    invalid -> Color(0xFFFFB4AB).copy(alpha = 0.30f)
-                    ready -> NazoOnDarkCard.copy(alpha = 0.24f)
-                    else -> NazoOnDarkCard.copy(alpha = 0.12f)
+        },
+        label = "topicStatusBadge",
+    ) { current ->
+        val error = current == TopicStatusBadgeState.Invalid
+        val isReady = current == TopicStatusBadgeState.Ready
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(
+                    when {
+                        error -> Color(0xFFFFB4AB).copy(alpha = 0.14f)
+                        isReady -> NazoOnDarkCard.copy(alpha = 0.14f)
+                        else -> NazoOnDarkCard.copy(alpha = 0.08f)
+                    },
+                )
+                .border(
+                    1.dp,
+                    when {
+                        error -> Color(0xFFFFB4AB).copy(alpha = 0.30f)
+                        isReady -> NazoOnDarkCard.copy(alpha = 0.24f)
+                        else -> NazoOnDarkCard.copy(alpha = 0.12f)
+                    },
+                    RoundedCornerShape(50),
+                )
+                .padding(horizontal = 9.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = when {
+                    error -> Icons.Filled.ErrorOutline
+                    isReady -> Icons.Filled.Check
+                    else -> Icons.Filled.Edit
                 },
-                RoundedCornerShape(50),
+                contentDescription = null,
+                tint = when {
+                    error -> Color(0xFFFFB4AB)
+                    isReady -> NazoOnDarkCard
+                    else -> NazoOnDarkCardMuted
+                },
+                modifier = Modifier.size(13.dp),
             )
-            .padding(horizontal = 9.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = when {
-                invalid -> Icons.Filled.ErrorOutline
-                ready -> Icons.Filled.Check
-                else -> Icons.Filled.Edit
-            },
-            contentDescription = null,
-            tint = when {
-                invalid -> Color(0xFFFFB4AB)
-                ready -> NazoOnDarkCard
-                else -> NazoOnDarkCardMuted
-            },
-            modifier = Modifier.size(13.dp),
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = when {
-                invalid -> "FIX TOPIC"
-                ready -> "READY"
-                else -> "OPTIONAL"
-            },
-            style = MaterialTheme.typography.labelSmall,
-            color = when {
-                invalid -> Color(0xFFFFB4AB)
-                ready -> NazoOnDarkCard
-                else -> NazoOnDarkCardMuted
-            },
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.7.sp,
-            maxLines = 1,
-        )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = when {
+                    error -> "FIX TOPIC"
+                    isReady -> "READY"
+                    else -> "OPTIONAL"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = when {
+                    error -> Color(0xFFFFB4AB)
+                    isReady -> NazoOnDarkCard
+                    else -> NazoOnDarkCardMuted
+                },
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -4795,6 +4892,13 @@ private fun GenerateButton(
         animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
         label = "generate_press_elevation",
     )
+    val enabledAlpha by animateFloatAsState(
+        targetValue = if (enabled) 1f else 0.72f,
+        animationSpec = if (reduceMotion) snap() else {
+            tween(durationMillis = 180, easing = FastOutSlowInEasing)
+        },
+        label = "generate_enabled_alpha",
+    )
 
     // Idle sheen: a soft highlight that travels left-to-right on a long loop,
     // with a pause between sweeps so it reads as a gentle shine, not a spinner.
@@ -4833,7 +4937,7 @@ private fun GenerateButton(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = if (enabled) 1f else 0.72f
+                alpha = enabledAlpha
             }
             .shadow(
                 elevation = elevation,

@@ -103,7 +103,7 @@ Build these in order because they form one clear journey from launch to learning
 57. **Unified gameplay header** — **P1 · M** — Standardize close, progress, score, timer, player, and mode hierarchy.
 58. **Results action hierarchy** — **P1 · S** — Make Rematch, Practice misses, Review, and Home visually unambiguous.
 59. **Large-screen gameplay frame** — **P2 · M** — Constrain reading width while using side space for progress and mode information.
-60. **Setup validation in place** — **P1 · S** — Explain unavailable topics/providers beside the relevant control before a launch fails. **Implemented with one deterministic Home preflight shared by the focused and Classic layouts: AI-only/provider-required modes explain missing connectivity, keys, or models beside provider status; every local-bank route marks unsupported typed topics at the field, offers suggested or mixed recovery, and disables launch until the setup is valid.**
+60. **Setup validation in place** — **P1 · S** — Explain unavailable topics/providers beside the relevant control before a launch fails. **Implemented with one deterministic Home preflight shared by the focused and Classic layouts: AI-only/provider-required modes explain missing connectivity, keys, or models beside provider status; every local-bank route marks unsupported typed topics at the field, offers suggested or mixed recovery, and disables launch until the setup is valid; retained-content fade/size transitions keep validation entry and recovery smooth without overriding Remove animations.**
 61. **Searchable settings** — **P3 · M** — Find appearance, sound, provider, backup, and accessibility options by name.
 
 ## Logic and technical quality
