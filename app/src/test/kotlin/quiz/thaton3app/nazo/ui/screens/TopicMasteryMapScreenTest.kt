@@ -10,6 +10,14 @@ import quiz.thaton3app.nazo.data.topicMasteryMap
 class TopicMasteryMapScreenTest {
 
     @Test
+    fun filterTransitionStaggerIsShortBoundedAndRemovedWithReducedMotion() {
+        assertEquals(0, masteryMapItemStaggerDelayMillis(index = 0, reduceMotion = false))
+        assertEquals(84, masteryMapItemStaggerDelayMillis(index = 3, reduceMotion = false))
+        assertEquals(140, masteryMapItemStaggerDelayMillis(index = 50, reduceMotion = false))
+        assertEquals(0, masteryMapItemStaggerDelayMillis(index = 3, reduceMotion = true))
+    }
+
+    @Test
     fun filtersCombineStatusAndCaseInsensitiveTopicSearch() {
         val map = topicMasteryMap(
             listOf(

@@ -9,7 +9,7 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
-- **Added** — The new **Topic Mastery Map**, opened from Statistics, turns durable accuracy, recent direction, repetition, and Confidence Mode evidence into an action-first view of every tracked subject. Search or filter by Strong, Improving, Building, and Needs practice, inspect the evidence behind each signal, follow a recommended next topic, and launch a five-question Adaptive practice run in one tap. Topic identities now remain stable when an AI provider changes only capitalization or whitespace between games.
+- **Added** — The new **Topic Mastery Map**, opened from Statistics, turns durable accuracy, recent direction, repetition, and Confidence Mode evidence into an action-first view of every tracked subject. Search or filter by Strong, Improving, Building, and Needs practice with smoothly settling topic cards and a crossfading result summary, inspect the evidence behind each signal, follow a recommended next topic, and launch a five-question Adaptive practice run in one tap. Topic identities now remain stable when an AI provider changes only capitalization or whitespace between games, and Android’s Remove animations setting keeps every map transition still.
 
 - **Improved** — Replay-first Results now pair their rematch action with an explicit **Back to Home** button in Survival, Sudden Death, Confidence, Category Climb, Reverse Quiz, Blitz, and curated Challenge Packs, so returning Home never depends on knowing the system back gesture.
 

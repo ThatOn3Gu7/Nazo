@@ -1,5 +1,9 @@
 package quiz.thaton3app.nazo.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -93,6 +98,11 @@ private val masteryMapFilters = listOf(
     MasteryMapFilter("Strong", TopicMasteryStatus.Strong),
 )
 
+internal fun masteryMapItemStaggerDelayMillis(
+    index: Int,
+    reduceMotion: Boolean,
+): Int = if (reduceMotion) 0 else index.coerceIn(0, 5) * 28
+
 internal fun visibleMasteryTopics(
     map: TopicMasteryMap,
     status: TopicMasteryStatus?,
@@ -122,6 +132,9 @@ fun TopicMasteryMapScreen(
     val visibleTopics = remember(map, selectedStatus, query) {
         visibleMasteryTopics(map, selectedStatus, query)
     }
+    val selectedFilterLabel = masteryMapFilters.first { it.status == selectedStatus }.label
+    val resultSummary = "$selectedFilterLabel • ${visibleTopics.size} " +
+        if (visibleTopics.size == 1) "topic" else "topics"
 
     Box(
         modifier = Modifier
@@ -235,28 +248,91 @@ fun TopicMasteryMapScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(7.dp))
+                AnimatedContent(
+                    targetState = resultSummary,
+                    transitionSpec = {
+                        fadeIn(tween(if (reduceMotion) 0 else 170)) togetherWith
+                            fadeOut(tween(if (reduceMotion) 0 else 100))
+                    },
+                    label = "masteryFilterSummary",
+                ) { summary ->
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NazoTextSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
             }
 
             if (visibleTopics.isEmpty()) {
-                item {
-                    NoMatchingTopicsCard()
-                    Spacer(Modifier.height(16.dp))
+                item(key = "no-matching-topics") {
+                    Column(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = if (reduceMotion) null else tween(180),
+                            placementSpec = if (reduceMotion) null else tween(
+                                durationMillis = 280,
+                                easing = FastOutSlowInEasing,
+                            ),
+                            fadeOutSpec = if (reduceMotion) null else tween(120),
+                        ),
+                    ) {
+                        NoMatchingTopicsCard()
+                        Spacer(Modifier.height(16.dp))
+                    }
                 }
             } else {
-                items(visibleTopics, key = { it.topic }) { topic ->
-                    MasteryTopicCard(
-                        topic = topic,
-                        animate = !reduceMotion,
-                        onPractice = { onPracticeTopic(topic.topic) },
-                    )
-                    Spacer(Modifier.height(12.dp))
+                itemsIndexed(
+                    items = visibleTopics,
+                    key = { _, topic -> topic.topic },
+                ) { index, topic ->
+                    // Stable topic keys let LazyColumn animate retained cards
+                    // into their new positions while filtered cards settle in
+                    // with a short, bounded stagger. Remove Animations opts out
+                    // of every fade and placement movement.
+                    Column(
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = if (reduceMotion) null else tween(
+                                durationMillis = 190,
+                                delayMillis = masteryMapItemStaggerDelayMillis(index, reduceMotion),
+                                easing = FastOutSlowInEasing,
+                            ),
+                            placementSpec = if (reduceMotion) null else tween(
+                                durationMillis = 300,
+                                easing = FastOutSlowInEasing,
+                            ),
+                            fadeOutSpec = if (reduceMotion) null else tween(
+                                durationMillis = 130,
+                            ),
+                        ),
+                    ) {
+                        MasteryTopicCard(
+                            topic = topic,
+                            animate = !reduceMotion,
+                            onPractice = { onPracticeTopic(topic.topic) },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
                 }
             }
 
-            item {
-                Spacer(Modifier.height(4.dp))
-                MasteryMethodCard()
+            item(key = "mastery-method") {
+                Column(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = null,
+                        placementSpec = if (reduceMotion) null else tween(
+                            durationMillis = 300,
+                            easing = FastOutSlowInEasing,
+                        ),
+                        fadeOutSpec = null,
+                    ),
+                ) {
+                    Spacer(Modifier.height(4.dp))
+                    MasteryMethodCard()
+                }
             }
         }
     }
