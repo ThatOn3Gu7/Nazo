@@ -12,8 +12,14 @@ import quiz.thaton3app.nazo.ui.mode.NazoMode
 class HomeModeControlsTest {
 
     @Test
+    fun modeSignaturesKeepArtworkInsetFromBothContainerEdges() {
+        assertTrue(MODE_SIGNATURE_HORIZONTAL_INSET_DP >= 8)
+    }
+
+    @Test
     fun eachModeGetsTheExpectedCountControls() {
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.QUIZ))
+        assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.CATEGORY_CLIMB))
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.CONFIDENCE))
         assertEquals(HomeCountControls.Questions, homeCountControls(NazoMode.VERSUS))
         assertEquals(HomeCountControls.Rounds, homeCountControls(NazoMode.GUESSING))
@@ -26,6 +32,7 @@ class HomeModeControlsTest {
     fun portalBelongsToKnownLocalBankLaunchesOnly() {
         // Offline question modes can reveal ready local content directly.
         assertTrue(homeLaunchUsesPortal(NazoMode.QUIZ, offline = true))
+        assertTrue(homeLaunchUsesPortal(NazoMode.CATEGORY_CLIMB, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = true))
         assertTrue(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = true))
@@ -34,6 +41,7 @@ class HomeModeControlsTest {
         // Their online path may need AI Loading, which is already the correct
         // and informative destination; never queue the portal in front of it.
         assertFalse(homeLaunchUsesPortal(NazoMode.QUIZ, offline = false))
+        assertFalse(homeLaunchUsesPortal(NazoMode.CATEGORY_CLIMB, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SURVIVAL, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.SUDDEN_DEATH, offline = false))
         assertFalse(homeLaunchUsesPortal(NazoMode.CONFIDENCE, offline = false))
@@ -117,6 +125,16 @@ class HomeModeControlsTest {
             homeCollectionSetup("Naruto", NazoMode.CONFIDENCE, Difficulty.HARD, 10, 3).amount,
         )
         assertEquals(
+            15,
+            homeCollectionSetup(
+                "Shonen",
+                NazoMode.CATEGORY_CLIMB,
+                Difficulty.MEDIUM,
+                15,
+                3,
+            ).amount,
+        )
+        assertEquals(
             5,
             homeCollectionSetup("Luffy", NazoMode.GUESSING, Difficulty.EASY, 15, 5).amount,
         )
@@ -138,6 +156,10 @@ class HomeModeControlsTest {
 
         assertEquals("Mixed anime", quizCollectionHeadline(collection("QUIZ", 10)))
         assertEquals("Quiz • Medium • 10 questions", quizCollectionDetail(collection("QUIZ", 10)))
+        assertEquals(
+            "Category Climb • 10 questions",
+            quizCollectionDetail(collection("CATEGORY_CLIMB", 10)),
+        )
         assertEquals(
             "Confidence • Medium • 5 questions",
             quizCollectionDetail(collection("CONFIDENCE", 5)),

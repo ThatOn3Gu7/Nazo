@@ -110,6 +110,7 @@ internal fun quizResultEyebrow(daily: Boolean, modeLabel: String?): String = whe
     modeLabel == "Survival" -> "SURVIVAL REPORT"
     modeLabel == "Sudden Death" -> "SUDDEN DEATH REPORT"
     modeLabel == "Confidence" -> "CONFIDENCE REPORT"
+    modeLabel == "Category Climb" -> "CATEGORY CLIMB"
     modeLabel == "Blitz" -> "60-SECOND REPORT"
     modeLabel == "Challenge Pack" -> "CURATED PACK REPORT"
     else -> "FOCUSED QUIZ"
@@ -125,6 +126,7 @@ internal fun quizResultHeading(
     modeLabel == "Survival" -> "Run over — you survived $score!"
     modeLabel == "Sudden Death" -> "One strike. $score cleared."
     modeLabel == "Confidence" -> "What you knew, revealed"
+    modeLabel == "Category Climb" -> "Specialist tier reached"
     modeLabel == "Blitz" -> "Time's up!"
     modeLabel == "Challenge Pack" -> "Challenge Pack Complete"
     difficulty == "Practice" -> "Practice Complete"
@@ -137,6 +139,7 @@ internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean 
         "Survival",
         "Sudden Death",
         "Confidence",
+        "Category Climb",
         "Blitz",
         "Challenge Pack",
     )
@@ -149,6 +152,7 @@ internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String =
     modeLabel == "Survival" -> "Try Survival Again"
     modeLabel == "Sudden Death" -> "Risk Another Run"
     modeLabel == "Confidence" -> "Try Confidence Again"
+    modeLabel == "Category Climb" -> "Climb Again"
     modeLabel == "Blitz" -> "Run Another Blitz"
     modeLabel == "Challenge Pack" -> "Replay This Pack"
     else -> "Back to Home"
@@ -376,6 +380,8 @@ fun QuizCompleteScreen(
                                             "Best clean streak: $bestPercent correct"
                                         modeLabel == "Confidence" ->
                                             "Best Confidence accuracy: $bestPercent%"
+                                        modeLabel == "Category Climb" ->
+                                            "Best Category Climb accuracy: $bestPercent%"
                                         modeLabel == "Blitz" -> "Best blitz: $bestPercent correct"
                                         modeLabel == "Challenge Pack" -> "Previous pack best: $bestPercent%"
                                         else -> "Personal best on $difficulty: $bestPercent%"
@@ -653,8 +659,11 @@ private fun ResultBreakdownChapter(
             enter = fadeIn(tween(if (motionAllowed) 180 else 1)),
         ) {
             Text(
-                text = if (daily) "LADDER BREAKDOWN • 3 STAGES"
-                else "RUN BREAKDOWN • ${difficulty.uppercase()}",
+                text = when {
+                    daily -> "LADDER BREAKDOWN • 3 STAGES"
+                    modeLabel == "Category Climb" -> "CLIMB BREAKDOWN • 4 TIERS"
+                    else -> "RUN BREAKDOWN • ${difficulty.uppercase()}"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoTextSecondary,
                 fontWeight = FontWeight.Bold,
@@ -978,6 +987,11 @@ private fun ScoreCardContent(
                 "You spotted a real gap before the reveal. Use the explanation to close it."
             else -> "Your confidence and correctness moved together cleanly."
         }
+        "Category Climb" -> when {
+            accuracy >= 90 -> "You owned the theme from familiar ground to its deepest specialist tier."
+            accuracy >= 70 -> "Strong climb — the specialist tier exposed only a few gaps."
+            else -> "You reached the summit. Review the deep cuts, then climb this theme again."
+        }
         "Blitz" -> when {
             score >= 12 -> "Fast and accurate — you found a strong rhythm against the clock."
             score >= 6 -> "Good pace. Quicker decisions will open up the next sprint."
@@ -995,6 +1009,7 @@ private fun ScoreCardContent(
         "Survival" -> Icons.Outlined.LocalFireDepartment
         "Sudden Death" -> Icons.Outlined.HeartBroken
         "Confidence" -> Icons.Outlined.PsychologyAlt
+        "Category Climb" -> Icons.Outlined.TrendingUp
         "Blitz" -> Icons.Outlined.Bolt
         else -> if (isSuccess) Icons.Outlined.EmojiEvents else Icons.Outlined.FitnessCenter
     }

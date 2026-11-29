@@ -130,6 +130,28 @@ class ShareResultCardContentTest {
     }
 
     @Test
+    fun categoryClimbCardUsesOnlyFixedTierVocabulary() {
+        val privateInput = "Private Theme user@example.com"
+        val card = ShareResultCardContent.quiz(
+            score = 8,
+            totalQuestions = 10,
+            elapsedMillis = 70_000,
+            difficulty = privateInput,
+            daily = false,
+            modeLabel = "Category Climb",
+        )
+        val visibleText = (card.stats.flatMap { listOf(it.label, it.value) } +
+            listOf(card.eyebrow, card.heading, card.shareText)).joinToString(" ")
+
+        assertEquals("CATEGORY CLIMB", card.eyebrow)
+        assertEquals("80%", card.headline)
+        assertEquals(ShareResultCardStat("Path", "Broad → Specialist"), card.stats[1])
+        assertEquals(ShareResultCardStat("Tiers", "4 cleared"), card.stats[2])
+        assertFalse(visibleText.contains(privateInput))
+        assertFalse(visibleText.contains("user@example.com"))
+    }
+
+    @Test
     fun adaptiveCardSharesOnlyItsKnownFinalTier() {
         val card = ShareResultCardContent.quiz(
             score = 3,

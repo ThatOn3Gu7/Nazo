@@ -87,6 +87,7 @@ import quiz.thaton3app.nazo.data.AdaptiveAttempt
 import quiz.thaton3app.nazo.data.AdaptiveDifficulty
 import quiz.thaton3app.nazo.data.AdaptiveQuizState
 import quiz.thaton3app.nazo.data.BossQuestion
+import quiz.thaton3app.nazo.data.CategoryClimb
 import quiz.thaton3app.nazo.data.LocalQuestionBank
 import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceResponse
@@ -486,6 +487,8 @@ private data class GenerationRequest(
     val model: String,
     /** Null for ordinary mode decks; otherwise the reserved final question's tier. */
     val finaleDifficulty: String? = null,
+    /** Requests and preserves a broad-to-specialist four-tier deck. */
+    val categoryClimb: Boolean = false,
     /** True when this request is the automatic one-shot retry with another model. */
     val isFallback: Boolean = false,
     val fallbackFromModel: String? = null,
@@ -1198,10 +1201,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var adaptiveQuizState by remember {
         mutableStateOf(restoredQuiz?.adaptiveState ?: AdaptiveQuizState())
     }
+    // Question-based modes share one play flow and persist this discriminator.
+    var quizMode by remember { mutableStateOf(restoredQuiz?.mode ?: "normal") }
     var bossEnabled by remember { mutableStateOf(restoredQuiz?.bossEnabled ?: false) }
     fun activeQuestionDifficulty(): String = when {
         BossQuestion.isFinale(bossEnabled, currentQuestionIndex, questions.size) ->
             questions.getOrNull(currentQuestionIndex)?.difficulty ?: quizDifficulty
+        quizMode == CategoryClimb.MODE ->
+            questions.getOrNull(currentQuestionIndex)?.difficulty
+                ?: CategoryClimb.tierForQuestion(currentQuestionIndex, questions.size).difficulty.label
         AdaptiveDifficulty.isAdaptive(quizDifficulty) ->
             questions.getOrNull(currentQuestionIndex)?.difficulty ?: adaptiveQuizState.tier.label
         else -> quizDifficulty
@@ -1274,8 +1282,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var lastProgressionReward by remember { mutableStateOf<ProgressionReward?>(null) }
 
     // ---- Question-based game modes (share the quiz screen/flow) ----
-    // "normal" (incl. daily & practice) | "survival" | "blitz" | "versus".
-    var quizMode by remember { mutableStateOf(restoredQuiz?.mode ?: "normal") }
+    // Finite Quiz/Confidence/Category Climb and endless/timed/party variants.
     // Survival: 3 lives; the run ends on the 3rd wrong answer. Batches of 5
     // keep getting appended (AI when available, local bank otherwise).
     var survivalWrongs by remember { mutableIntStateOf(restoredQuiz?.survivalWrongs ?: 0) }
@@ -1444,10 +1451,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // bank, prefer questions the player hasn't answered this launch OR
         // in the recent past, and only top up with seen ones when the pool
         // is exhausted — a small topic must still fill a full quiz.
-        val pool = if (AdaptiveDifficulty.isAdaptive(difficulty)) {
-            LocalQuestionBank.getAdaptiveQuestions(count * 4, topic)
-        } else {
-            LocalQuestionBank.getQuestions(count * 4, topic, difficulty)
+        val pool = when {
+            quizMode == CategoryClimb.MODE -> {
+                val candidates = LocalQuestionBank.getAdaptiveQuestions(count * 12, topic)
+                if (topic.isBlank()) CategoryClimb.singleThemeCandidates(candidates) else candidates
+            }
+            AdaptiveDifficulty.isAdaptive(difficulty) ->
+                LocalQuestionBank.getAdaptiveQuestions(count * 4, topic)
+            else -> LocalQuestionBank.getQuestions(count * 4, topic, difficulty)
         }
         if (pool.isEmpty()) {
             offlineDialogMode = null
@@ -1467,15 +1478,25 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         } else {
             emptyList()
         }
-        val selected = BossQuestion.buildLocalDeck(
-            regularCandidates = unseenFirst(pool),
-            bossCandidates = unseenFirst(bossPool),
-            count = count,
-            enabled = bossEnabled,
-            difficulty = difficulty,
-            adaptiveTarget = adaptiveQuizState.tier,
-        )
-        questions = if (AdaptiveDifficulty.isAdaptive(difficulty)) {
+        val selected = if (quizMode == CategoryClimb.MODE) {
+            val fresh = pool.filterNot {
+                SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+            }
+            CategoryClimb.arrangeDeck(
+                candidates = if (fresh.size >= count) fresh else unseenFirst(pool),
+                count = count,
+            )
+        } else {
+            BossQuestion.buildLocalDeck(
+                regularCandidates = unseenFirst(pool),
+                bossCandidates = unseenFirst(bossPool),
+                count = count,
+                enabled = bossEnabled,
+                difficulty = difficulty,
+                adaptiveTarget = adaptiveQuizState.tier,
+            )
+        }
+        questions = if (quizMode != CategoryClimb.MODE && AdaptiveDifficulty.isAdaptive(difficulty)) {
             AdaptiveDifficulty.prioritizeNextQuestion(
                 questions = selected,
                 answeredQuestionIndex = -1,
@@ -1509,6 +1530,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             req.difficulty,
             req.count,
             req.finaleDifficulty,
+            req.categoryClimb,
         )
         // Skip the cache when this exact set was already answered this session — otherwise the
         // user keeps getting the same questions. Fall through to a fresh API call instead.
@@ -1517,14 +1539,20 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 // Unseen questions first — a cached set may partially overlap
                 // with an abandoned run from earlier this session.
                 val (seen, fresh) = cached.partition { SessionMemory.isQuestionSeen(it.text) }
-                val selected = BossQuestion.arrangeGeneratedDeck(
-                    candidates = (fresh + seen).take(cached.size).map { it.withShuffledOptions() },
-                    enabled = req.finaleDifficulty != null,
-                    difficulty = req.difficulty,
-                    adaptiveTarget = adaptiveQuizState.tier,
-                    preferredFinalIdentity = cached.lastOrNull()?.identity,
-                )
-                questions = if (AdaptiveDifficulty.isAdaptive(req.difficulty)) {
+                val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
+                val shuffled = prioritized.take(cached.size).map { it.withShuffledOptions() }
+                val selected = if (req.categoryClimb) {
+                    CategoryClimb.arrangeDeck(shuffled, req.count)
+                } else {
+                    BossQuestion.arrangeGeneratedDeck(
+                        candidates = shuffled,
+                        enabled = req.finaleDifficulty != null,
+                        difficulty = req.difficulty,
+                        adaptiveTarget = adaptiveQuizState.tier,
+                        preferredFinalIdentity = cached.lastOrNull()?.identity,
+                    )
+                }
+                questions = if (!req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)) {
                     AdaptiveDifficulty.prioritizeNextQuestion(
                         questions = selected,
                         answeredQuestionIndex = -1,
@@ -1586,6 +1614,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 avoidQuestions = (questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList())
                     .distinct().takeLast(40),
                 finaleDifficulty = req.finaleDifficulty,
+                categoryClimb = req.categoryClimb,
             )
                 .onSuccess { qs ->
                     if (token != generationToken) return@onSuccess
@@ -1597,14 +1626,20 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     // Belt and braces: even with the prompt avoid list, put any
                     // question the player already answered this session last.
                     val (seen, fresh) = qs.partition { SessionMemory.isQuestionSeen(it.text) }
-                    val selected = BossQuestion.arrangeGeneratedDeck(
-                        candidates = (fresh + seen).take(qs.size).map { it.withShuffledOptions() },
-                        enabled = req.finaleDifficulty != null,
-                        difficulty = req.difficulty,
-                        adaptiveTarget = adaptiveQuizState.tier,
-                        preferredFinalIdentity = qs.lastOrNull()?.identity,
-                    )
-                    questions = if (AdaptiveDifficulty.isAdaptive(req.difficulty)) {
+                    val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
+                    val shuffled = prioritized.take(qs.size).map { it.withShuffledOptions() }
+                    val selected = if (req.categoryClimb) {
+                        CategoryClimb.arrangeDeck(shuffled, req.count)
+                    } else {
+                        BossQuestion.arrangeGeneratedDeck(
+                            candidates = shuffled,
+                            enabled = req.finaleDifficulty != null,
+                            difficulty = req.difficulty,
+                            adaptiveTarget = adaptiveQuizState.tier,
+                            preferredFinalIdentity = qs.lastOrNull()?.identity,
+                        )
+                    }
+                    questions = if (!req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)) {
                         AdaptiveDifficulty.prioritizeNextQuestion(
                             questions = selected,
                             answeredQuestionIndex = -1,
@@ -1795,6 +1830,47 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         } else {
             // User is online, but no API key is set up. Show non-dismissible AI missing dialog.
             pendingQuizRequest = Triple(topic, difficulty, count)
+            showAiMissingDialog = true
+        }
+    }
+
+    fun startCategoryClimb(topic: String, count: Int) {
+        themePrefs.lastMode = NazoMode.CATEGORY_CLIMB.name
+        clearChallengePack()
+        clearFriendlyRival()
+        isDailyQuiz = false
+        quizMode = CategoryClimb.MODE
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = CategoryClimb.LABEL
+        restartQuizClock()
+        val generationDifficulty = "Adaptive"
+        if (isOfflineMode) {
+            runLocal(topic, generationDifficulty, count)
+            return
+        }
+        if (networkOffline) {
+            offlineDialogMode = StartupMode.OFFLINE
+            runLocal(topic, generationDifficulty, count)
+            return
+        }
+        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
+        val key = provider?.let { apiKeyStore.getKey(it) }
+        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
+        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
+            val request = GenerationRequest(
+                topic = topic,
+                difficulty = generationDifficulty,
+                count = count,
+                provider = provider,
+                key = key,
+                model = model,
+                categoryClimb = true,
+            )
+            generationRequest = request
+            launchGeneration(request)
+        } else {
+            pendingQuizRequest = Triple(topic, generationDifficulty, count)
             showAiMissingDialog = true
         }
     }
@@ -2366,6 +2442,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         it.difficulty,
                         it.count,
                         it.finaleDifficulty,
+                        it.categoryClimb,
                     )
                 }
             }
@@ -2414,6 +2491,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     quizPrevBest = recordsStore.confidenceBestPercent(finishedDifficulty)
                     quizNewRecord = recordsStore.submitConfidence(
                         finishedDifficulty,
+                        score,
+                        finishedQuestions.size,
+                    )
+                } else if (quizMode == CategoryClimb.MODE) {
+                    quizPrevBest = recordsStore.categoryClimbBestPercent()
+                    quizNewRecord = recordsStore.submitCategoryClimb(
                         score,
                         finishedQuestions.size,
                     )
@@ -3072,6 +3155,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onStartSuddenDeath = { topic, difficulty ->
                             startSuddenDeath(topic, difficulty)
                         },
+                        onStartCategoryClimb = { topic, count ->
+                            startCategoryClimb(topic, count)
+                        },
                         onStartConfidence = { topic, difficulty, count ->
                             startConfidence(topic, difficulty, count)
                         },
@@ -3450,6 +3536,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         suddenDeath = quizMode == SuddenDeath.MODE,
                         confidenceMode = quizMode == ConfidenceMode.MODE,
+                        categoryClimb = quizMode == CategoryClimb.MODE,
                         playerLabel = if (quizMode == "versus") "P$versusStage" else null,
                         daily = isDailyQuiz,
                         blitzDeadlineMs = if (quizMode == "blitz") blitzDeadline else null,
@@ -3552,6 +3639,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             "survival", "survival-done" -> "Survival"
                             SuddenDeath.MODE, SuddenDeath.DONE_MODE -> SuddenDeath.LABEL
                             ConfidenceMode.MODE -> ConfidenceMode.LABEL
+                            CategoryClimb.MODE -> CategoryClimb.LABEL
                             "blitz", "blitz-done" -> "Blitz"
                             else -> "Challenge Pack".takeIf { activeChallengePackId != null }
                         },
@@ -3568,6 +3656,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                     startSuddenDeath(homeTopic, quizDifficulty)
                                 ConfidenceMode.MODE ->
                                     startConfidence(homeTopic, quizDifficulty, questions.size)
+                                CategoryClimb.MODE ->
+                                    startCategoryClimb(homeTopic, questions.size)
                                 "blitz", "blitz-done" ->
                                     startBlitz(homeTopic, homeDifficultyForMode(
                                         NazoMode.BLITZ,

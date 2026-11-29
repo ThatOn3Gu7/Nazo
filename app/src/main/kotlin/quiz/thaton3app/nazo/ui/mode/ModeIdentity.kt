@@ -1,8 +1,9 @@
 package quiz.thaton3app.nazo.ui.mode
 
-/** The seven play experiences exposed from Home. */
+/** The play experiences exposed from Home. */
 enum class NazoMode(val label: String) {
     QUIZ("Quiz"),
+    CATEGORY_CLIMB("Category Climb"),
     GUESSING("Guessing Game"),
     SURVIVAL("Survival"),
     SUDDEN_DEATH("Sudden Death"),
@@ -31,6 +32,12 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
         headline = "A calm test of what you know",
         description = "Polished questions, clear progress, and time to think.",
         cues = listOf("Clear progress", "Explanations"),
+    )
+    NazoMode.CATEGORY_CLIMB -> ModeIdentitySpec(
+        eyebrow = "BROAD TO SPECIALIST",
+        headline = "Climb four tiers of one theme",
+        description = "Start with familiar facts, then rise into deep specialist knowledge.",
+        cues = listOf("4 themed tiers", "Rising depth"),
     )
     NazoMode.GUESSING -> ModeIdentitySpec(
         eyebrow = "MYSTERY REVEAL",

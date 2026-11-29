@@ -166,6 +166,29 @@ class QuizResultsStoryTest {
     }
 
     @Test
+    fun categoryClimbResultCelebratesTheSummitAndOffersAReplay() {
+        assertEquals(
+            "CATEGORY CLIMB",
+            quizResultEyebrow(daily = false, modeLabel = "Category Climb"),
+        )
+        assertEquals(
+            "Specialist tier reached",
+            quizResultHeading(
+                daily = false,
+                modeLabel = "Category Climb",
+                difficulty = "Category Climb",
+                score = 7,
+            ),
+        )
+        assertFalse(quizResultUsesCountHero("Category Climb"))
+        assertFalse(quizResultReturnsHome(daily = false, modeLabel = "Category Climb"))
+        assertEquals(
+            "Climb Again",
+            quizResultReturnLabel(daily = false, modeLabel = "Category Climb"),
+        )
+    }
+
+    @Test
     fun curatedPackResultKeepsItsOwnIdentityAndReplayAction() {
         assertEquals(
             "CURATED PACK REPORT",

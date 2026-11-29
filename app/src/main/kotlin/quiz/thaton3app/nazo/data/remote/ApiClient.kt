@@ -92,6 +92,7 @@ Hard rules:
         count: Int,
         avoidQuestions: List<String> = emptyList(),
         finaleDifficulty: String? = null,
+        categoryClimb: Boolean = false,
     ): Result<List<Question>> = withContext(Dispatchers.IO) {
         runCatching {
             val endpoint = providerById(providerId)
@@ -103,6 +104,7 @@ Hard rules:
                 count = count,
                 avoidQuestions = avoidQuestions,
                 finaleDifficulty = finaleDifficulty,
+                categoryClimb = categoryClimb,
             )
             val url = endpoint.buildUrl(model, apiKey)
 
@@ -137,7 +139,7 @@ Hard rules:
                         raw = content,
                         topic = topic,
                         expectedCount = count,
-                        requestedDifficulty = difficulty,
+                        requestedDifficulty = if (categoryClimb) "Adaptive" else difficulty,
                         finaleDifficulty = finaleDifficulty,
                     )
                     if (questions.isEmpty()) {
@@ -612,13 +614,24 @@ Hard rules:
         language: String = "English",
         avoidQuestions: List<String> = emptyList(),
         finaleDifficulty: String? = null,
+        categoryClimb: Boolean = false,
     ): String {
         val topicLine = if (topic.isNotBlank()) " about \"$topic\"" else " about any popular anime"
         val adaptive = AdaptiveDifficulty.isAdaptive(difficulty)
         val diffLine = if (!adaptive && difficulty.isNotBlank()) " at \"$difficulty\" difficulty" else ""
         return buildString {
             append("Generate $count anime trivia questions$topicLine$diffLine. ")
-            if (adaptive) {
+            if (categoryClimb) {
+                append("This is a four-tier CATEGORY CLIMB. Order the array from broad knowledge to specialist knowledge. ")
+                if (topic.isBlank()) {
+                    append("Choose ONE coherent popular anime or category and keep every question inside that same theme. ")
+                }
+                append("Use roughly equal consecutive sections: Easy BROAD KNOWLEDGE (popular characters, worlds, headline facts), ")
+                append("Medium CORE THEME (central cast, setting, powers, major arcs), Hard DEEP CUTS ")
+                append("(supporting details and specific moments), then Otaku Master SPECIALIST ")
+                append("(obscure lore, chronology, and production knowledge). ")
+                append("Label every item with its real difficulty and keep all questions tied to the requested theme. ")
+            } else if (adaptive) {
                 append("Build a balanced adaptive candidate set across Easy, Medium, Hard, and Otaku Master. ")
                 append("Label every item with its real difficulty so the app can choose the next tier live. ")
             }
@@ -728,7 +741,8 @@ object QuizCache {
         difficulty: String,
         count: Int,
         finaleDifficulty: String? = null,
-    ): String = "$provider:$model:$topic:$difficulty:$count:finale=${finaleDifficulty.orEmpty()}"
+        categoryClimb: Boolean = false,
+    ): String = "$provider:$model:$topic:$difficulty:$count:finale=${finaleDifficulty.orEmpty()}:climb=$categoryClimb"
 
     fun get(key: String): List<Question>? = synchronized(lock) { map[key] }
 

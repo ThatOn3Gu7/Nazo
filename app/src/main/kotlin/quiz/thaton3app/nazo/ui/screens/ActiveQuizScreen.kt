@@ -89,6 +89,7 @@ import kotlinx.coroutines.launch
 import quiz.thaton3app.nazo.challenge.ChallengePack
 import quiz.thaton3app.nazo.daily.DailyLadder
 import quiz.thaton3app.nazo.daily.DailyLadderRail
+import quiz.thaton3app.nazo.data.CategoryClimb
 import quiz.thaton3app.nazo.data.ConfidenceQuestionStage
 import quiz.thaton3app.nazo.data.ConfidenceRating
 import quiz.thaton3app.nazo.data.ConfidenceResponse
@@ -486,6 +487,74 @@ private fun DailyLadderProgressPanel(
 }
 
 @Composable
+private fun CategoryClimbProgressPanel(
+    currentQuestionIndex: Int,
+    totalQuestions: Int,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progress = CategoryClimb.progressForQuestion(currentQuestionIndex, totalQuestions)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NazoPrimary.copy(alpha = 0.08f))
+            .border(1.dp, NazoPrimary.copy(alpha = 0.24f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "TIER ${progress.tierNumber} OF ${progress.totalTiers} · ${progress.tier.title.uppercase()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "${progress.questionInTier}/${progress.questionsInTier}",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoTextSecondary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.height(if (compact) 5.dp else 7.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            CategoryClimb.Tier.entries.forEach { tier ->
+                val reached = tier.ordinal <= progress.tier.ordinal
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (reached) NazoPrimary
+                            else NazoTextSecondary.copy(alpha = 0.18f)
+                        ),
+                )
+            }
+        }
+        if (!compact) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = progress.tier.focus,
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun AdaptiveDifficultyPanel(
     currentDifficulty: String,
     nextDifficulty: String,
@@ -647,6 +716,8 @@ internal fun ActiveQuizScreen(
     suddenDeath: Boolean = false,
     /** Answer first, self-rate before reveal, then persist calibrated mastery evidence. */
     confidenceMode: Boolean = false,
+    /** Four visible tiers that rise from broad facts to specialist knowledge. */
+    categoryClimb: Boolean = false,
     // Versus mode: whose turn it is ("P1" / "P2"), shown as a header badge.
     playerLabel: String? = null,
     // Daily Challenge: a header badge marking the once-a-day run.
@@ -1321,6 +1392,18 @@ internal fun ActiveQuizScreen(
                 Spacer(Modifier.height(chromeGap))
                 DailyLadderProgressPanel(
                     currentQuestionIndex = currentQuestionIndex,
+                    compact = landscape,
+                    modifier = Modifier.questionStageEntrance(
+                        questionIndex = currentQuestionIndex,
+                        layer = QuestionEntranceLayer.Progress,
+                        enabled = stageEntranceActive,
+                    ),
+                )
+            } else if (categoryClimb) {
+                Spacer(Modifier.height(chromeGap))
+                CategoryClimbProgressPanel(
+                    currentQuestionIndex = currentQuestionIndex,
+                    totalQuestions = totalQuestions,
                     compact = landscape,
                     modifier = Modifier.questionStageEntrance(
                         questionIndex = currentQuestionIndex,

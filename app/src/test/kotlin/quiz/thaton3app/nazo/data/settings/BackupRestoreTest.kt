@@ -137,13 +137,14 @@ class BackupRestoreTest {
     }
 
     @Test
-    fun confidenceRecordRoundTripsWithoutTouchingOrdinaryQuizBest() {
+    fun specialModeRecordsRoundTripWithoutTouchingOrdinaryQuizBest() {
         val parsed = BackupRepository.parseAndValidate(
             bundle(
                 stores = mapOf(
                     "nazo_records" to mapOf(
                         "quiz_best_Hard" to tag("int", 80),
                         "confidence_best_Hard" to tag("int", 60),
+                        "category_climb_best" to tag("int", 70),
                     ),
                 ),
             ),
@@ -155,6 +156,7 @@ class BackupRestoreTest {
         val records = RecordsStore(target)
         assertEquals(80, records.quizBestPercent("Hard"))
         assertEquals(60, records.confidenceBestPercent("Hard"))
+        assertEquals(70, records.categoryClimbBestPercent())
     }
 
     @Test

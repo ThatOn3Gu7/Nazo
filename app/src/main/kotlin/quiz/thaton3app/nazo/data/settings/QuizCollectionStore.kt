@@ -13,7 +13,7 @@ data class QuizCollectionSetup(
     val topic: String,
     val mode: String,
     val difficulty: String,
-    /** Questions for Quiz/Confidence/Versus, rounds for Guessing, zero for timed/endless. */
+    /** Questions for finite modes, rounds for Guessing, zero for timed/endless. */
     val amount: Int,
 )
 
@@ -36,6 +36,7 @@ object QuizCollectionPolicy {
 
     private val modes = setOf(
         "QUIZ",
+        "CATEGORY_CLIMB",
         "GUESSING",
         "SURVIVAL",
         "SUDDEN_DEATH",
@@ -48,14 +49,17 @@ object QuizCollectionPolicy {
     fun normalize(setup: QuizCollectionSetup): QuizCollectionSetup {
         val mode = setup.mode.trim().uppercase(Locale.ROOT)
         require(mode in modes) { "Unknown collection mode" }
-        val difficulty = difficulties.firstOrNull {
+        val requestedDifficulty = difficulties.firstOrNull {
             it.equals(setup.difficulty.trim(), ignoreCase = true)
         } ?: throw IllegalArgumentException("Unknown collection difficulty")
-        require(difficulty != "Adaptive" || mode == "QUIZ") {
+        require(requestedDifficulty != "Adaptive" || mode == "QUIZ") {
             "Adaptive collections are Quiz-only"
         }
+        // Category Climb authors its own Easy → Otaku Master path; an invisible
+        // Home difficulty must never create duplicate collection identities.
+        val difficulty = if (mode == "CATEGORY_CLIMB") "Medium" else requestedDifficulty
         val amount = when (mode) {
-            "QUIZ", "CONFIDENCE", "VERSUS" -> setup.amount.also {
+            "QUIZ", "CATEGORY_CLIMB", "CONFIDENCE", "VERSUS" -> setup.amount.also {
                 require(it in setOf(5, 10, 15)) { "Invalid question count" }
             }
             "GUESSING" -> setup.amount.also {

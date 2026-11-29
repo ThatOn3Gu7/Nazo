@@ -45,10 +45,11 @@ class QuizCollectionStoreTest {
     }
 
     @Test
-    fun allSevenModesKeepOnlyTheirMeaningfulLength() {
+    fun allEightModesKeepOnlyTheirMeaningfulLength() {
         val store = QuizCollectionStore(FakeSharedPreferences())
 
         store.save(setup(mode = "QUIZ", amount = 15))
+        store.save(setup(topic = "Shonen", mode = "CATEGORY_CLIMB", amount = 10))
         store.save(setup(topic = "Jujutsu Kaisen", mode = "CONFIDENCE", amount = 10))
         store.save(setup(topic = "Bleach", mode = "VERSUS", amount = 5))
         store.save(setup(topic = "Luffy", mode = "GUESSING", amount = 3))
@@ -58,6 +59,8 @@ class QuizCollectionStoreTest {
 
         val byMode = store.get().associateBy { it.mode }
         assertEquals(15, byMode.getValue("QUIZ").amount)
+        assertEquals(10, byMode.getValue("CATEGORY_CLIMB").amount)
+        assertEquals("Medium", byMode.getValue("CATEGORY_CLIMB").difficulty)
         assertEquals(10, byMode.getValue("CONFIDENCE").amount)
         assertEquals(5, byMode.getValue("VERSUS").amount)
         assertEquals(3, byMode.getValue("GUESSING").amount)
@@ -76,6 +79,9 @@ class QuizCollectionStoreTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             store.save(setup(mode = "CONFIDENCE", difficulty = "Adaptive", amount = 5))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(setup(mode = "CATEGORY_CLIMB", difficulty = "Adaptive", amount = 5))
         }
     }
 

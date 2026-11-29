@@ -99,6 +99,21 @@ class QuizResponseParserTest {
     }
 
     @Test
+    fun categoryClimbUsesADistinctCacheIdentity() {
+        val ordinary = QuizCache.key("provider", "model", topic, "Adaptive", 10)
+        val climb = QuizCache.key(
+            "provider",
+            "model",
+            topic,
+            "Adaptive",
+            10,
+            categoryClimb = true,
+        )
+
+        assertNotEquals(ordinary, climb)
+    }
+
+    @Test
     fun finaleDifficultyOnlyElevatesTheLastGeneratedQuestion() {
         val raw = "[" +
             q(question = "Regular one?", difficulty = "Medium") + "," +

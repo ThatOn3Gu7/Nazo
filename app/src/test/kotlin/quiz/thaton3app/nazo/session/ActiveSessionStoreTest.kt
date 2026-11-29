@@ -10,6 +10,7 @@ import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
 import quiz.thaton3app.nazo.data.AdaptiveQuizState
 import quiz.thaton3app.nazo.data.AdaptiveReason
 import quiz.thaton3app.nazo.data.AdaptiveTier
+import quiz.thaton3app.nazo.data.CategoryClimb
 import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceRating
 import quiz.thaton3app.nazo.data.ConfidenceResponse
@@ -94,6 +95,19 @@ class ActiveSessionStoreTest {
                 shiftCount = 2,
                 reason = AdaptiveReason.StrongPace,
             ),
+        )
+        val store = ActiveSessionStore(FakeSharedPreferences()) { now }
+
+        store.save(original)
+
+        assertEquals(original, store.load())
+    }
+
+    @Test
+    fun categoryClimbRoundTripPreservesItsFiniteTierDeck() {
+        val original = quiz(mode = CategoryClimb.MODE).copy(
+            difficulty = CategoryClimb.LABEL,
+            bossEnabled = false,
         )
         val store = ActiveSessionStore(FakeSharedPreferences()) { now }
 

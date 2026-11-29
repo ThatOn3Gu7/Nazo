@@ -10,6 +10,7 @@ import quiz.thaton3app.nazo.data.AdaptiveDifficulty
 import quiz.thaton3app.nazo.data.AdaptiveQuizState
 import quiz.thaton3app.nazo.data.AdaptiveReason
 import quiz.thaton3app.nazo.data.AdaptiveTier
+import quiz.thaton3app.nazo.data.CategoryClimb
 import quiz.thaton3app.nazo.data.ConfidenceMode
 import quiz.thaton3app.nazo.data.ConfidenceRating
 import quiz.thaton3app.nazo.data.ConfidenceResponse
@@ -327,6 +328,7 @@ internal object ActiveSessionJson {
                 "survival",
                 SuddenDeath.MODE,
                 ConfidenceMode.MODE,
+                CategoryClimb.MODE,
                 "blitz",
                 "versus",
             )
@@ -362,6 +364,12 @@ internal object ActiveSessionJson {
             require(adaptive.strongStreak in 0..1)
             require(adaptive.recentMisses in 0..3)
             require(adaptive.shiftCount in 0..s.questions.size)
+        }
+        if (s.mode == CategoryClimb.MODE) {
+            require(!s.daily && !s.bossEnabled)
+            require(s.difficulty == CategoryClimb.LABEL)
+            require(s.adaptiveState == null && s.rivalSetup == null && s.challengePackId == null)
+            require(s.questions.all { AdaptiveTier.fromLabel(it.difficulty) != null })
         }
         if (s.mode == ConfidenceMode.MODE) {
             require(!s.daily && !s.bossEnabled)

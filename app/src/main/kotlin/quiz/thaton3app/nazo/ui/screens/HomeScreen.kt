@@ -146,7 +146,8 @@ enum class Difficulty(val label: String) {
 internal enum class HomeCountControls { Questions, Rounds, None }
 
 internal fun homeCountControls(mode: NazoMode): HomeCountControls = when (mode) {
-    NazoMode.QUIZ, NazoMode.CONFIDENCE, NazoMode.VERSUS -> HomeCountControls.Questions
+    NazoMode.QUIZ, NazoMode.CATEGORY_CLIMB, NazoMode.CONFIDENCE, NazoMode.VERSUS ->
+        HomeCountControls.Questions
     NazoMode.GUESSING -> HomeCountControls.Rounds
     NazoMode.SURVIVAL, NazoMode.SUDDEN_DEATH, NazoMode.BLITZ -> HomeCountControls.None
 }
@@ -193,6 +194,7 @@ internal fun homeDifficultyForMode(mode: NazoMode, difficulty: Difficulty): Diff
 internal fun homeLaunchUsesPortal(mode: NazoMode, offline: Boolean): Boolean = when (mode) {
     NazoMode.BLITZ -> true // Always local, even while the app is online.
     NazoMode.QUIZ,
+    NazoMode.CATEGORY_CLIMB,
     NazoMode.SURVIVAL,
     NazoMode.SUDDEN_DEATH,
     NazoMode.CONFIDENCE,
@@ -202,6 +204,7 @@ internal fun homeLaunchUsesPortal(mode: NazoMode, offline: Boolean): Boolean = w
 
 internal fun homePrimaryLaunchLabel(mode: NazoMode, offline: Boolean): String = when (mode) {
     NazoMode.GUESSING -> "Start Guessing Game"
+    NazoMode.CATEGORY_CLIMB -> "Start Category Climb"
     NazoMode.SURVIVAL -> "Start Survival Run"
     NazoMode.SUDDEN_DEATH -> "Enter Sudden Death"
     NazoMode.CONFIDENCE -> "Start Confidence Quiz"
@@ -220,6 +223,7 @@ internal fun challengeSummary(
         "$count $noun${if (count == 1) "" else "s"}"
     }
     val detail = when (mode) {
+        NazoMode.CATEGORY_CLIMB -> "4 tiers • ${formatCount(questionCount, "question")}"
         NazoMode.QUIZ, NazoMode.CONFIDENCE, NazoMode.VERSUS ->
             formatCount(questionCount, "question")
         NazoMode.GUESSING -> formatCount(guessingRounds, "round")
@@ -227,7 +231,7 @@ internal fun challengeSummary(
         NazoMode.SUDDEN_DEATH -> "one-life streak"
         NazoMode.BLITZ -> "60-second run"
     }
-    return "${difficulty.label} • $detail"
+    return if (mode == NazoMode.CATEGORY_CLIMB) detail else "${difficulty.label} • $detail"
 }
 
 internal fun homeCollectionSetup(
@@ -239,7 +243,7 @@ internal fun homeCollectionSetup(
 ): QuizCollectionSetup = QuizCollectionSetup(
     topic = topic,
     mode = mode.name,
-    difficulty = difficulty.label,
+    difficulty = if (mode == NazoMode.CATEGORY_CLIMB) Difficulty.MEDIUM.label else difficulty.label,
     amount = when (homeCountControls(mode)) {
         HomeCountControls.Questions -> questionCount
         HomeCountControls.Rounds -> guessingRounds
@@ -253,7 +257,8 @@ internal fun quizCollectionHeadline(collection: QuizCollection): String =
 internal fun quizCollectionDetail(collection: QuizCollection): String {
     val mode = NazoMode.entries.firstOrNull { it.name == collection.mode }?.label ?: "Quiz"
     val length = when (collection.mode) {
-        NazoMode.QUIZ.name, NazoMode.CONFIDENCE.name, NazoMode.VERSUS.name ->
+        NazoMode.QUIZ.name, NazoMode.CATEGORY_CLIMB.name,
+        NazoMode.CONFIDENCE.name, NazoMode.VERSUS.name ->
             "${collection.amount} question${if (collection.amount == 1) "" else "s"}"
         NazoMode.GUESSING.name ->
             "${collection.amount} round${if (collection.amount == 1) "" else "s"}"
@@ -262,7 +267,10 @@ internal fun quizCollectionDetail(collection: QuizCollection): String {
         NazoMode.BLITZ.name -> "60 seconds"
         else -> ""
     }
-    return listOf(mode, collection.difficulty, length).filter { it.isNotBlank() }.joinToString(" • ")
+    val difficulty = collection.difficulty.takeUnless {
+        collection.mode == NazoMode.CATEGORY_CLIMB.name
+    }.orEmpty()
+    return listOf(mode, difficulty, length).filter { it.isNotBlank() }.joinToString(" • ")
 }
 
 internal enum class CollectionLoadStep(val label: String) {
@@ -351,6 +359,7 @@ fun HomeScreen(
     onStartGuessing: (topic: String, difficulty: String, rounds: Int) -> Unit = { _, _, _ -> },
     onStartSurvival: (topic: String, difficulty: String) -> Unit = { _, _ -> },
     onStartSuddenDeath: (topic: String, difficulty: String) -> Unit = { _, _ -> },
+    onStartCategoryClimb: (topic: String, count: Int) -> Unit = { _, _ -> },
     onStartConfidence: (topic: String, difficulty: String, count: Int) -> Unit = { _, _, _ -> },
     onStartBlitz: (topic: String, difficulty: String) -> Unit = { _, _ -> },
     onStartVersus: (topic: String, difficulty: String, count: Int) -> Unit = { _, _, _ -> },
@@ -618,6 +627,7 @@ fun HomeScreen(
                     NazoMode.GUESSING -> onStartGuessing(topic, difficulty.label, guessingRounds)
                     NazoMode.SURVIVAL -> onStartSurvival(topic, difficulty.label)
                     NazoMode.SUDDEN_DEATH -> onStartSuddenDeath(topic, difficulty.label)
+                    NazoMode.CATEGORY_CLIMB -> onStartCategoryClimb(topic, questionCount)
                     NazoMode.CONFIDENCE -> onStartConfidence(topic, difficulty.label, questionCount)
                     NazoMode.BLITZ -> onStartBlitz(topic, difficulty.label)
                     NazoMode.VERSUS -> onStartVersus(topic, difficulty.label, questionCount)
@@ -926,6 +936,7 @@ fun HomeScreen(
                     NazoMode.GUESSING -> onStartGuessing(topic, difficulty.label, guessingRounds)
                     NazoMode.SURVIVAL -> onStartSurvival(topic, difficulty.label)
                     NazoMode.SUDDEN_DEATH -> onStartSuddenDeath(topic, difficulty.label)
+                    NazoMode.CATEGORY_CLIMB -> onStartCategoryClimb(topic, questionCount)
                     NazoMode.CONFIDENCE -> onStartConfidence(topic, difficulty.label, questionCount)
                     NazoMode.BLITZ -> onStartBlitz(topic, difficulty.label)
                     NazoMode.VERSUS -> onStartVersus(topic, difficulty.label, questionCount)
@@ -1016,7 +1027,7 @@ fun HomeScreen(
                     NazoSheetHeader(
                         icon = Icons.Filled.SportsEsports,
                         title = "Choose a game mode",
-                        subtitle = "Seven ways to play, one Nazo identity",
+                        subtitle = "Eight ways to play, one Nazo identity",
                     )
                     Spacer(Modifier.height(16.dp))
                     NazoMode.entries.forEach { candidate ->
@@ -1081,23 +1092,36 @@ fun HomeScreen(
                         ),
                     )
                     Spacer(Modifier.height(18.dp))
-                    ChallengeGroupLabel(
-                        title = "DIFFICULTY",
-                        supporting = if (adaptiveDifficultyAvailable(nazoMode)) {
-                            "Fixed or responsive"
-                        } else {
-                            "Choose your pace"
-                        },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    ChallengeDifficultyRail(
-                        mode = nazoMode,
-                        selected = difficulty,
-                        onSelected = { level ->
-                            if (difficulty != level) Haptics.light(context)
-                            onDifficultyChange(level.name)
-                        },
-                    )
+                    if (nazoMode == NazoMode.CATEGORY_CLIMB) {
+                        Text(
+                            text = "Difficulty rises automatically from Broad Knowledge to Specialist.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = NazoTextSecondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(NazoPrimary.copy(alpha = 0.08f))
+                                .padding(12.dp),
+                        )
+                    } else {
+                        ChallengeGroupLabel(
+                            title = "DIFFICULTY",
+                            supporting = if (adaptiveDifficultyAvailable(nazoMode)) {
+                                "Fixed or responsive"
+                            } else {
+                                "Choose your pace"
+                            },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        ChallengeDifficultyRail(
+                            mode = nazoMode,
+                            selected = difficulty,
+                            onSelected = { level ->
+                                if (difficulty != level) Haptics.light(context)
+                                onDifficultyChange(level.name)
+                            },
+                        )
+                    }
                     when (homeCountControls(nazoMode)) {
                         HomeCountControls.Questions -> ChallengeCountGroup(
                             title = "QUESTIONS",
@@ -1891,8 +1915,11 @@ private fun StreakFactRow(
     }
 }
 
+internal const val MODE_SIGNATURE_HORIZONTAL_INSET_DP = 8
+
 private val MODE_ICONS = mapOf(
     NazoMode.QUIZ to Icons.Filled.Quiz,
+    NazoMode.CATEGORY_CLIMB to Icons.Filled.TrendingUp,
     NazoMode.GUESSING to Icons.Filled.ImageSearch,
     NazoMode.SURVIVAL to Icons.Filled.Whatshot,
     NazoMode.SUDDEN_DEATH to Icons.Filled.HeartBroken,
@@ -2115,7 +2142,8 @@ private fun ModeSignature(mode: NazoMode) {
             .height(58.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(NazoBackground.copy(alpha = 0.88f))
-            .border(1.dp, NazoPrimary.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
+            .border(1.dp, NazoPrimary.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+            .padding(horizontal = MODE_SIGNATURE_HORIZONTAL_INSET_DP.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         when (mode) {
@@ -2144,6 +2172,33 @@ private fun ModeSignature(mode: NazoMode) {
                                     if (index == 0) NazoPrimary
                                     else NazoTextSecondary.copy(alpha = 0.28f)
                                 )
+                        )
+                    }
+                }
+            }
+            NazoMode.CATEGORY_CLIMB -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = "CLIMB",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 0.7.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    listOf(7.dp, 11.dp, 15.dp, 19.dp).forEachIndexed { index, height ->
+                        Box(
+                            Modifier
+                                .width(12.dp)
+                                .height(height)
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                .background(NazoPrimary.copy(alpha = 0.34f + index * 0.18f))
                         )
                     }
                 }
@@ -2220,7 +2275,11 @@ private fun ModeSignature(mode: NazoMode) {
                     style = MaterialTheme.typography.labelSmall,
                     color = NazoPrimary,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = 0.35.sp,
+                    fontSize = 9.sp,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(5.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2278,7 +2337,7 @@ private fun ModeSignature(mode: NazoMode) {
 private fun VersusMiniPlayer(label: String, active: Boolean) {
     Box(
         modifier = Modifier
-            .size(28.dp)
+            .size(25.dp)
             .clip(CircleShape)
             .background(if (active) NazoPrimary else NazoPillUnselected),
         contentAlignment = Alignment.Center,
@@ -3440,16 +3499,41 @@ private fun ChallengeSetupCard(
         }
 
         Spacer(Modifier.height(16.dp))
-        ChallengeGroupLabel(
-            title = "DIFFICULTY",
-            supporting = if (adaptiveDifficultyAvailable(mode)) "Fixed or responsive" else "Choose your pace",
-        )
-        Spacer(Modifier.height(8.dp))
-        ChallengeDifficultyRail(
-            mode = mode,
-            selected = difficulty,
-            onSelected = onDifficultySelected,
-        )
+        if (mode == NazoMode.CATEGORY_CLIMB) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(NazoPrimary.copy(alpha = 0.08f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.TrendingUp,
+                    contentDescription = null,
+                    tint = NazoPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    text = "Difficulty rises automatically across four themed tiers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        } else {
+            ChallengeGroupLabel(
+                title = "DIFFICULTY",
+                supporting = if (adaptiveDifficultyAvailable(mode)) "Fixed or responsive" else "Choose your pace",
+            )
+            Spacer(Modifier.height(8.dp))
+            ChallengeDifficultyRail(
+                mode = mode,
+                selected = difficulty,
+                onSelected = onDifficultySelected,
+            )
+        }
 
         // Count controls are part of this one setup surface rather than a
         // disconnected pill row. Its animated height keeps the card and every

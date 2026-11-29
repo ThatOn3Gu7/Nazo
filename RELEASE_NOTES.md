@@ -9,6 +9,9 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Added** — Category Climb turns one chosen theme into a visible four-tier journey from Broad Knowledge through Core Theme and Deep Cuts to Specialist. Local and AI decks are tier-calibrated, sparse offline themes borrow the nearest fair material without duplicates, and in-play tier progress, saved Collections, process recovery, statistics, backups, privacy-safe sharing, replay, and a separate personal best carry the mode end to end.
+- **Fixed** — Mode-selection identity artwork now has a shared centered inset, keeping labels and symbols—including Confidence Mode’s **ANSWER → RATE** and **? ~ !** marks—balanced inside their containers.
+
 - **Added** — Confidence Mode asks for **Guessing**, **Pretty sure**, or **Certain** only after an answer is locked and its timer stops, but before correctness is revealed. Dedicated calibration Results distinguish known answers, uncertain or lucky clears, acknowledged gaps, confidently held misconceptions, and hint-assisted evidence; those bounded signals now refine Topic Mastery and recommendations without changing answer truth, normal XP, accuracy, misses, or ordinary Quiz records. Local and AI finite launches, saved Collections, exact process recovery, backward-compatible statistics and backups, separate personal bests, accessibility settings, and privacy-safe result cards all carry the mode end to end.
 
 - **Added** — Sudden Death brings a true one-strike hardcore run to Home: one wrong answer or timeout ends the streak, hints are disabled, every correct answer earns double answer XP, and durable personal records unlock dedicated first-run, five-streak, and ten-streak achievements. Its one-life state, process restoration, saved Collections, backups, Results rewards, and privacy-safe result cards preserve the same integrity and accessibility guarantees as Nazo's existing modes.

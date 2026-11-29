@@ -42,7 +42,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoPrimary
  * Personal bests (Phase 4). Its own tiny store ("nazo_records") so nothing in
  * QuizStats' JSON schema changes. Records are per difficulty:
  *  - Quiz: best accuracy percent (comparable across question counts).
- *  - Confidence: best accuracy percent in a separate namespace from Quiz.
+ *  - Confidence and Category Climb: best accuracy in separate namespaces from Quiz.
  *  - Guessing: best total points per difficulty + round count (points scale
  *    with rounds, so cross-round-count comparisons would be unfair).
  * A run only counts as a NEW record when it strictly beats the stored best
@@ -64,6 +64,18 @@ class RecordsStore internal constructor(
         val pct = correct * 100 / total
         val prev = quizBestPercent(difficulty)
         if (pct > prev) prefs.edit().putInt("quiz_best_$difficulty", pct).apply()
+        return pct > prev && pct > 0
+    }
+
+    // --- Category Climb: best finite-run accuracy, separate from ordinary Quiz. ---
+
+    fun categoryClimbBestPercent(): Int = prefs.getInt("category_climb_best", -1)
+
+    fun submitCategoryClimb(correct: Int, total: Int): Boolean {
+        if (total <= 0) return false
+        val pct = correct.coerceIn(0, total) * 100 / total
+        val prev = categoryClimbBestPercent()
+        if (pct > prev) prefs.edit().putInt("category_climb_best", pct).apply()
         return pct > prev && pct > 0
     }
 
