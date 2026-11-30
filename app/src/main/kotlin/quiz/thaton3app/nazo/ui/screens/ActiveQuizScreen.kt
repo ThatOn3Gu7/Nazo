@@ -111,10 +111,13 @@ import quiz.thaton3app.nazo.ui.components.FriendlyRivalRacePanel
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
 import quiz.thaton3app.nazo.ui.components.GameplayHeaderState
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoGameplayFrame
 import quiz.thaton3app.nazo.ui.components.NazoGameplayHeader
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.gameplayAtmosphereKind
+import quiz.thaton3app.nazo.ui.components.gameplayReadingMaxWidth
+import quiz.thaton3app.nazo.ui.components.gameplayReadingSurfaceMaxWidth
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberGameplayQuitPauseState
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
@@ -1292,11 +1295,13 @@ internal fun ActiveQuizScreen(
             urgency = timerUrgency,
             motionAllowed = motionAllowed,
         )
-        Column(
+        NazoGameplayFrame(
+            landscape = landscape,
             modifier = Modifier
-                .fillMaxSize()
+                .align(Alignment.TopCenter)
+                .fillMaxHeight()
                 .statusBarsPadding()
-                .navigationBarsPadding()
+                .navigationBarsPadding(),
         ) {
         Column(
             modifier = Modifier
@@ -1633,13 +1638,11 @@ internal fun ActiveQuizScreen(
             // the body's grade remains frozen per index to prevent result flashes.
             AnimatedContent(
                 targetState = QuestionSlot(currentQuestionIndex, question),
-                modifier = if (landscape) {
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                } else {
-                    Modifier.fillMaxWidth()
-                },
+                modifier = Modifier
+                    .widthIn(max = gameplayReadingMaxWidth(landscape))
+                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .then(if (landscape) Modifier.weight(1f) else Modifier),
                 transitionSpec = {
                     val direction = if (targetState.index >= initialState.index) 1 else -1
                     val enter = slideInHorizontally(
@@ -1999,6 +2002,9 @@ internal fun ActiveQuizScreen(
             StickyQuizActionZone(
                 landscape = landscape,
                 label = stickyActionLabel,
+                modifier = Modifier
+                    .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
+                    .align(Alignment.CenterHorizontally),
                 enabled = !advanceInFlight,
                 onClick = {
                     Haptics.light(context)
@@ -2642,9 +2648,10 @@ private fun StickyQuizActionZone(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             // Landscape's sheet belongs to the answer pane itself; keep both
             // its left edge and right inset aligned with that pane. Portrait

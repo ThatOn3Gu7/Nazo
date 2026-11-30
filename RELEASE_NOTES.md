@@ -9,6 +9,10 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
+
+- **Improved** — Recent-topic pills now rely only on their existing border-shape morph for press feedback, removing the competing dark pressed overlay without changing selection, accessibility, or any other chip style.
+
 - **Improved** — Active Quiz, Daily, Survival, Sudden Death, Confidence, Blitz, Versus, Challenge Pack, and Guessing play now share one compact gameplay header: mode/source leads, question or round progress stays on the same line as right-aligned player, score, timer, and landscape hint actions, and topic context yields safely below. Mode panels reserve their space for unique information such as lives, pressure, calibration guidance, and turn state instead of duplicating common metrics.
 
 - **Improved** — Removing a saved setup from Play Library now fades that card out while the remaining portrait list or landscape grid glides smoothly into the released space. Android Remove animations still updates the collection immediately.

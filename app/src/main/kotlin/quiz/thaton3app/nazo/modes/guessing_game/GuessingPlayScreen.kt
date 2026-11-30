@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -116,9 +117,11 @@ import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphereKind
 import quiz.thaton3app.nazo.ui.components.GameplayHeaderState
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoGameplayFrame
 import quiz.thaton3app.nazo.ui.components.NazoGameplayHeader
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.WavySpinner
+import quiz.thaton3app.nazo.ui.components.gameplayReadingSurfaceMaxWidth
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberGameplayQuitPauseState
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
@@ -171,6 +174,7 @@ internal fun GuessingPlayScreen(
 ) {
     val context = LocalContext.current
     val reduceMotion = rememberSystemReduceMotion()
+    val landscape = isLandscape()
     val durationMs = AccessibilityPolicy.millis(
         GuessScoring.durationMsFor(difficultyLabel),
         timerAssist,
@@ -354,7 +358,13 @@ internal fun GuessingPlayScreen(
                 phase is GuessPhase.Playing &&
                 !quitPauseState.timerPaused,
         )
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        NazoGameplayFrame(
+            landscape = landscape,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .statusBarsPadding(),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -438,6 +448,8 @@ internal fun GuessingPlayScreen(
                 is GuessPhase.Preparing, is GuessPhase.Error -> Box(
                     modifier = Modifier
                         .weight(1f)
+                        .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
+                        .align(Alignment.CenterHorizontally)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                         .navigationBarsPadding(),
@@ -472,8 +484,11 @@ internal fun GuessingPlayScreen(
                 }
 
                 is GuessPhase.Playing -> GuessPlayBody(
+                    landscape = landscape,
                     modifier = Modifier
                         .weight(1f)
+                        .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
+                        .align(Alignment.CenterHorizontally)
                         .padding(horizontal = 20.dp)
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp),
@@ -560,11 +575,12 @@ internal fun GuessingPlayScreen(
 
 @Composable
 private fun GuessPlayBody(
+    landscape: Boolean,
     modifier: Modifier = Modifier,
     image: @Composable () -> Unit,
     answer: @Composable () -> Unit,
 ) {
-    if (!isLandscape()) {
+    if (!landscape) {
         Column(modifier = modifier.verticalScroll(rememberScrollState())) {
             image()
             Spacer(Modifier.height(20.dp))
