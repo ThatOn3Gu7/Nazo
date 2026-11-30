@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -110,6 +111,7 @@ import quiz.thaton3app.nazo.ui.components.ChallengePackRacePanel
 import quiz.thaton3app.nazo.ui.components.FriendlyRivalRacePanel
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.gameplayAtmosphereKind
 import quiz.thaton3app.nazo.ui.components.isLandscape
@@ -157,6 +159,29 @@ internal fun answerExplanationVisible(stage: AnswerChoreographyStage): Boolean =
 
 internal fun answerActionVisible(stage: AnswerChoreographyStage): Boolean =
     stage == AnswerChoreographyStage.ActionReady
+
+internal fun quizStickyActionVisible(
+    graded: Boolean,
+    blitz: Boolean,
+    stage: AnswerChoreographyStage,
+): Boolean = graded && !blitz && answerActionVisible(stage)
+
+internal fun quizAdvanceActionLabel(
+    daily: Boolean,
+    currentQuestionIndex: Int,
+    totalQuestions: Int,
+    bossFinale: Boolean,
+    suddenDeath: Boolean,
+    endless: Boolean,
+    livesLeft: Int,
+): String = when {
+    daily && currentQuestionIndex == totalQuestions - 1 -> "Clear Daily Ladder"
+    bossFinale -> "Complete Boss Finale"
+    suddenDeath && livesLeft <= 0 -> "End Run"
+    (!endless && currentQuestionIndex == totalQuestions - 1) ||
+        (endless && livesLeft <= 0) -> "Finish Quiz"
+    else -> "Next Question"
+}
 
 /** The explanation grows from the picked answer; timeouts anchor to the revealed correct answer. */
 internal fun explanationTetherAnchor(
@@ -1195,6 +1220,28 @@ internal fun ActiveQuizScreen(
             !quitPauseState.timerPaused,
         timeUp = isTimeUp,
     )
+    val stickyGrade = gradedByIndex[currentQuestionIndex]
+    val stickyAnswerStage = when {
+        stickyGrade == null -> AnswerChoreographyStage.Choosing
+        choreographyIndex == currentQuestionIndex -> choreographyStage
+        else -> AnswerChoreographyStage.ActionReady
+    }
+    val stickyActionVisible = quizStickyActionVisible(
+        graded = stickyGrade != null,
+        blitz = isBlitz,
+        stage = stickyAnswerStage,
+    )
+    val stickyAnswer = stickyGrade?.selected
+    val stickyAnswerCorrect = stickyAnswer == question.correctAnswer
+    val stickyActionLabel = quizAdvanceActionLabel(
+        daily = daily,
+        currentQuestionIndex = currentQuestionIndex,
+        totalQuestions = totalQuestions,
+        bossFinale = bossFinale,
+        suddenDeath = suddenDeath,
+        endless = endless,
+        livesLeft = livesLeft,
+    )
 
     Box(
         modifier = Modifier
@@ -1222,19 +1269,22 @@ internal fun ActiveQuizScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                .navigationBarsPadding()
         ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Reserve real layout space for the sticky action below. It is
+                // never drawn over the tethered explanation.
+                .weight(1f)
                 .then(
                     // In landscape each pane scrolls on its own, so the page
                     // itself must not also scroll (two nested scrollers would
                     // fight over the same drag).
-                    if (landscape) Modifier.weight(1f)
+                    if (landscape) Modifier
                     else Modifier.verticalScroll(pageScrollState)
                 )
                 .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
                 .padding(bottom = 12.dp)
         ) {
             Spacer(Modifier.height(topGap))
@@ -1995,72 +2045,36 @@ internal fun ActiveQuizScreen(
                         }
 
                     },
-                    explanation = {
-                        // The explanation is tethered to the graded option above. The
-                        // action keeps a predictable final position after all answers.
-                        AnimatedVisibility(
-                            visible = reveal && !isBlitz && answerActionVisible(answerStage),
-                            enter = if (liveAnswerChoreography) {
-                                fadeIn(tween(180)) + expandVertically(
-                                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                                    expandFrom = Alignment.Top,
-                                )
-                            } else {
-                                fadeIn(tween(0))
-                            },
-                            exit = if (liveAnswerChoreography) {
-                                fadeOut(tween(100))
-                            } else {
-                                fadeOut(tween(0))
-                            },
-                        ) {
-                            Column {
-                                Spacer(Modifier.height(8.dp))
-                                val nextInteraction = remember { MutableInteractionSource() }
-                                val nextShape = rememberNazoPillCornerMorphShape(nextInteraction)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(nextShape)
-                                        .background(NazoPrimary, nextShape)
-                                        .clickable(
-                                            interactionSource = nextInteraction,
-                                            indication = LocalIndication.current,
-                                        ) {
-                                            Haptics.light(context)
-                                            advanceFromScrolledQuestion(isCorrect, shownAnswer)
-                                        }
-                                        .padding(vertical = 16.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = when {
-                                            daily && currentQuestionIndex == totalQuestions - 1 ->
-                                                "Clear Daily Ladder"
-                                            bossFinale -> "Complete Boss Finale"
-                                            suddenDeath && livesLeft <= 0 -> "End Run"
-                                            (!endless && currentQuestionIndex == totalQuestions - 1) ||
-                                                (endless && livesLeft <= 0) -> "Finish Quiz"
-                                            else -> "Next Question"
-                                        },
-                                        color = NazoOnPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowForward,
-                                        contentDescription = null,
-                                        tint = NazoOnPrimary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
-                    },
                 )
             }
             Spacer(Modifier.height(if (landscape) 12.dp else 32.dp))
+        }
+
+        AnimatedVisibility(
+            visible = stickyActionVisible,
+            enter = if (motionAllowed) {
+                slideInVertically(tween(220, easing = FastOutSlowInEasing)) { height -> height } +
+                    fadeIn(tween(160))
+            } else {
+                fadeIn(tween(1))
+            },
+            exit = if (motionAllowed) {
+                slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { height -> height } +
+                    fadeOut(tween(120))
+            } else {
+                fadeOut(tween(1))
+            },
+            label = "stickyQuizAction",
+        ) {
+            StickyQuizActionZone(
+                landscape = landscape,
+                label = stickyActionLabel,
+                enabled = !advanceInFlight,
+                onClick = {
+                    Haptics.light(context)
+                    advanceFromScrolledQuestion(stickyAnswerCorrect, stickyAnswer)
+                },
+            )
         }
         }
 
@@ -2762,26 +2776,25 @@ private fun ModeQuestionKicker(
 /**
  * Question / options layout for one quiz question.
  *
- * Portrait keeps the original single column: question, options, then the
- * explanation underneath.
+ * Portrait keeps the original single column: question, then the answer stack
+ * with its tethered explanation.
  *
- * Landscape splits into two panes — question on the left and the answer stack,
- * its tethered explanation, and final action on the right. Each pane scrolls
- * independently so a long question can never push the answers off-screen.
+ * Landscape splits into two panes — question on the left and the answer stack
+ * with its tethered explanation on the right. Each pane scrolls independently
+ * so a long question can never push the answers off-screen. The final action is
+ * reserved outside both scrollers by [StickyQuizActionZone].
  */
 @Composable
 private fun TwoPaneQuizBody(
     landscape: Boolean,
     question: @Composable () -> Unit,
     options: @Composable () -> Unit,
-    explanation: @Composable () -> Unit,
 ) {
     if (!landscape) {
         Column {
             question()
             Spacer(Modifier.height(24.dp))
             options()
-            explanation()
         }
         return
     }
@@ -2804,10 +2817,56 @@ private fun TwoPaneQuizBody(
                 .verticalScroll(rememberScrollState()),
         ) {
             options()
-            // The tethered explanation now belongs to the answer pane; the
-            // final action follows the complete option group in both layouts.
-            explanation()
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun StickyQuizActionZone(
+    landscape: Boolean,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        color = NazoBackground,
+        shadowElevation = 10.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Match the landscape answer pane instead of stretching its action
+            // beneath the question pane. Portrait keeps the full available width.
+            if (landscape) {
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(16.dp))
+            }
+            NazoPrimaryButton(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = Modifier
+                    .then(if (landscape) Modifier.weight(1f) else Modifier.fillMaxWidth())
+                    .height(52.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = NazoOnPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = NazoOnPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

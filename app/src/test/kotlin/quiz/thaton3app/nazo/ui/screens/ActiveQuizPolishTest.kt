@@ -300,7 +300,111 @@ class ActiveQuizPolishTest {
 
         assertTrue(!answerActionVisible(AnswerChoreographyStage.Explained))
         assertTrue(answerActionVisible(AnswerChoreographyStage.ActionReady))
+        assertFalse(
+            quizStickyActionVisible(
+                graded = true,
+                blitz = false,
+                stage = AnswerChoreographyStage.Explained,
+            )
+        )
+        assertTrue(
+            quizStickyActionVisible(
+                graded = true,
+                blitz = false,
+                stage = AnswerChoreographyStage.ActionReady,
+            )
+        )
+        assertFalse(
+            quizStickyActionVisible(
+                graded = false,
+                blitz = false,
+                stage = AnswerChoreographyStage.ActionReady,
+            )
+        )
+        assertFalse(
+            quizStickyActionVisible(
+                graded = true,
+                blitz = true,
+                stage = AnswerChoreographyStage.ActionReady,
+            )
+        )
         assertTrue(AnswerExplanationDelayMs < AnswerActionDelayMs)
+    }
+
+    @Test
+    fun stickyActionNamesEveryTerminalQuizState() {
+        assertEquals(
+            "Next Question",
+            quizAdvanceActionLabel(
+                daily = false,
+                currentQuestionIndex = 1,
+                totalQuestions = 5,
+                bossFinale = false,
+                suddenDeath = false,
+                endless = false,
+                livesLeft = 0,
+            ),
+        )
+        assertEquals(
+            "Finish Quiz",
+            quizAdvanceActionLabel(
+                daily = false,
+                currentQuestionIndex = 4,
+                totalQuestions = 5,
+                bossFinale = false,
+                suddenDeath = false,
+                endless = false,
+                livesLeft = 0,
+            ),
+        )
+        assertEquals(
+            "Clear Daily Ladder",
+            quizAdvanceActionLabel(
+                daily = true,
+                currentQuestionIndex = 4,
+                totalQuestions = 5,
+                bossFinale = false,
+                suddenDeath = false,
+                endless = false,
+                livesLeft = 0,
+            ),
+        )
+        assertEquals(
+            "Complete Boss Finale",
+            quizAdvanceActionLabel(
+                daily = false,
+                currentQuestionIndex = 4,
+                totalQuestions = 5,
+                bossFinale = true,
+                suddenDeath = false,
+                endless = false,
+                livesLeft = 0,
+            ),
+        )
+        assertEquals(
+            "End Run",
+            quizAdvanceActionLabel(
+                daily = false,
+                currentQuestionIndex = 8,
+                totalQuestions = 0,
+                bossFinale = false,
+                suddenDeath = true,
+                endless = true,
+                livesLeft = 0,
+            ),
+        )
+        assertEquals(
+            "Finish Quiz",
+            quizAdvanceActionLabel(
+                daily = false,
+                currentQuestionIndex = 8,
+                totalQuestions = 0,
+                bossFinale = false,
+                suddenDeath = false,
+                endless = true,
+                livesLeft = 0,
+            ),
+        )
     }
 
     @Test
