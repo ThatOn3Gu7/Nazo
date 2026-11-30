@@ -2,7 +2,6 @@ package quiz.thaton3app.nazo.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -78,9 +77,9 @@ internal fun gameplayHeaderMetrics(state: GameplayHeaderState): List<GameplayHea
     }
 
 /**
- * Shared orientation surface for every active game. Mode and progress lead;
- * context follows; player, score, timer, and optional mode actions occupy one
- * predictable metric row beneath them.
+ * Shared orientation surface for every active game. Mode leads, while progress
+ * shares one predictable line with player, score, timer, and optional actions.
+ * Text yields with ellipsis before those live metrics leave the trailing edge.
  */
 @Composable
 internal fun NazoGameplayHeader(
@@ -91,60 +90,63 @@ internal fun NazoGameplayHeader(
     actionContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val metrics = remember(state) { gameplayHeaderMetrics(state) }
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val inlineMetrics = maxWidth >= 600.dp
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        val closeInteraction = remember {
+            androidx.compose.foundation.interaction.MutableInteractionSource()
+        }
+        val closeShape = rememberNazoPillCornerMorphShape(
+            interactionSource = closeInteraction,
+            pressedCornerPercent = 28f,
+        )
+        IconButton(
+            onClick = onClose,
+            interactionSource = closeInteraction,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(closeShape)
+                .background(NazoSurface, closeShape),
         ) {
-            val closeInteraction = remember {
-                androidx.compose.foundation.interaction.MutableInteractionSource()
-            }
-            val closeShape = rememberNazoPillCornerMorphShape(
-                interactionSource = closeInteraction,
-                pressedCornerPercent = 28f,
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = closeContentDescription,
+                tint = NazoTextSecondary,
             )
-            IconButton(
-                onClick = onClose,
-                interactionSource = closeInteraction,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(closeShape)
-                    .background(NazoSurface, closeShape),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = closeContentDescription,
-                    tint = NazoTextSecondary,
+        }
+        Spacer(Modifier.size(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = state.modeLabel.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-            }
-            Spacer(Modifier.size(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                state.sourceLabel?.takeIf { it.isNotBlank() }?.let { source ->
+                    Spacer(Modifier.size(7.dp))
                     Text(
-                        text = state.modeLabel.uppercase(),
+                        text = source.uppercase(),
                         style = MaterialTheme.typography.labelSmall,
                         color = NazoPrimary,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(NazoPrimary.copy(alpha = 0.13f))
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
                     )
-                    state.sourceLabel?.takeIf { it.isNotBlank() }?.let { source ->
-                        Spacer(Modifier.size(7.dp))
-                        Text(
-                            text = source.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NazoPrimary,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(NazoPrimary.copy(alpha = 0.13f))
-                                .padding(horizontal = 7.dp, vertical = 3.dp),
-                        )
-                    }
                 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = state.progressLabel,
                     style = MaterialTheme.typography.titleMedium,
@@ -152,32 +154,24 @@ internal fun NazoGameplayHeader(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                if (state.contextLabel.isNotBlank()) {
-                    Text(
-                        text = state.contextLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NazoTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (!inlineMetrics && (metrics.isNotEmpty() || actionContent != null)) {
-                    Spacer(Modifier.size(7.dp))
+                if (metrics.isNotEmpty() || actionContent != null) {
+                    Spacer(Modifier.size(8.dp))
                     GameplayHeaderMetricRow(
                         metrics = metrics,
                         timerSeconds = state.timerSeconds,
                         actionContent = actionContent,
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
-            if (inlineMetrics && (metrics.isNotEmpty() || actionContent != null)) {
-                Spacer(Modifier.size(12.dp))
-                GameplayHeaderMetricRow(
-                    metrics = metrics,
-                    timerSeconds = state.timerSeconds,
-                    actionContent = actionContent,
+            if (state.contextLabel.isNotBlank()) {
+                Text(
+                    text = state.contextLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

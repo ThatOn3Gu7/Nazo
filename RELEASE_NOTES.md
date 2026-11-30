@@ -9,7 +9,9 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
-- **Improved** — Active Quiz, Daily, Survival, Sudden Death, Confidence, Blitz, Versus, Challenge Pack, and Guessing play now share one gameplay header hierarchy: mode/source, question or round progress, topic context, then player, score, timer, and landscape hint actions. Mode panels now reserve their space for unique information such as lives, pressure, calibration guidance, and turn state instead of duplicating common metrics.
+- **Improved** — Active Quiz, Daily, Survival, Sudden Death, Confidence, Blitz, Versus, Challenge Pack, and Guessing play now share one compact gameplay header: mode/source leads, question or round progress stays on the same line as right-aligned player, score, timer, and landscape hint actions, and topic context yields safely below. Mode panels reserve their space for unique information such as lives, pressure, calibration guidance, and turn state instead of duplicating common metrics.
+
+- **Improved** — Removing a saved setup from Play Library now fades that card out while the remaining portrait list or landscape grid glides smoothly into the released space. Android Remove animations still updates the collection immediately.
 
 - **Improved** — Play Library’s stacked landscape rail now uses the same elastic traveling highlight as its portrait tabs, moving vertically between Curated and My Collections instead of replacing separate backgrounds.
 

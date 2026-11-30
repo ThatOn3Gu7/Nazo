@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -287,6 +289,7 @@ private fun PlayLibraryContent(
             PlayLibrarySection.Collections -> CollectionsLibrary(
                 collections = collections,
                 landscape = landscape,
+                motionAllowed = motionAllowed,
                 onApply = onApplyCollection,
                 onDelete = onDeleteCollection,
             )
@@ -511,6 +514,7 @@ private fun CuratedLibrary(
 private fun CollectionsLibrary(
     collections: List<QuizCollection>,
     landscape: Boolean,
+    motionAllowed: Boolean,
     onApply: (QuizCollection) -> Unit,
     onDelete: (QuizCollection) -> Unit,
 ) {
@@ -546,15 +550,47 @@ private fun CollectionsLibrary(
                     key = "collections-empty",
                     span = { GridItemSpan(maxLineSpan) },
                 ) {
-                    EmptyCollectionsCard(modifier = Modifier.fillMaxWidth())
+                    EmptyCollectionsCard(
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = if (motionAllowed) {
+                                    tween(180, easing = FastOutSlowInEasing)
+                                } else {
+                                    null
+                                },
+                                placementSpec = if (motionAllowed) {
+                                    tween(300, easing = FastOutSlowInEasing)
+                                } else {
+                                    null
+                                },
+                                fadeOutSpec = if (motionAllowed) tween(130) else null,
+                            )
+                            .fillMaxWidth(),
+                    )
                 }
             } else {
+                // Stable IDs let the removed card finish fading while retained
+                // cards glide into their new grid cells instead of teleporting.
                 gridItems(collections, key = QuizCollection::id) { collection ->
                     CollectionLibraryCard(
                         collection = collection,
                         onApply = { onApply(collection) },
                         onDelete = { onDelete(collection) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = if (motionAllowed) {
+                                    tween(180, easing = FastOutSlowInEasing)
+                                } else {
+                                    null
+                                },
+                                placementSpec = if (motionAllowed) {
+                                    tween(300, easing = FastOutSlowInEasing)
+                                } else {
+                                    null
+                                },
+                                fadeOutSpec = if (motionAllowed) tween(130) else null,
+                            )
+                            .fillMaxWidth(),
                     )
                 }
             }
@@ -586,16 +622,47 @@ private fun CollectionsLibrary(
         if (collections.isEmpty()) {
             item {
                 EmptyCollectionsCard(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 920.dp),
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = if (motionAllowed) {
+                                tween(180, easing = FastOutSlowInEasing)
+                            } else {
+                                null
+                            },
+                            placementSpec = if (motionAllowed) {
+                                tween(300, easing = FastOutSlowInEasing)
+                            } else {
+                                null
+                            },
+                            fadeOutSpec = if (motionAllowed) tween(130) else null,
+                        )
+                        .fillMaxWidth()
+                        .widthIn(max = 920.dp),
                 )
             }
         } else {
+            // Portrait uses the same fade-and-reflow contract as the grid.
             items(collections, key = QuizCollection::id) { collection ->
                 CollectionLibraryCard(
                     collection = collection,
                     onApply = { onApply(collection) },
                     onDelete = { onDelete(collection) },
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 920.dp),
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = if (motionAllowed) {
+                                tween(180, easing = FastOutSlowInEasing)
+                            } else {
+                                null
+                            },
+                            placementSpec = if (motionAllowed) {
+                                tween(300, easing = FastOutSlowInEasing)
+                            } else {
+                                null
+                            },
+                            fadeOutSpec = if (motionAllowed) tween(130) else null,
+                        )
+                        .fillMaxWidth()
+                        .widthIn(max = 920.dp),
                 )
             }
         }
