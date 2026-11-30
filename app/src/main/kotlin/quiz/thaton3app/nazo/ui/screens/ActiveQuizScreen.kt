@@ -2829,29 +2829,34 @@ private fun StickyQuizActionZone(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        color = NazoBackground,
-        shadowElevation = 10.dp,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            // Landscape's sheet belongs to the answer pane itself; keep both
+            // its left edge and right inset aligned with that pane. Portrait
+            // retains the edge-to-edge bottom surface.
+            .then(if (landscape) Modifier.padding(horizontal = 20.dp) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        if (landscape) {
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+        }
+        Surface(
+            modifier = if (landscape) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = NazoBackground,
+            shadowElevation = 10.dp,
         ) {
-            // Match the landscape answer pane instead of stretching its action
-            // beneath the question pane. Portrait keeps the full available width.
-            if (landscape) {
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(16.dp))
-            }
             NazoPrimaryButton(
                 onClick = onClick,
                 enabled = enabled,
                 modifier = Modifier
-                    .then(if (landscape) Modifier.weight(1f) else Modifier.fillMaxWidth())
+                    .padding(
+                        horizontal = if (landscape) 0.dp else 20.dp,
+                        vertical = 8.dp,
+                    )
+                    .fillMaxWidth()
                     .height(52.dp),
             ) {
                 Text(
