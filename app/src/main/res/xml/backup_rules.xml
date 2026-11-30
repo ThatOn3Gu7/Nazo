@@ -10,4 +10,5 @@
   <exclude domain="sharedpref" path="nazo_quiz_cache.xml"/>
   <exclude domain="sharedpref" path="nazo_session_events.xml"/>
   <exclude domain="sharedpref" path="nazo_active_session.xml"/>
+  <exclude domain="file" path="crash_reports/"/>
 </full-backup-content>

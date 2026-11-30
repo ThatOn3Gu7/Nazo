@@ -13,6 +13,9 @@ import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import quiz.thaton3app.nazo.LauncherIconSwitcher
+import quiz.thaton3app.nazo.crash.CrashRecoveryActivity
+import quiz.thaton3app.nazo.crash.CrashReporter
+import quiz.thaton3app.nazo.crash.CrashReportStore
 import quiz.thaton3app.nazo.data.UpdateDownloader
 import quiz.thaton3app.nazo.data.UpdatePrefs
 import quiz.thaton3app.nazo.data.profile.ProfileImageStore
@@ -35,6 +38,16 @@ open class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The isolated recovery process is started directly by the uncaught
+        // exception handler. If Android blocked that foreground handoff, this
+        // durable fallback opens the same report on the next launcher tap.
+        if (CrashReportStore.hasPending(this)) {
+            CrashReporter.note("Pending crash report opened from launcher fallback")
+            CrashRecoveryActivity.openPending(this)
+            finish()
+            return
+        }
+        CrashReporter.note("Main activity created")
         // Schedule background update checks per the saved frequency preference.
         UpdateScheduler.apply(this, UpdatePrefs(this).updateFrequency)
         // Successful package replacement normally delivers MY_PACKAGE_REPLACED
@@ -108,6 +121,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        CrashReporter.note("Main activity stopped")
         // Don't swap during a config-change-driven restart (e.g. rotation).
         if (isChangingConfigurations) return
         syncIconToOsTheme()

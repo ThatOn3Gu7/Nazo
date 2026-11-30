@@ -1,6 +1,16 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.ComposeEmptyActivity" parent="android:Theme.Material.Light.NoActionBar" />
 
+    <!-- The crash UI is intentionally independent from user/theme preferences so
+         damaged app state cannot prevent Recovery Mode from drawing. -->
+    <style name="Theme.Nazo.CrashRecovery" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#090B14</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#090B14</item>
+        <item name="android:statusBarColor">#090B14</item>
+    </style>
+
     <!-- Branded cold start. Parent MUST be the bare library name "Theme.SplashScreen"
          (a package-qualified parent is a known AAPT link bug). postSplashScreenTheme
          hands the window back to the app's normal theme the moment content draws. -->

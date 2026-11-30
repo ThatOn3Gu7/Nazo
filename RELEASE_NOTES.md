@@ -19,6 +19,8 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — Gameplay completion now uses a durable on-device event ledger before an active run is cleared. Quiz and Guessing statistics, bonus XP, Daily rewards, Challenge Pack progress, records, rival ghosts, streak milestones, and level progression replay safely after process interruption without counting the same session twice; restored Daily runs retain their original calendar date, corrupt ledger data repairs locally, and transient session events remain outside backup and device transfer.
 
+- **Added** — Unexpected uncaught errors now open an isolated Recovery Mode instead of leaving players without context. Nazo saves one bounded, credential-redacted report locally, shows the incident and technical stack trace, and offers Restart, Close, Copy details, or an explicit shareable ZIP; nothing uploads automatically, reports remain outside backup, and debug/workflow snapshots expose a confirmed one-tap crash test in About while production releases hide that dangerous control.
+
 - **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
 
 - **Improved** — Recent-topic pills now rely only on their existing border-shape morph for press feedback, removing the competing dark pressed overlay without changing selection, accessibility, or any other chip style.

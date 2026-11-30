@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="apk" path="." />
     <cache-path name="share" path="share/" />
+    <files-path name="crash_reports" path="crash_reports/" />
 </paths>

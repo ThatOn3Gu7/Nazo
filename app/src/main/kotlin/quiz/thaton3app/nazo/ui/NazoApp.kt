@@ -81,6 +81,7 @@ import quiz.thaton3app.nazo.challenge.ChallengePack
 import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
 import quiz.thaton3app.nazo.challenge.ChallengePackProgressStore
 import quiz.thaton3app.nazo.challenge.ChallengePackResult
+import quiz.thaton3app.nazo.crash.CrashReporter
 import quiz.thaton3app.nazo.progression.PlayerProgression
 import quiz.thaton3app.nazo.progression.streakRoutineProgress
 import quiz.thaton3app.nazo.progression.ProgressionReward
@@ -913,6 +914,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
     val currentScreen = navigationStack.last()
+    LaunchedEffect(currentScreen) {
+        CrashReporter.note("Screen opened: ${currentScreen.predictiveBackTitle()}")
+    }
     var settingsSpotlightToken by remember { mutableIntStateOf(0) }
     var settingsSpotlightRequest by remember {
         mutableStateOf<SettingsSpotlightRequest?>(null)

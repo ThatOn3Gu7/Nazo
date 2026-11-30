@@ -114,6 +114,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import quiz.thaton3app.nazo.BuildConfig
+import quiz.thaton3app.nazo.crash.CrashReporter
 import quiz.thaton3app.nazo.data.GITHUB_REPO
 import quiz.thaton3app.nazo.data.WorkflowArtifactInstaller
 import quiz.thaton3app.nazo.data.WorkflowBuild
@@ -218,6 +219,7 @@ fun AboutScreen(
     // closing any open dialog. rememberRetained holds these above that swap so
     // the dialog survives the orientation change. See RetainedState.kt.
     var showFeedback by rememberRetained("About.showFeedback") { false }
+    var showCrashTestConfirmation by rememberRetained("About.showCrashTest") { false }
 
     // The update sheet is retained together with the release information it
     // renders. Retaining the flag alone would have reopened an empty sheet, so
@@ -604,10 +606,53 @@ fun AboutScreen(
                         },
                     )
                 }
+                if (BuildConfig.DEBUG || BuildConfig.WORKFLOW_BUILD_SHA.isNotBlank()) {
+                    RowDivider()
+                    ActionRow(
+                        icon = Icons.Filled.BugReport,
+                        title = "Test crash recovery",
+                        subtitle = "Intentionally stop this test build and open Recovery Mode",
+                        onClick = { showCrashTestConfirmation = true },
+                    )
+                }
             }
 
             Spacer(Modifier.height(32.dp))
         }
+    }
+
+    if (showCrashTestConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showCrashTestConfirmation = false },
+            icon = {
+                Icon(Icons.Filled.BugReport, contentDescription = null, tint = NazoPrimary)
+            },
+            title = { Text("Test crash recovery?", color = NazoTextPrimary) },
+            text = {
+                Text(
+                    "Nazo will intentionally crash once. Recovery Mode should open with " +
+                        "Restart, Close, technical details, and a shareable ZIP. This is " +
+                        "available only in debug and workflow snapshot builds.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showCrashTestConfirmation = false
+                        CrashReporter.triggerIntentionalTestCrash()
+                    }
+                ) {
+                    Text("Crash Nazo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCrashTestConfirmation = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     if (showFeedback) {
