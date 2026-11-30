@@ -2853,7 +2853,7 @@ private fun StickyQuizActionZone(
                 enabled = enabled,
                 modifier = Modifier
                     .padding(
-                        horizontal = if (landscape) 0.dp else 20.dp,
+                        horizontal = if (landscape) 8.dp else 20.dp,
                         vertical = 8.dp,
                     )
                     .fillMaxWidth()

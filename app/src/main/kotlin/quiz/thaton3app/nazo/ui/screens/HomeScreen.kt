@@ -118,6 +118,7 @@ import quiz.thaton3app.nazo.data.settings.QuizCollectionPolicy
 import quiz.thaton3app.nazo.data.settings.QuizCollectionSetup
 import quiz.thaton3app.nazo.records.RivalGhostProfile
 import quiz.thaton3app.nazo.ui.components.NazoModalSheet
+import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedRow
 import quiz.thaton3app.nazo.ui.components.NazoSheetColumn
 import quiz.thaton3app.nazo.ui.components.NazoSheetHeader
 import quiz.thaton3app.nazo.ui.components.nazoExpressiveCornerPercent
@@ -4379,18 +4380,15 @@ private fun ChallengeDifficultyRail(
     selected: Difficulty,
     onSelected: (Difficulty) -> Unit,
 ) {
-    val railShape = RoundedCornerShape(18.dp)
+    val fixedDifficulties = Difficulty.entries.filterNot { it == Difficulty.ADAPTIVE }
+    val selectedFixedIndex = fixedDifficulties.indexOf(selected).takeIf { it >= 0 }
     Column(modifier = Modifier.selectableGroup()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(railShape)
-                .background(NazoPillUnselected.copy(alpha = 0.58f), railShape)
-                .border(1.dp, NazoTextSecondary.copy(alpha = 0.10f), railShape)
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        NazoSlidingSegmentedRow(
+            optionCount = fixedDifficulties.size,
+            selectedIndex = selectedFixedIndex,
+            segmentHeight = 70.dp,
         ) {
-            Difficulty.entries.filterNot { it == Difficulty.ADAPTIVE }.forEach { level ->
+            fixedDifficulties.forEach { level ->
                 ChallengeDifficultyOption(
                     difficulty = level,
                     selected = selected == level,
@@ -4500,11 +4498,6 @@ private fun ChallengeDifficultyOption(
         restingCorner = 14.dp,
         pressedCorner = 7.dp,
     )
-    val container by animateColorAsState(
-        targetValue = if (selected) NazoPrimary else Color.Transparent,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "challengeDifficultyContainer_${difficulty.name}",
-    )
     val foreground by animateColorAsState(
         targetValue = if (selected) NazoOnPrimary else NazoTextPrimary,
         animationSpec = tween(180, easing = FastOutSlowInEasing),
@@ -4525,9 +4518,8 @@ private fun ChallengeDifficultyOption(
 
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 70.dp)
+            .fillMaxHeight()
             .clip(shape)
-            .background(container, shape)
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
@@ -4571,16 +4563,11 @@ private fun ChallengeCountGroup(
         Spacer(Modifier.height(16.dp))
         ChallengeGroupLabel(title = title, supporting = supporting)
         Spacer(Modifier.height(8.dp))
-        val railShape = RoundedCornerShape(18.dp)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(railShape)
-                .background(NazoPillUnselected.copy(alpha = 0.58f), railShape)
-                .border(1.dp, NazoTextSecondary.copy(alpha = 0.10f), railShape)
-                .padding(4.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        NazoSlidingSegmentedRow(
+            optionCount = values.size,
+            selectedIndex = values.indexOf(selected).takeIf { it >= 0 },
+            segmentHeight = 62.dp,
+            modifier = Modifier.selectableGroup(),
         ) {
             values.forEachIndexed { index, value ->
                 ChallengeCountOption(
@@ -4609,11 +4596,6 @@ private fun ChallengeCountOption(
         restingCorner = 14.dp,
         pressedCorner = 7.dp,
     )
-    val container by animateColorAsState(
-        targetValue = if (selected) NazoPrimary else Color.Transparent,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
-        label = "challengeCountContainer_$value",
-    )
     val foreground by animateColorAsState(
         targetValue = if (selected) NazoOnPrimary else NazoTextPrimary,
         animationSpec = tween(180, easing = FastOutSlowInEasing),
@@ -4627,9 +4609,8 @@ private fun ChallengeCountOption(
 
     Column(
         modifier = modifier
-            .defaultMinSize(minHeight = 62.dp)
+            .fillMaxHeight()
             .clip(shape)
-            .background(container, shape)
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,

@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,7 @@ import quiz.thaton3app.nazo.data.settings.QuizCollectionPolicy
 import quiz.thaton3app.nazo.ui.components.ChallengePackGrid
 import quiz.thaton3app.nazo.ui.components.ChallengePackShelf
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedRow
 import quiz.thaton3app.nazo.ui.components.QuizLaunchOrigin
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
@@ -337,11 +339,15 @@ private fun PlayLibraryTabs(
     onSelected: (PlayLibrarySection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .background(NazoSurfaceVariant, RoundedCornerShape(20.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    NazoSlidingSegmentedRow(
+        optionCount = PlayLibrarySection.entries.size,
+        selectedIndex = section.ordinal,
+        segmentHeight = 52.dp,
+        modifier = modifier,
+        containerColor = NazoSurfaceVariant,
+        borderColor = Color.Transparent,
+        railShape = RoundedCornerShape(20.dp),
+        indicatorShape = RoundedCornerShape(16.dp),
     ) {
         LibraryTab(
             label = "Curated",
@@ -350,6 +356,7 @@ private fun PlayLibraryTabs(
             icon = Icons.Filled.Explore,
             onClick = { onSelected(PlayLibrarySection.Curated) },
             modifier = Modifier.weight(1f),
+            drawSelectedBackground = false,
         )
         LibraryTab(
             label = "My Collections",
@@ -358,6 +365,7 @@ private fun PlayLibraryTabs(
             icon = Icons.Filled.Bookmark,
             onClick = { onSelected(PlayLibrarySection.Collections) },
             modifier = Modifier.weight(1f),
+            drawSelectedBackground = false,
         )
     }
 }
@@ -371,6 +379,7 @@ private fun LibraryTab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     centered: Boolean = true,
+    drawSelectedBackground: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val shape = rememberNazoRoundedCornerMorphShape(
@@ -382,7 +391,10 @@ private fun LibraryTab(
         modifier = modifier
             .height(if (centered) 52.dp else 58.dp)
             .clip(shape)
-            .background(if (selected) NazoPrimary else androidx.compose.ui.graphics.Color.Transparent, shape)
+            .background(
+                if (selected && drawSelectedBackground) NazoPrimary else Color.Transparent,
+                shape,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,

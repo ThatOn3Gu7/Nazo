@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.settings.QuizCollection
+import quiz.thaton3app.nazo.ui.components.SlidingSelectionDirection
+import quiz.thaton3app.nazo.ui.components.slidingSelectionDirection
 import quiz.thaton3app.nazo.ui.home.HomeFocusAction
 import quiz.thaton3app.nazo.ui.mode.ModeLaunchRoute
 import quiz.thaton3app.nazo.ui.mode.NazoMode
@@ -16,6 +18,22 @@ class HomeModeControlsTest {
     @Test
     fun modeSignaturesKeepArtworkInsetFromBothContainerEdges() {
         assertTrue(MODE_SIGNATURE_HORIZONTAL_INSET_DP >= 8)
+    }
+
+    @Test
+    fun segmentedIndicatorLeadsWithTheEdgeFacingItsDestination() {
+        assertEquals(
+            SlidingSelectionDirection.TowardEnd,
+            slidingSelectionDirection(previousIndex = 0, selectedIndex = 3),
+        )
+        assertEquals(
+            SlidingSelectionDirection.TowardStart,
+            slidingSelectionDirection(previousIndex = 3, selectedIndex = 0),
+        )
+        assertEquals(
+            SlidingSelectionDirection.Stationary,
+            slidingSelectionDirection(previousIndex = 2, selectedIndex = 2),
+        )
     }
 
     @Test

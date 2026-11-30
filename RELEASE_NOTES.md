@@ -9,6 +9,10 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Difficulty, question/round length, and Play Library section selectors now share one physical highlight that stretches toward its destination, glides between equal segments, and settles back into place instead of fading between separate buttons. Android Remove animations still changes selection immediately.
+
+- **Fixed** — The landscape Next/Finish button now keeps an inner horizontal gutter inside its answer-pane sheet, so the button edge no longer touches the highlighted surface edge.
+
 - **Improved** — Saved setups now use compact, complete labels such as “Naruto · Hard · 10” in Classic Home and Play Library. Mode-specific presets retain the meaningful variant and length—including Climb, Guessing, Survival, Sudden Death, Confidence, Blitz, Reverse, and Versus—without repeating ordinary Quiz wording.
 
 - **Fixed** — In landscape quiz play, the sticky Next/Finish background sheet now belongs only to the answer pane instead of stretching beneath the question pane.
