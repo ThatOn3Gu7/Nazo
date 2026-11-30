@@ -76,6 +76,21 @@ class HomeSetupValidationTest {
     }
 
     @Test
+    fun exactCachedSetupKeepsACustomTopicAvailableOffline() {
+        val result = validate(
+            mode = NazoMode.QUIZ,
+            offline = true,
+            providerReady = true,
+            localTopicAvailable = false,
+            cachedSetupAvailable = true,
+        )
+
+        assertTrue(result.canLaunch)
+        assertEquals(ModeLaunchRoute.Local, result.launchRoute)
+        assertNull(result.topicMessage)
+    }
+
+    @Test
     fun blankOrAvailableLocalTopicRemainsLaunchable() {
         assertTrue(
             validate(
@@ -187,6 +202,7 @@ class HomeSetupValidationTest {
         providerReady: Boolean,
         keyWithoutModel: Boolean = false,
         localTopicAvailable: Boolean = true,
+        cachedSetupAvailable: Boolean = false,
     ) = homeSetupValidation(
         mode = mode,
         topic = topic,
@@ -195,5 +211,6 @@ class HomeSetupValidationTest {
         providerReady = providerReady,
         keyWithoutModel = keyWithoutModel,
         localTopicAvailable = localTopicAvailable,
+        cachedSetupAvailable = cachedSetupAvailable,
     )
 }

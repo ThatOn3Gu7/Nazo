@@ -229,6 +229,7 @@ internal fun homeSetupValidation(
     providerReady: Boolean,
     keyWithoutModel: Boolean,
     localTopicAvailable: Boolean,
+    cachedSetupAvailable: Boolean = false,
 ): HomeSetupValidation {
     val route = mode.resolveLaunchRoute(
         offlineMode = offline,
@@ -266,7 +267,10 @@ internal fun homeSetupValidation(
         ModeLaunchRoute.Local -> {
             val usesQuestionBank = mode.offlineCapability.localSource ==
                 LocalPlaySource.BuiltInQuestionBank
-            if (usesQuestionBank && topic.isNotBlank() && !localTopicAvailable) {
+            if (
+                usesQuestionBank && topic.isNotBlank() &&
+                !localTopicAvailable && !cachedSetupAvailable
+            ) {
                 val normalized = topic.trim()
                 val displayTopic = if (normalized.length <= 42) {
                     normalized
@@ -446,6 +450,8 @@ fun HomeScreen(
     activeProvider: String? = null,
     offline: Boolean = false,
     networkAvailable: Boolean = true,
+    /** Exact generated setup that remains playable while offline. */
+    cachedSetupAvailable: Boolean = false,
     /** Generate-button tap effect: SPARKLE_TWINKLE or SPARKLE_METEORS. */
     sparkleStyle: String = SPARKLE_TWINKLE,
     onSettingsClick: () -> Unit = {},
@@ -544,6 +550,7 @@ fun HomeScreen(
         providerReady = apiKeyActive,
         keyWithoutModel = apiKeyPresentWithoutModel,
         localTopicAvailable = localTopicAvailable,
+        cachedSetupAvailable = cachedSetupAvailable,
     )
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current

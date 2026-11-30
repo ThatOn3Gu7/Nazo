@@ -6,8 +6,6 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-  <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+  <!-- Generated decks are an expiring performance cache, not user data. -->
+  <exclude domain="sharedpref" path="nazo_quiz_cache.xml"/>
 </full-backup-content>

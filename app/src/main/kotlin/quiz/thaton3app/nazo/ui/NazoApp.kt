@@ -107,6 +107,7 @@ import quiz.thaton3app.nazo.data.remote.Connectivity
 import quiz.thaton3app.nazo.data.remote.ModelFallbackPolicy
 import quiz.thaton3app.nazo.data.remote.QuestionQualityScorer
 import quiz.thaton3app.nazo.data.remote.QuizCache
+import quiz.thaton3app.nazo.data.remote.QuizCacheLookup
 import quiz.thaton3app.nazo.data.settings.AccessibilityPolicy
 import quiz.thaton3app.nazo.data.settings.AccessibilityPreferences
 import quiz.thaton3app.nazo.data.settings.ApiKeyStore
@@ -746,6 +747,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // Persistent question anti-repeat memory (survives launches; the
     // session-scoped layer stays in SessionMemory).
     val questionHistory = remember { QuestionHistoryStore(context.applicationContext) }
+    // Generated decks are an expiring, backup-excluded snapshot. Loading once
+    // here makes exact recent setups available after process death and offline.
+    remember { QuizCache.initialize(context.applicationContext) }
     // Practice deck: questions the player has missed and not yet re-mastered.
     val missedStore = remember { MissedQuestionsStore(context.applicationContext) }
     var missedCount by remember { mutableIntStateOf(0) }
@@ -1665,6 +1669,124 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
 
+    fun generationCacheKey(req: GenerationRequest): String = QuizCache.key(
+        req.provider,
+        req.model,
+        req.topic,
+        req.difficulty,
+        req.count,
+        req.finaleDifficulty,
+        req.categoryClimb,
+        req.reverseQuiz,
+    )
+
+    /**
+     * Launches a policy-approved generated cache entry without touching the provider.
+     * Online launches require a recent, mostly-unseen deck; offline launches may
+     * use an older exact-setup snapshot, but both still pass the quality gate.
+     */
+    fun launchCachedDeck(
+        req: GenerationRequest,
+        attemptId: Int,
+        cause: DeckLaunchCause,
+        offlineFallback: Boolean,
+    ): Boolean {
+        val cacheKey = generationCacheKey(req)
+        if (!offlineFallback && cacheKey in answeredKeys) return false
+        val lookup = QuizCache.lookup(
+            key = cacheKey,
+            requestedCount = req.count,
+            offline = offlineFallback,
+            isSeen = { question ->
+                SessionMemory.isQuestionSeen(question) || questionHistory.isSeen(question)
+            },
+        )
+        val cached = (lookup as? QuizCacheLookup.Hit)?.questions ?: return false
+
+        // Defense in depth for persisted entries written by an older build or
+        // damaged after storage: weak cache content is evicted, never played.
+        val approvedCache = QuestionQualityScorer.filterBatch(cached).accepted
+        if (approvedCache.size < req.count) {
+            QuizCache.remove(cacheKey)
+            return false
+        }
+        val (seen, fresh) = approvedCache.partition {
+            SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
+        }
+        val prioritized = if (req.categoryClimb && fresh.size >= req.count) {
+            fresh
+        } else {
+            fresh + seen
+        }
+        val shuffled = prioritized.take(approvedCache.size).map { it.withShuffledOptions() }
+        val selected = when {
+            req.categoryClimb -> CategoryClimb.arrangeDeck(shuffled, req.count)
+            req.reverseQuiz -> ReverseQuiz.selectSourceDeck(shuffled, req.count)
+            else -> BossQuestion.arrangeGeneratedDeck(
+                candidates = shuffled,
+                enabled = req.finaleDifficulty != null,
+                difficulty = req.difficulty,
+                adaptiveTarget = adaptiveQuizState.tier,
+                preferredFinalIdentity = approvedCache.lastOrNull()?.identity,
+            )
+        }
+        val ordered = if (
+            !req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)
+        ) {
+            AdaptiveDifficulty.prioritizeNextQuestion(
+                questions = selected,
+                answeredQuestionIndex = -1,
+                target = adaptiveQuizState.tier,
+                lockFinalQuestion = req.finaleDifficulty != null,
+            )
+        } else {
+            selected
+        }
+        val playable = when {
+            req.reverseQuiz && ordered.size < req.count -> emptyList()
+            req.reverseQuiz -> ReverseQuiz.transformDeck(ordered)
+            else -> ordered
+        }
+        if (playable.size < req.count) {
+            QuizCache.remove(cacheKey)
+            return false
+        }
+
+        questions = playable
+        userAnswers = emptyList()
+        currentQuestionIndex = 0
+        score = 0
+        aiGenerated = true
+        localTopicMiss = null
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = attemptId,
+                source = DeckLaunchSource.Cache,
+                cause = cause,
+            ),
+        )
+        restartQuizClock()
+        quizProgressionGate.startSession()
+        when {
+            offlineFallback -> Toast.makeText(
+                context,
+                "Using a saved AI quiz while offline.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            req.isFallback -> Toast.makeText(
+                context,
+                "${req.fallbackFromModel ?: "The selected model"} failed; using ${req.model} for this quiz.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+            replace(Screen.Quiz)
+        } else {
+            navigate(Screen.Quiz)
+        }
+        return true
+    }
+
     fun launchGeneration(
         req: GenerationRequest,
         attemptId: Int,
@@ -1680,93 +1802,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 ),
             )
         }
-        val cacheKey = QuizCache.key(
-            req.provider,
-            req.model,
-            req.topic,
-            req.difficulty,
-            req.count,
-            req.finaleDifficulty,
-            req.categoryClimb,
-            req.reverseQuiz,
-        )
-        // Skip the cache when this exact set was already answered this session — otherwise the
-        // user keeps getting the same questions. Fall through to a fresh API call instead.
-        if (cacheKey !in answeredKeys) {
-            QuizCache.get(cacheKey)?.let { cached ->
-                // Caches from an older app version may predate the semantic
-                // quality gate. Re-score before use; an incomplete approved set
-                // is treated as a cache miss and regenerated, never served short.
-                val approvedCache = QuestionQualityScorer.filterBatch(cached).accepted
-                if (approvedCache.size < req.count) return@let
-                // Unseen questions first — a cached set may partially overlap
-                // with an abandoned run from earlier this session.
-                val (seen, fresh) = approvedCache.partition { SessionMemory.isQuestionSeen(it) }
-                val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
-                val shuffled = prioritized.take(approvedCache.size).map { it.withShuffledOptions() }
-                val selected = if (req.categoryClimb) {
-                    CategoryClimb.arrangeDeck(shuffled, req.count)
-                } else if (req.reverseQuiz) {
-                    ReverseQuiz.selectSourceDeck(shuffled, req.count)
-                } else {
-                    BossQuestion.arrangeGeneratedDeck(
-                        candidates = shuffled,
-                        enabled = req.finaleDifficulty != null,
-                        difficulty = req.difficulty,
-                        adaptiveTarget = adaptiveQuizState.tier,
-                        preferredFinalIdentity = approvedCache.lastOrNull()?.identity,
-                    )
-                }
-                val ordered = if (
-                    !req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)
-                ) {
-                    AdaptiveDifficulty.prioritizeNextQuestion(
-                        questions = selected,
-                        answeredQuestionIndex = -1,
-                        target = adaptiveQuizState.tier,
-                        lockFinalQuestion = req.finaleDifficulty != null,
-                    )
-                } else {
-                    selected
-                }
-                val playable = if (req.reverseQuiz && ordered.size < req.count) {
-                    emptyList()
-                } else if (req.reverseQuiz) {
-                    ReverseQuiz.transformDeck(ordered)
-                } else {
-                    ordered
-                }
-                if (playable.isNotEmpty()) {
-                    questions = playable
-                    userAnswers = emptyList()
-                    currentQuestionIndex = 0
-                    score = 0
-                    aiGenerated = true
-                    transitionDeckLaunch(
-                        DeckLaunchEvent.Succeed(
-                            attemptId = attemptId,
-                            source = DeckLaunchSource.Cache,
-                            cause = cause,
-                        ),
-                    )
-                    restartQuizClock()
-                    quizProgressionGate.startSession()
-                    if (req.isFallback) {
-                        Toast.makeText(
-                            context,
-                            "${req.fallbackFromModel ?: "The selected model"} failed; using ${req.model} for this quiz.",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                    if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
-                        replace(Screen.Quiz)
-                    } else {
-                        navigate(Screen.Quiz)
-                    }
-                    return
-                }
-            }
-        }
+        val cacheKey = generationCacheKey(req)
+        if (
+            launchCachedDeck(
+                req = req,
+                attemptId = attemptId,
+                cause = cause,
+                offlineFallback = false,
+            )
+        ) return
         if (cause == DeckLaunchCause.Initial) {
             transitionDeckLaunch(
                 DeckLaunchEvent.Generate(
@@ -2054,6 +2098,29 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             )
         ) {
             ModeLaunchRoute.Local -> {
+                // An exact persisted AI deck is more useful than discarding a
+                // custom topic when generation is unavailable. Stale cache use
+                // is offline-only; a miss falls through to the built-in bank.
+                val cachedRequest = credentials?.let(request)
+                if ((isOfflineMode || networkOffline) && cachedRequest != null) {
+                    generationRequest = cachedRequest
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.CheckCache(
+                            attemptId = attemptId,
+                            provider = cachedRequest.provider,
+                            model = cachedRequest.model,
+                            cause = DeckLaunchCause.Initial,
+                        ),
+                    )
+                    if (
+                        launchCachedDeck(
+                            req = cachedRequest,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Initial,
+                            offlineFallback = true,
+                        )
+                    ) return
+                }
                 generationRequest = null
                 if (!isOfflineMode && networkOffline) {
                     offlineDialogMode = StartupMode.OFFLINE
@@ -3469,6 +3536,55 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 nextStep = currentHomeFocus,
                 acknowledgedActivityEpochDay = acknowledgedReturnActivityDay,
             )
+            val cachedHomeSetupAvailable = run {
+                if (!isOfflineMode && !networkOffline) return@run false
+                val provider = generationProvider ?: return@run false
+                val model = apiKeyStore.getModel(provider)?.takeIf(String::isNotBlank)
+                    ?: return@run false
+                val mode = NazoMode.entries.firstOrNull { it.name == homeMode }
+                    ?: return@run false
+                val selectedDifficulty = Difficulty.entries
+                    .firstOrNull { it.name == homeDifficultyName }
+                    ?.label
+                    ?: Difficulty.MEDIUM.label
+                val cacheCount = when (mode) {
+                    NazoMode.SURVIVAL -> 5
+                    NazoMode.SUDDEN_DEATH -> SuddenDeath.INITIAL_BATCH_SIZE
+                    NazoMode.QUIZ, NazoMode.CATEGORY_CLIMB, NazoMode.REVERSE_QUIZ,
+                    NazoMode.CONFIDENCE, NazoMode.VERSUS -> homeQuestionCount
+                    NazoMode.GUESSING, NazoMode.BLITZ -> return@run false
+                }
+                val cacheDifficulty = if (mode == NazoMode.CATEGORY_CLIMB) {
+                    "Adaptive"
+                } else {
+                    selectedDifficulty
+                }
+                val finaleDifficulty = if (mode == NazoMode.QUIZ) {
+                    val adaptiveTarget = if (AdaptiveDifficulty.isAdaptive(cacheDifficulty)) {
+                        val masteryTopic = homeTopic.trim().ifBlank { "Mixed topics" }
+                        val mastery = quizStats.topicMastery().firstOrNull {
+                            it.topic.equals(masteryTopic, ignoreCase = true)
+                        }
+                        AdaptiveDifficulty.startingState(mastery).tier
+                    } else {
+                        AdaptiveTier.MEDIUM
+                    }
+                    BossQuestion.targetTier(cacheDifficulty, adaptiveTarget).label
+                } else {
+                    null
+                }
+                val key = QuizCache.key(
+                    provider = provider,
+                    model = model,
+                    topic = homeTopic,
+                    difficulty = cacheDifficulty,
+                    count = cacheCount,
+                    finaleDifficulty = finaleDifficulty,
+                    categoryClimb = mode == NazoMode.CATEGORY_CLIMB,
+                    reverseQuiz = mode == NazoMode.REVERSE_QUIZ,
+                )
+                QuizCache.hasUsableOfflineEntry(key, cacheCount)
+            }
 
             // The screen switch is reused twice: once full-screen, and once as the
             // DETAIL pane of the landscape Settings list-detail layout. Declaring
@@ -3484,6 +3600,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         activeProvider = generationProvider ?: activeProvider,
                         offline = isOfflineMode,
                         networkAvailable = !networkOffline,
+                        cachedSetupAvailable = cachedHomeSetupAvailable,
                         sparkleStyle = sparkleStyle,
                         configuredProviders = configuredProviders,
                         onSelectProvider = { id ->
