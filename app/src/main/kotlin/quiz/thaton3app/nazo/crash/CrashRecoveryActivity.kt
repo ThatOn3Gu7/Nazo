@@ -115,8 +115,8 @@ class CrashRecoveryActivity : ComponentActivity() {
                 .setType("application/zip")
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .putExtra(Intent.EXTRA_SUBJECT, "Nazo crash report ${report.id}")
-                .setClipData(ClipData.newRawUri("Nazo crash report", uri))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            share.clipData = ClipData.newRawUri("Nazo crash report", uri)
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(Intent.createChooser(share, "Share private crash report"))
         }.onFailure {
             Toast.makeText(this, "No app could share the crash archive", Toast.LENGTH_LONG).show()
