@@ -679,18 +679,12 @@ private fun CollectionLibraryCard(
         Spacer(Modifier.size(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = quizCollectionHeadline(collection),
+                text = quizCollectionPresetSummary(collection),
                 style = MaterialTheme.typography.titleMedium,
                 color = NazoTextPrimary,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = quizCollectionDetail(collection),
-                style = MaterialTheme.typography.bodySmall,
-                color = NazoTextSecondary,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
             Text(
@@ -716,7 +710,7 @@ private fun CollectionLibraryCard(
         ) {
             Icon(
                 imageVector = Icons.Filled.Close,
-                contentDescription = "Delete ${quizCollectionHeadline(collection)} collection",
+                contentDescription = "Delete ${quizCollectionPresetSummary(collection)} preset",
                 tint = NazoTextSecondary,
                 modifier = Modifier.size(18.dp),
             )

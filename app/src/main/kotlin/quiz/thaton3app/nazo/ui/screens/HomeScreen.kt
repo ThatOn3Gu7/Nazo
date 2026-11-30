@@ -325,6 +325,37 @@ internal fun homeCollectionSetup(
 internal fun quizCollectionHeadline(collection: QuizCollection): String =
     collection.topic.ifBlank { "Mixed anime" }
 
+/** Compact, complete setup identity used by reusable preset chips. */
+internal fun quizCollectionPresetSummary(collection: QuizCollection): String {
+    val mode = when (collection.mode) {
+        NazoMode.QUIZ.name -> null
+        NazoMode.CATEGORY_CLIMB.name -> "Climb"
+        NazoMode.REVERSE_QUIZ.name -> "Reverse"
+        NazoMode.GUESSING.name -> "Guessing"
+        NazoMode.SURVIVAL.name -> "Survival"
+        NazoMode.SUDDEN_DEATH.name -> "Sudden Death"
+        NazoMode.CONFIDENCE.name -> "Confidence"
+        NazoMode.BLITZ.name -> "Blitz"
+        NazoMode.VERSUS.name -> "Versus"
+        else -> collection.mode.replace('_', ' ').trim().takeIf { it.isNotBlank() }
+    }
+    val difficulty = collection.difficulty.takeUnless {
+        collection.mode == NazoMode.CATEGORY_CLIMB.name
+    }
+    val length = when (collection.mode) {
+        NazoMode.SURVIVAL.name -> "∞"
+        NazoMode.SUDDEN_DEATH.name -> "1 life"
+        NazoMode.BLITZ.name -> "60s"
+        else -> collection.amount.takeIf { it > 0 }?.toString()
+    }
+    return listOfNotNull(
+        quizCollectionHeadline(collection),
+        mode,
+        difficulty,
+        length,
+    ).joinToString(" · ")
+}
+
 internal fun quizCollectionDetail(collection: QuizCollection): String {
     val mode = NazoMode.entries.firstOrNull { it.name == collection.mode }?.label ?: "Quiz"
     val length = when (collection.mode) {
@@ -3989,7 +4020,7 @@ private fun QuizCollectionsShelf(
                 items = collections,
                 key = { it.id },
             ) { collection ->
-                QuizCollectionCard(
+                QuizCollectionPresetChip(
                     collection = collection,
                     loadStep = loadProgress
                         ?.takeIf { it.collectionId == collection.id }
@@ -4005,7 +4036,7 @@ private fun QuizCollectionsShelf(
 }
 
 @Composable
-private fun QuizCollectionCard(
+private fun QuizCollectionPresetChip(
     collection: QuizCollection,
     loadStep: CollectionLoadStep?,
     enabled: Boolean,
@@ -4014,17 +4045,17 @@ private fun QuizCollectionCard(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember(collection.id) { MutableInteractionSource() }
-    val shape = rememberNazoRoundedCornerMorphShape(
+    val shape = rememberNazoPillCornerMorphShape(
         interactionSource = interactionSource,
-        restingCorner = 18.dp,
-        pressedCorner = 9.dp,
+        pressedCornerPercent = 30f,
     )
-    Column(
+    val summary = quizCollectionPresetSummary(collection)
+    Row(
         modifier = modifier
-            .widthIn(min = 250.dp, max = 280.dp)
-            .defaultMinSize(minHeight = 126.dp)
+            .widthIn(min = 190.dp, max = 330.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .clip(shape)
-            .background(NazoSurface.copy(alpha = 0.82f), shape)
+            .background(NazoSurface.copy(alpha = 0.84f), shape)
             .border(1.dp, NazoPrimary.copy(alpha = 0.24f), shape)
             .clickable(
                 enabled = enabled,
@@ -4033,85 +4064,45 @@ private fun QuizCollectionCard(
                 role = Role.Button,
                 onClick = onApply,
             )
-            .padding(start = 14.dp, top = 9.dp, end = 6.dp, bottom = 12.dp),
+            .padding(start = 13.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Bookmark,
-                contentDescription = null,
-                tint = NazoPrimary,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = NazoMode.entries.firstOrNull { it.name == collection.mode }
-                    ?.label?.uppercase() ?: collection.mode.replace('_', ' '),
-                style = MaterialTheme.typography.labelSmall,
-                color = NazoPrimary,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.8.sp,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = onDelete,
-                enabled = enabled,
-                modifier = Modifier.size(40.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Delete ${quizCollectionHeadline(collection)} collection",
-                    tint = NazoTextSecondary,
-                    modifier = Modifier.size(17.dp),
-                )
-            }
-        }
-        Text(
-            text = quizCollectionHeadline(collection),
-            style = MaterialTheme.typography.titleMedium,
-            color = NazoTextPrimary,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
+        Icon(
+            imageVector = if (loadStep == null) Icons.Filled.Bookmark else Icons.Filled.AutoAwesome,
+            contentDescription = null,
+            tint = NazoPrimary,
+            modifier = Modifier.size(17.dp),
         )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = quizCollectionDetail(collection),
-            style = MaterialTheme.typography.bodySmall,
-            color = NazoTextSecondary,
-            fontWeight = FontWeight.Medium,
-            maxLines = 2,
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.width(8.dp))
         AnimatedContent(
-            targetState = loadStep,
+            targetState = loadStep?.label ?: summary,
             transitionSpec = {
                 (fadeIn(tween(120)) + slideInVertically(tween(150)) { it / 3 })
                     .togetherWith(fadeOut(tween(90)) + slideOutVertically { -it / 3 })
             },
-            label = "collectionLoadStep_${collection.id}",
-        ) { step ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = step?.label ?: "LOAD SETUP",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NazoPrimary,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.7.sp,
-                )
-                Spacer(Modifier.width(3.dp))
-                Icon(
-                    imageVector = if (step == null) {
-                        Icons.Filled.ArrowForward
-                    } else {
-                        Icons.Filled.AutoAwesome
-                    },
-                    contentDescription = null,
-                    tint = NazoPrimary,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            label = "collectionPreset_${collection.id}",
+            modifier = Modifier.weight(1f),
+        ) { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (loadStep == null) NazoTextPrimary else NazoPrimary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = onDelete,
+            enabled = enabled,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Delete $summary preset",
+                tint = NazoTextSecondary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
 }

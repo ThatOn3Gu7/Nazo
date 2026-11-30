@@ -9,6 +9,10 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Saved setups now use compact, complete labels such as “Naruto · Hard · 10” in Classic Home and Play Library. Mode-specific presets retain the meaningful variant and length—including Climb, Guessing, Survival, Sudden Death, Confidence, Blitz, Reverse, and Versus—without repeating ordinary Quiz wording.
+
+- **Fixed** — In landscape quiz play, the sticky Next/Finish background sheet now belongs only to the answer pane instead of stretching beneath the question pane.
+
 - **Improved** — After an answer is graded, Next or Finish now settles into a persistent bottom action zone instead of waiting below the complete scrolling answer stack. The zone reserves its own space so explanations remain fully readable, aligns with the answer pane in landscape, preserves every Daily, Boss, Survival, and Sudden Death ending label, stays absent from Blitz auto-advance, and appears immediately for restored or reduced-motion grades.
 
 - **Improved** — Results now reserve the filled action for the best next step across Quiz, Daily, special modes, Guessing, and Versus. Exact-miss practice leads when available, a true replay remains a distinct accent-outlined alternative, Review and Back to Home share a quiet compact utility row when both apply, and Share follows the complete play/navigation group; consistent wording, icons, haptics, and two-line large-text support keep every destination unambiguous.

@@ -197,6 +197,58 @@ class HomeModeControlsTest {
     }
 
     @Test
+    fun collectionPresetSummariesStayCompactCompleteAndModeSpecific() {
+        fun collection(
+            mode: String,
+            amount: Int,
+            topic: String = "Naruto",
+            difficulty: String = "Hard",
+        ) = QuizCollection(
+            id = "$mode-$amount",
+            topic = topic,
+            mode = mode,
+            difficulty = difficulty,
+            amount = amount,
+        )
+
+        assertEquals("Naruto · Hard · 10", quizCollectionPresetSummary(collection("QUIZ", 10)))
+        assertEquals(
+            "Mixed anime · Climb · 15",
+            quizCollectionPresetSummary(
+                collection("CATEGORY_CLIMB", 15, topic = "", difficulty = "Medium"),
+            ),
+        )
+        assertEquals(
+            "Naruto · Reverse · Hard · 5",
+            quizCollectionPresetSummary(collection("REVERSE_QUIZ", 5)),
+        )
+        assertEquals(
+            "Naruto · Guessing · Hard · 3",
+            quizCollectionPresetSummary(collection("GUESSING", 3)),
+        )
+        assertEquals(
+            "Naruto · Confidence · Hard · 10",
+            quizCollectionPresetSummary(collection("CONFIDENCE", 10)),
+        )
+        assertEquals(
+            "Naruto · Versus · Hard · 5",
+            quizCollectionPresetSummary(collection("VERSUS", 5)),
+        )
+        assertEquals(
+            "Naruto · Survival · Hard · ∞",
+            quizCollectionPresetSummary(collection("SURVIVAL", 0)),
+        )
+        assertEquals(
+            "Naruto · Sudden Death · Hard · 1 life",
+            quizCollectionPresetSummary(collection("SUDDEN_DEATH", 0)),
+        )
+        assertEquals(
+            "Naruto · Blitz · Hard · 60s",
+            quizCollectionPresetSummary(collection("BLITZ", 0)),
+        )
+    }
+
+    @Test
     fun collectionTopicRevealIsProgressiveBoundedAndUnicodeSafe() {
         val frames = collectionTopicRevealFrames("One Piece", maxFrames = 4)
         assertEquals(4, frames.size)
