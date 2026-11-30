@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.data.settings.FakeSharedPreferences
 
 /**
  * JVM unit tests for [DailyChallenge.questionsFor] determinism.
@@ -158,5 +159,31 @@ class DailyChallengeTest {
     @Test
     fun dayBoundaryStaysOnQuizStatsLocalEpochDay() {
         assertEquals(QuizStats.localEpochDay(), DailyChallenge.todayEpochDay())
+    }
+
+    @Test
+    fun replayedOrRegeneratedDailyCompletionCannotAwardTheSameDayTwice() {
+        val prefs = FakeSharedPreferences()
+        val store = DailyStore(prefs)
+        val day = 22_000L
+
+        assertEquals(70, store.recordCompletionForDay(day, 5, 5, "completion:daily-a"))
+        assertEquals(0, DailyStore(prefs).recordCompletionForDay(day, 5, 5, "completion:daily-a"))
+        assertEquals(0, DailyStore(prefs).recordCompletionForDay(day, 5, 5, "completion:daily-b"))
+        assertEquals(1, store.completedCount())
+        assertEquals(70, store.totalBonusXp())
+    }
+
+    @Test
+    fun outOfOrderLedgerReplayAwardsDistinctDailyDatesOnce() {
+        val prefs = FakeSharedPreferences()
+        val store = DailyStore(prefs)
+
+        assertEquals(60, store.recordCompletionForDay(22_001L, 4, 5, "completion:newer"))
+        assertEquals(50, store.recordCompletionForDay(22_000L, 3, 5, "completion:older"))
+        assertEquals(0, store.recordCompletionForDay(22_000L, 3, 5, "completion:older"))
+        assertEquals(2, store.completedCount())
+        assertEquals(110, store.totalBonusXp())
+        assertEquals(22_001L, store.lastCompletedDay())
     }
 }

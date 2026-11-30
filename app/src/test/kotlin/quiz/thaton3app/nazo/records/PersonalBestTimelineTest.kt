@@ -61,6 +61,26 @@ class PersonalBestTimelineTest {
     }
 
     @Test
+    fun `replayed completion event cannot duplicate streak milestone timeline rows`() {
+        val prefs = FakeSharedPreferences()
+        val store = RecordsStore(prefs) { 4_000L }
+
+        assertEquals(
+            2,
+            store.recordStreakMilestones(6, 14, eventId = "completion:streak-session"),
+        )
+        assertEquals(
+            0,
+            RecordsStore(prefs).recordStreakMilestones(
+                6,
+                14,
+                eventId = "completion:streak-session",
+            ),
+        )
+        assertEquals(2, RecordsStore(prefs).personalBestTimeline().size)
+    }
+
+    @Test
     fun `timeline codec rejects corrupt rows and remains bounded`() {
         val events = List(55) { index ->
             PersonalBestEvent(

@@ -26,10 +26,12 @@ import quiz.thaton3app.nazo.records.RivalGhostSetup
 /** Persisted state for a game that has started but has not been quit or completed. */
 sealed interface ActiveSessionSnapshot {
     val savedAtEpochMs: Long
+    val sessionId: String
 }
 
 data class ActiveQuizSession(
     override val savedAtEpochMs: Long,
+    override val sessionId: String = "legacy-$savedAtEpochMs",
     val destination: Destination,
     val mode: String,
     val questions: List<Question>,
@@ -39,6 +41,8 @@ data class ActiveQuizSession(
     val difficulty: String,
     val aiGenerated: Boolean,
     val daily: Boolean,
+    /** Local calendar day that selected the Daily run; stable across midnight/restoration. */
+    val dailyEpochDay: Long? = null,
     val pendingAnswer: String?,
     val pendingTimeUp: Boolean,
     val questionRemainingMs: Long,
@@ -79,6 +83,7 @@ sealed interface SavedGuessPhase {
 
 data class ActiveGuessSession(
     override val savedAtEpochMs: Long,
+    override val sessionId: String = "legacy-$savedAtEpochMs",
     val topic: String,
     val difficulty: String,
     val totalRounds: Int,
@@ -157,7 +162,7 @@ class ActiveSessionStore internal constructor(
 }
 
 internal object ActiveSessionJson {
-    private const val VERSION = 6
+    private const val VERSION = 7
     private const val MAX_QUESTIONS = 200
     private const val MAX_TEXT = 20_000
     private const val MAX_TIMER_MS = ActiveSessionStore.MAX_AGE_MS
@@ -170,6 +175,7 @@ internal object ActiveSessionJson {
         return JSONObject().apply {
             put("version", VERSION)
             put("savedAt", snapshot.savedAtEpochMs)
+            put("sessionId", snapshot.sessionId)
             when (snapshot) {
                 is ActiveQuizSession -> {
                     put("kind", "quiz")
@@ -182,6 +188,7 @@ internal object ActiveSessionJson {
                     put("difficulty", snapshot.difficulty)
                     put("ai", snapshot.aiGenerated)
                     put("daily", snapshot.daily)
+                    put("dailyEpochDay", snapshot.dailyEpochDay ?: JSONObject.NULL)
                     put("pendingAnswer", snapshot.pendingAnswer ?: JSONObject.NULL)
                     put("pendingTimeUp", snapshot.pendingTimeUp)
                     put("questionRemainingMs", snapshot.questionRemainingMs)
@@ -240,13 +247,14 @@ internal object ActiveSessionJson {
         require(savedAt > 0L) { "Invalid active-session timestamp" }
         return when (o.strictString("kind")) {
             "quiz" -> decodeQuiz(o, savedAt, version).also(::validateQuiz)
-            "guess" -> decodeGuess(o, savedAt).also(::validateGuess)
+            "guess" -> decodeGuess(o, savedAt, version).also(::validateGuess)
             else -> throw IllegalArgumentException("Unknown active-session kind")
         }
     }
 
     private fun decodeQuiz(o: JSONObject, savedAt: Long, version: Int) = ActiveQuizSession(
         savedAtEpochMs = savedAt,
+        sessionId = if (version >= 7) o.strictString("sessionId") else "legacy-quiz-$savedAt",
         destination = ActiveQuizSession.Destination.valueOf(o.strictString("destination")),
         mode = o.strictString("mode"),
         questions = restoreQuestionIdentities(
@@ -259,6 +267,13 @@ internal object ActiveSessionJson {
         difficulty = o.strictString("difficulty"),
         aiGenerated = o.strictBoolean("ai"),
         daily = o.strictBoolean("daily"),
+        dailyEpochDay = if (version >= 7 && !o.isNull("dailyEpochDay")) {
+            o.strictLong("dailyEpochDay")
+        } else if (version < 7 && o.strictBoolean("daily")) {
+            (savedAt + java.util.TimeZone.getDefault().getOffset(savedAt)) / 86_400_000L
+        } else {
+            null
+        },
         pendingAnswer = o.nullableString("pendingAnswer"),
         pendingTimeUp = o.strictBoolean("pendingTimeUp"),
         questionRemainingMs = o.strictLong("questionRemainingMs"),
@@ -312,8 +327,9 @@ internal object ActiveSessionJson {
         },
     )
 
-    private fun decodeGuess(o: JSONObject, savedAt: Long) = ActiveGuessSession(
+    private fun decodeGuess(o: JSONObject, savedAt: Long, version: Int) = ActiveGuessSession(
         savedAtEpochMs = savedAt,
+        sessionId = if (version >= 7) o.strictString("sessionId") else "legacy-guess-$savedAt",
         topic = o.strictString("topic"),
         difficulty = o.strictString("difficulty"),
         totalRounds = o.strictInt("totalRounds"),
@@ -327,6 +343,7 @@ internal object ActiveSessionJson {
     )
 
     private fun validateQuiz(s: ActiveQuizSession) {
+        require(s.sessionId.matches(Regex("[A-Za-z0-9_-]{8,100}")))
         require(
             s.mode in setOf(
                 "normal",
@@ -346,6 +363,8 @@ internal object ActiveSessionJson {
         require(s.score == correctCount(s.questions, s.userAnswers))
         require(s.score in 0..s.userAnswers.size)
         require(s.difficulty.isNotBlank() && s.difficulty.length <= 100)
+        require(s.daily == (s.dailyEpochDay != null))
+        require(s.dailyEpochDay == null || s.dailyEpochDay >= 0L)
         if (AdaptiveDifficulty.isAdaptive(s.difficulty)) {
             require(s.mode == "normal" && !s.daily && s.adaptiveState != null)
         } else {
@@ -446,6 +465,7 @@ internal object ActiveSessionJson {
     }
 
     private fun validateGuess(s: ActiveGuessSession) {
+        require(s.sessionId.matches(Regex("[A-Za-z0-9_-]{8,100}")))
         require(s.totalRounds in 1..15)
         require(s.round in 1..s.totalRounds)
         require(s.results.size <= s.round)

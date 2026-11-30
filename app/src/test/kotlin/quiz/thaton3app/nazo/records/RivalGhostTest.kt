@@ -71,6 +71,29 @@ class RivalGhostTest {
     }
 
     @Test
+    fun replayedCompletionEventCannotReplaceItsGhostOrRefreshItsTimestamp() {
+        val prefs = FakeSharedPreferences()
+        RivalGhostStore(prefs) { 1_000L }.submit(
+            setup(),
+            4,
+            5,
+            60_000L,
+            eventId = "completion:rival-session",
+        )
+
+        val replay = RivalGhostStore(prefs) { 9_000L }.submit(
+            setup(),
+            4,
+            5,
+            60_000L,
+            eventId = "completion:rival-session",
+        )
+
+        assertFalse(replay.savedAsBest)
+        assertEquals(1_000L, RivalGhostStore(prefs).get().single().recordedAtEpochMs)
+    }
+
+    @Test
     fun setupsMatchCaseAndWhitespaceButNotDifficultyOrLength() {
         val store = RivalGhostStore(FakeSharedPreferences()) { 1_000L }
         store.submit(setup("One   Piece", "Medium", 10), 8, 10, 100_000L)

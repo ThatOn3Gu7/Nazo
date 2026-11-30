@@ -121,10 +121,12 @@ object DailyChallenge {
  * daily achievements) and the accumulated bonus XP (added on top of the
  * stats-derived XP when the level is displayed).
  */
-class DailyStore(context: Context) {
-
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences("nazo_daily", Context.MODE_PRIVATE)
+class DailyStore internal constructor(
+    private val prefs: SharedPreferences,
+) {
+    constructor(context: Context) : this(
+        context.getSharedPreferences("nazo_daily", Context.MODE_PRIVATE),
+    )
 
     fun isCompletedToday(): Boolean =
         prefs.getLong("last_day", -1L) == DailyChallenge.todayEpochDay()
@@ -141,18 +143,84 @@ class DailyStore(context: Context) {
      * Marks today's challenge as completed and banks the bonus XP.
      * Returns the bonus earned (0 if today was somehow already recorded).
      */
-    fun recordCompletion(correct: Int, total: Int): Int {
-        if (isCompletedToday()) return 0
-        val bonus = DailyChallenge.bonusXpFor(correct)
-        prefs.edit()
-            .putLong("last_day", DailyChallenge.todayEpochDay())
-            .putInt("last_score", correct)
-            .putInt("last_total", total)
-            .putInt("last_bonus", bonus)
-            .putInt("completed_count", completedCount() + 1)
-            .putInt("bonus_xp_total", totalBonusXp() + bonus)
-            .apply()
+    fun recordCompletion(correct: Int, total: Int): Int = recordCompletionForDay(
+        epochDay = DailyChallenge.todayEpochDay(),
+        correct = correct,
+        total = total,
+    )
+
+    /** Daily reward and event acknowledgement are committed together for replay safety. */
+    @Synchronized
+    fun recordCompletionForDay(
+        epochDay: Long,
+        correct: Int,
+        total: Int,
+        eventId: String? = null,
+    ): Int {
+        require(epochDay >= 0L)
+        require(total > 0 && correct in 0..total)
+        val applied = appliedEventIds()
+        if (eventId != null && eventId in applied) return 0
+        val lastDay = prefs.getLong("last_day", -1L)
+        val rewardedDays = rewardedEpochDays(lastDay)
+        val alreadyRewarded = epochDay in rewardedDays
+        if (eventId == null && alreadyRewarded) return 0
+        if (eventId != null) require(eventId.isNotBlank() && eventId.length <= 140)
+
+        val bonus = if (alreadyRewarded) 0 else DailyChallenge.bonusXpFor(correct)
+        val editor = prefs.edit()
+        if (!alreadyRewarded) {
+            editor
+                .putInt("completed_count", completedCount() + 1)
+                .putInt("bonus_xp_total", totalBonusXp() + bonus)
+                .putString(
+                    REWARDED_DAYS_KEY,
+                    org.json.JSONArray((rewardedDays - epochDay + epochDay).takeLast(MAX_REWARDED_DAYS)).toString(),
+                )
+            if (epochDay >= lastDay) {
+                editor
+                    .putLong("last_day", epochDay)
+                    .putInt("last_score", correct)
+                    .putInt("last_total", total)
+                    .putInt("last_bonus", bonus)
+            }
+        }
+        if (eventId == null) {
+            editor.apply()
+        } else {
+            val nextApplied = (applied - eventId + eventId).takeLast(MAX_APPLIED_EVENTS)
+            check(editor.putString(APPLIED_EVENTS_KEY, org.json.JSONArray(nextApplied).toString()).commit()) {
+                "Unable to persist Daily completion event"
+            }
+        }
         return bonus
+    }
+
+    private fun appliedEventIds(): List<String> = runCatching {
+        val raw = prefs.getString(APPLIED_EVENTS_KEY, null) ?: return emptyList()
+        val array = org.json.JSONArray(raw)
+        List(minOf(array.length(), MAX_APPLIED_EVENTS)) { array.getString(it) }
+            .filter { it.isNotBlank() && it.length <= 140 }
+            .distinct()
+    }.getOrDefault(emptyList())
+
+    private fun rewardedEpochDays(lastDay: Long): List<Long> = runCatching {
+        val raw = prefs.getString(REWARDED_DAYS_KEY, null)
+        val stored = if (raw == null) {
+            emptyList()
+        } else {
+            val array = org.json.JSONArray(raw)
+            List(minOf(array.length(), MAX_REWARDED_DAYS)) { array.getLong(it) }
+                .filter { it >= 0L }
+        }
+        (stored + lastDay.takeIf { it >= 0L }).filterNotNull().distinct()
+    }.getOrDefault(listOfNotNull(lastDay.takeIf { it >= 0L }))
+
+    private companion object {
+        const val APPLIED_EVENTS_KEY = "applied_gameplay_events_v1"
+        const val REWARDED_DAYS_KEY = "rewarded_epoch_days_v1"
+        const val MAX_APPLIED_EVENTS = 128
+        const val MAX_REWARDED_DAYS = 64
     }
 }
 

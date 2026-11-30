@@ -392,10 +392,17 @@ class RecordsStore internal constructor(
     }
 
     /** Records only meaningful best-streak thresholds, never every ordinary day. */
-    fun recordStreakMilestones(previousBest: Int, currentBest: Int): Int {
-        if (currentBest <= previousBest) return 0
-        val crossed = STREAK_MILESTONES.filter { it > previousBest && it <= currentBest }
-        if (crossed.isEmpty()) return 0
+    fun recordStreakMilestones(
+        previousBest: Int,
+        currentBest: Int,
+        eventId: String? = null,
+    ): Int {
+        if (eventId != null && eventId in appliedStreakEventIds()) return 0
+        val crossed = if (currentBest > previousBest) {
+            STREAK_MILESTONES.filter { it > previousBest && it <= currentBest }
+        } else {
+            emptyList()
+        }
         val events = crossed.asReversed().map { days ->
             event(
                 PersonalBestKind.Streak,
@@ -404,12 +411,34 @@ class RecordsStore internal constructor(
                 "$days days",
             )
         }
-        prefs.edit().withTimeline(events).apply()
+        if (events.isNotEmpty() || eventId != null) {
+            val editor = prefs.edit().withTimeline(events)
+            if (eventId == null) {
+                editor.apply()
+            } else {
+                require(eventId.isNotBlank() && eventId.length <= 140)
+                val applied = (appliedStreakEventIds() - eventId + eventId)
+                    .takeLast(MAX_APPLIED_EVENTS)
+                check(editor.putString(APPLIED_STREAK_EVENTS_KEY, JSONArray(applied).toString()).commit()) {
+                    "Unable to persist streak completion event"
+                }
+            }
+        }
         return crossed.size
     }
 
+    private fun appliedStreakEventIds(): List<String> = runCatching {
+        val raw = prefs.getString(APPLIED_STREAK_EVENTS_KEY, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        List(minOf(array.length(), MAX_APPLIED_EVENTS)) { array.getString(it) }
+            .filter { it.isNotBlank() && it.length <= 140 }
+            .distinct()
+    }.getOrDefault(emptyList())
+
     private companion object {
         const val KEY_TIMELINE = "personal_best_timeline_v1"
+        const val APPLIED_STREAK_EVENTS_KEY = "applied_streak_events_v1"
+        const val MAX_APPLIED_EVENTS = 128
         val STREAK_MILESTONES = listOf(3, 7, 14, 30, 50, 100, 365)
     }
 }

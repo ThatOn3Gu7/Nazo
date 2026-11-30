@@ -155,6 +155,7 @@ class RivalGhostStore internal constructor(
         correct: Int,
         totalQuestions: Int,
         elapsedMillis: Long,
+        eventId: String? = null,
     ): RivalGhostResult {
         val normalized = RivalGhostPolicy.normalize(
             setup.copy(questionCount = totalQuestions),
@@ -171,27 +172,56 @@ class RivalGhostStore internal constructor(
         val profiles = get().toMutableList()
         val previous = profiles.firstOrNull { RivalGhostPolicy.matches(it, normalized) }
         val verdict = RivalGhostPolicy.verdict(current, previous)
+        if (eventId != null && eventId in appliedEventIds()) {
+            return RivalGhostResult(previous, current, verdict, savedAsBest = false)
+        }
         val savedAsBest = previous == null || RivalGhostPolicy.isBetter(current, previous)
         if (savedAsBest) {
             if (previous != null) profiles.remove(previous)
             profiles.add(0, current)
+        }
+        if (savedAsBest || eventId != null) {
             persist(
-                profiles.sortedByDescending(RivalGhostProfile::recordedAtEpochMs)
+                profiles = profiles.sortedByDescending(RivalGhostProfile::recordedAtEpochMs)
                     .take(RivalGhostPolicy.MAX_PROFILES),
+                eventId = eventId,
             )
         }
         return RivalGhostResult(previous, current, verdict, savedAsBest)
     }
 
-    private fun repair(): List<RivalGhostProfile> = emptyList<RivalGhostProfile>().also(::persist)
+    private fun repair(): List<RivalGhostProfile> =
+        emptyList<RivalGhostProfile>().also { persist(it) }
 
-    private fun persist(profiles: List<RivalGhostProfile>) {
-        prefs.edit().putString(KEY, RivalGhostJson.encode(profiles)).apply()
+    private fun persist(
+        profiles: List<RivalGhostProfile>,
+        eventId: String? = null,
+    ) {
+        val editor = prefs.edit().putString(KEY, RivalGhostJson.encode(profiles))
+        if (eventId == null) {
+            editor.apply()
+        } else {
+            require(eventId.isNotBlank() && eventId.length <= 140)
+            val applied = (appliedEventIds() - eventId + eventId).takeLast(MAX_APPLIED_EVENTS)
+            check(editor.putString(APPLIED_EVENTS_KEY, JSONArray(applied).toString()).commit()) {
+                "Unable to persist rival-ghost completion event"
+            }
+        }
     }
+
+    private fun appliedEventIds(): List<String> = runCatching {
+        val raw = prefs.getString(APPLIED_EVENTS_KEY, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        List(minOf(array.length(), MAX_APPLIED_EVENTS)) { array.getString(it) }
+            .filter { it.isNotBlank() && it.length <= 140 }
+            .distinct()
+    }.getOrDefault(emptyList())
 
     internal companion object {
         const val PREFS_NAME = "nazo_rival_ghosts"
         const val KEY = "rival_ghosts_v1"
+        const val APPLIED_EVENTS_KEY = "applied_gameplay_events_v1"
+        const val MAX_APPLIED_EVENTS = 128
     }
 }
 

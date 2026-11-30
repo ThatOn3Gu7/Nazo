@@ -71,37 +71,68 @@ class QuizStatsStore internal constructor(
         prefs.edit().putString(KEY, QuizStatsJson.encode(stats)).apply()
     }
 
-    suspend fun record(
+    @Synchronized
+    fun record(
         difficulty: String,
         questions: List<Question>,
         userAnswers: List<String?>,
         bonusXpEarned: Int = 0,
         confidenceResponses: List<ConfidenceResponse> = emptyList(),
-    ) {
-        save(
-            get().record(
-                difficulty,
-                questions,
-                userAnswers,
-                bonusXpEarned,
-                confidenceResponses,
-            )
-        )
-    }
+        eventId: String? = null,
+    ): Boolean = saveEvent(
+        eventId = eventId,
+        updated = get().record(
+            difficulty,
+            questions,
+            userAnswers,
+            bonusXpEarned,
+            confidenceResponses,
+        ),
+    )
 
     /** Folds a completed guessing game into the same stats (see [QuizStats.recordGuessing]). */
-    suspend fun recordGuessing(
+    @Synchronized
+    fun recordGuessing(
         difficulty: String,
         topic: String,
         answered: Int,
         correct: Int,
         outcomes: List<Boolean> = emptyList(),
-    ) {
-        save(get().recordGuessing(difficulty, topic, answered, correct, outcomes))
+        eventId: String? = null,
+    ): Boolean = saveEvent(
+        eventId = eventId,
+        updated = get().recordGuessing(difficulty, topic, answered, correct, outcomes),
+    )
+
+    /** Stats and event acknowledgement share one preference transaction. */
+    private fun saveEvent(eventId: String?, updated: QuizStats): Boolean {
+        if (eventId == null) {
+            save(updated)
+            return true
+        }
+        require(eventId.isNotBlank() && eventId.length <= 140)
+        val applied = appliedEventIds()
+        if (eventId in applied) return false
+        val nextApplied = (applied - eventId + eventId).takeLast(MAX_APPLIED_EVENTS)
+        return prefs.edit()
+            .putString(KEY, QuizStatsJson.encode(updated))
+            .putString(APPLIED_EVENTS_KEY, JSONArray(nextApplied).toString())
+            .commit()
     }
+
+    internal fun hasAppliedEvent(eventId: String): Boolean = eventId in appliedEventIds()
+
+    private fun appliedEventIds(): List<String> = runCatching {
+        val array = JSONArray(prefs.getString(APPLIED_EVENTS_KEY, null) ?: return emptyList())
+        List(array.length().coerceAtMost(MAX_APPLIED_EVENTS)) { array.getString(it) }
+            .filter { it.isNotBlank() && it.length <= 140 }
+            .distinct()
+    }.getOrDefault(emptyList())
 
     internal companion object {
         const val KEY = "quiz_stats_v1"
+        const val APPLIED_EVENTS_KEY = "applied_gameplay_events_v1"
+        const val MAX_APPLIED_EVENTS = 128
     }
 }
 

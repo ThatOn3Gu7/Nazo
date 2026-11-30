@@ -17,6 +17,8 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — Generated-quiz caching now has explicit freshness and offline rules. A recent mostly-unseen exact setup opens instantly for 30 minutes; completed, heavily seen, expired, or differently modeled setups regenerate online for variety. Up to 20 quality-checked decks survive process restarts outside backup data, and exact saved setups—including custom topics—remain available for offline fallback for up to 30 days before the packaged local bank takes over.
 
+- **Improved** — Gameplay completion now uses a durable on-device event ledger before an active run is cleared. Quiz and Guessing statistics, bonus XP, Daily rewards, Challenge Pack progress, records, rival ghosts, streak milestones, and level progression replay safely after process interruption without counting the same session twice; restored Daily runs retain their original calendar date, corrupt ledger data repairs locally, and transient session events remain outside backup and device transfer.
+
 - **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
 
 - **Improved** — Recent-topic pills now rely only on their existing border-shape morph for press feedback, removing the competing dark pressed overlay without changing selection, accessibility, or any other chip style.

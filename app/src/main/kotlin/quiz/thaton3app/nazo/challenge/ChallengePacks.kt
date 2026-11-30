@@ -216,11 +216,24 @@ class ChallengePackProgressStore internal constructor(
     }
 
     @Synchronized
-    fun submit(packId: String, score: Int): ChallengePackResult {
+    fun submit(
+        packId: String,
+        score: Int,
+        eventId: String? = null,
+    ): ChallengePackResult {
         val pack = ChallengePackCatalog.getRequired(packId)
         require(score in 0..pack.questionCount) { "Invalid challenge-pack score" }
         val progress = get().toMutableList()
         val previous = progress.firstOrNull { it.packId == packId }
+        if (eventId != null && eventId in appliedEventIds() && previous != null) {
+            return ChallengePackResult(
+                pack = pack,
+                progress = previous,
+                previousBest = previous.bestScore,
+                newBest = false,
+                firstMastery = false,
+            )
+        }
         val previousBest = previous?.bestScore
         val next = ChallengePackProgress(
             packId = packId,
@@ -232,9 +245,12 @@ class ChallengePackProgressStore internal constructor(
         )
         if (previous != null) progress.remove(previous)
         progress += next
-        persist(progress.sortedBy { item ->
-            ChallengePackCatalog.all.indexOfFirst { it.id == item.packId }
-        })
+        persist(
+            progress = progress.sortedBy { item ->
+                ChallengePackCatalog.all.indexOfFirst { it.id == item.packId }
+            },
+            eventId = eventId,
+        )
         return ChallengePackResult(
             pack = pack,
             progress = next,
@@ -245,15 +261,37 @@ class ChallengePackProgressStore internal constructor(
     }
 
     private fun repair(): List<ChallengePackProgress> =
-        emptyList<ChallengePackProgress>().also(::persist)
+        emptyList<ChallengePackProgress>().also { persist(it) }
 
-    private fun persist(progress: List<ChallengePackProgress>) {
-        prefs.edit().putString(KEY, ChallengePackProgressJson.encode(progress)).apply()
+    private fun persist(
+        progress: List<ChallengePackProgress>,
+        eventId: String? = null,
+    ) {
+        val editor = prefs.edit().putString(KEY, ChallengePackProgressJson.encode(progress))
+        if (eventId == null) {
+            editor.apply()
+        } else {
+            require(eventId.isNotBlank() && eventId.length <= 140)
+            val applied = (appliedEventIds() - eventId + eventId).takeLast(MAX_APPLIED_EVENTS)
+            check(editor.putString(APPLIED_EVENTS_KEY, JSONArray(applied).toString()).commit()) {
+                "Unable to persist challenge-pack completion event"
+            }
+        }
     }
+
+    private fun appliedEventIds(): List<String> = runCatching {
+        val raw = prefs.getString(APPLIED_EVENTS_KEY, null) ?: return emptyList()
+        val array = JSONArray(raw)
+        List(minOf(array.length(), MAX_APPLIED_EVENTS)) { array.getString(it) }
+            .filter { it.isNotBlank() && it.length <= 140 }
+            .distinct()
+    }.getOrDefault(emptyList())
 
     internal companion object {
         const val PREFS_NAME = "nazo_challenge_packs"
         const val KEY = "challenge_pack_progress_v1"
+        const val APPLIED_EVENTS_KEY = "applied_gameplay_events_v1"
+        const val MAX_APPLIED_EVENTS = 128
         const val MAX_COMPLETIONS = 1_000_000
     }
 }

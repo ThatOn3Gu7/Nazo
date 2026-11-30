@@ -57,6 +57,22 @@ class ChallengePackTest {
     }
 
     @Test
+    fun replayedCompletionEventDoesNotIncrementChallengeProgressTwice() {
+        val prefs = FakeSharedPreferences()
+        val store = ChallengePackProgressStore(prefs) { 500L }
+        val pack = ChallengePackCatalog.all.first()
+
+        val first = store.submit(pack.id, 6, eventId = "completion:pack-session")
+        val replay = ChallengePackProgressStore(prefs) { 600L }
+            .submit(pack.id, 6, eventId = "completion:pack-session")
+
+        assertEquals(1, first.progress.completionCount)
+        assertEquals(1, replay.progress.completionCount)
+        assertFalse(replay.newBest)
+        assertEquals(500L, replay.progress.lastPlayedAtEpochMs)
+    }
+
+    @Test
     fun progressJsonRoundTripsAllMeaningfulState() {
         val original = listOf(
             ChallengePackProgress(

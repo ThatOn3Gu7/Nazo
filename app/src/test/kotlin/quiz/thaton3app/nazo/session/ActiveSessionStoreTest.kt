@@ -85,6 +85,19 @@ class ActiveSessionStoreTest {
     }
 
     @Test
+    fun dailyRoundTripPreservesTheRunDayAcrossMidnightRestoration() {
+        val day = 23_456L
+        val original = quiz().copy(daily = true, dailyEpochDay = day, aiGenerated = false)
+        val store = ActiveSessionStore(FakeSharedPreferences()) { now + 2_000L }
+
+        store.save(original)
+
+        val restored = store.load() as ActiveQuizSession
+        assertTrue(restored.daily)
+        assertEquals(day, restored.dailyEpochDay)
+    }
+
+    @Test
     fun adaptiveControllerRoundTripPreservesItsNextTarget() {
         val original = quiz().copy(
             difficulty = "Adaptive",
@@ -231,7 +244,7 @@ class ActiveSessionStoreTest {
     fun versionFiveSnapshotDefaultsAllConfidenceStateOff() {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(quiz())
-            .replace("\"version\":6", "\"version\":5")
+            .replace("\"version\":7", "\"version\":5")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -310,7 +323,7 @@ class ActiveSessionStoreTest {
     fun versionFourSnapshotDefaultsChallengePackIdentityOff() {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(quiz())
-            .replace("\"version\":6", "\"version\":4")
+            .replace("\"version\":7", "\"version\":4")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -323,7 +336,7 @@ class ActiveSessionStoreTest {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(
             quiz().copy(rivalSetup = RivalGhostSetup("Naruto", "Hard", 3))
-        ).replace("\"version\":6", "\"version\":3")
+        ).replace("\"version\":7", "\"version\":3")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -347,7 +360,7 @@ class ActiveSessionStoreTest {
                 adaptiveState = adaptive,
                 bossEnabled = true,
             )
-        ).replace("\"version\":6", "\"version\":2")
+        ).replace("\"version\":7", "\"version\":2")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -360,12 +373,13 @@ class ActiveSessionStoreTest {
     fun versionOneQuizSnapshotStillRestoresWithoutAdaptiveOrBossState() {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(quiz().copy(bossEnabled = true))
-            .replace("\"version\":6", "\"version\":1")
+            .replace("\"version\":7", "\"version\":1")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
 
         assertEquals("Hard", restored.difficulty)
+        assertEquals("legacy-quiz-$now", restored.sessionId)
         assertNull(restored.adaptiveState)
         assertFalse(restored.bossEnabled)
     }
@@ -449,6 +463,31 @@ class ActiveSessionStoreTest {
         store.save(original)
 
         assertEquals(original, store.load())
+    }
+
+    @Test
+    fun versionSixGuessSnapshotGetsADeterministicLegacySessionId() {
+        val modern = ActiveGuessSession(
+            savedAtEpochMs = now,
+            topic = "Anime",
+            difficulty = "Easy",
+            totalRounds = 1,
+            round = 1,
+            score = 0,
+            results = emptyList(),
+            roundResult = null,
+            phase = SavedGuessPhase.Preparing,
+            roundTimerStarted = false,
+            roundRemainingMs = 0L,
+        )
+        val prefs = FakeSharedPreferences()
+        val legacy = ActiveSessionJson.encode(modern)
+            .replace("\"version\":7", "\"version\":6")
+        prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
+
+        val restored = ActiveSessionStore(prefs) { now }.load() as ActiveGuessSession
+
+        assertEquals("legacy-guess-$now", restored.sessionId)
     }
 
     @Test
