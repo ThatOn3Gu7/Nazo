@@ -36,11 +36,13 @@ class QuizResponseParserTest {
         options: String = opts("Tsunade", "Jiraiya", "Orochimaru", "Danzo"),
         correct: String? = "Tsunade",
         difficulty: String? = null,
+        explanation: String = "Tsunade served as the Fifth Hokage of the Hidden Leaf Village.",
     ): String {
         val correctJson = if (correct == null) "" else ",\"correctAnswer\":${enc(correct)}"
         val difficultyJson = difficulty?.let { ",\"difficulty\":${enc(it)}" }.orEmpty()
         return "{\"question\":${enc(question)},\"options\":$options," +
-            "\"theme\":\"CHARACTERS\",\"explanation\":\"e\"$difficultyJson$correctJson}"
+            "\"theme\":\"CHARACTERS\",\"explanation\":${enc(explanation)}" +
+            "$difficultyJson$correctJson}"
     }
 
     private fun parse(
@@ -177,8 +179,9 @@ class QuizResponseParserTest {
     @Test
     fun numberOptionsCoerceToStringsConsistently() {
         // "How many tailed beasts?"-style options arrive as JSON numbers.
-        val raw = "[{\"question\":\"How many?\",\"options\":[1,\"2\",3,4]," +
-            "\"correctAnswer\":\"3\",\"theme\":\"T\"}]"
+        val raw = "[{\"question\":\"How many tailed beasts exist?\",\"options\":[1,\"2\",3,4]," +
+            "\"correctAnswer\":\"3\",\"theme\":\"T\"," +
+            "\"explanation\":\"The fixture uses a complete explanatory sentence.\"}]"
         val qs = parse(raw, 1)
         assertEquals(listOf("1", "2", "3", "4"), qs[0].options)
         assertEquals("3", qs[0].correctAnswer)
@@ -302,14 +305,54 @@ class QuizResponseParserTest {
 
     @Test
     fun extrasAreTruncatedToTheRequestedCount() {
-        val three = "[" + q() + "," + q(question = "Q2?") + "," + q(question = "Q3?") + "]"
+        val three = "[" + q() + "," +
+            q(question = "Who trained Naruto during the time skip?") + "," +
+            q(question = "Which village does Gaara lead?") + "]"
         assertEquals(2, parse(three, 2).size)
         assertEquals(3, parse(three, 3).size)
     }
 
     @Test
+    fun qualityGateUsesSurplusCandidatesAfterRejectingAGiveaway() {
+        val raw = "[" +
+            q(question = "Which option is Tsunade?") + "," +
+            q() + "," +
+            q(
+                question = "Who trained Naruto during the time skip?",
+                correct = "Jiraiya",
+                explanation = "Jiraiya trained Naruto away from the village during that period.",
+            ) + "]"
+
+        val questions = parse(raw, expectedCount = 2)
+
+        assertEquals(2, questions.size)
+        assertTrue(questions.none { it.text == "Which option is Tsunade?" })
+    }
+
+    @Test
+    fun qualityGateExplainsAnIncompleteApprovedBatch() {
+        val error = assertThrows(Exception::class.java) {
+            parse(
+                "[" + q(question = "Which option is Tsunade?") + "," + q() + "]",
+                expectedCount = 2,
+            )
+        }
+
+        assertTrue(error.message!!.contains("after quality scoring"))
+        assertTrue(error.message!!.contains("qualityRejected=1"))
+    }
+
+    @Test
     fun everyAcceptedQuestionAlwaysHasItsAnswerAmongOptions() {
-        val qs = parse("[" + q() + "," + q(question = "Q2?", correct = "  jiraiya ") + "]", 2)
+        val qs = parse(
+            "[" + q() + "," +
+                q(
+                    question = "Who trained Naruto during the time skip?",
+                    correct = "  jiraiya ",
+                    explanation = "Jiraiya trained Naruto away from the village during that period.",
+                ) + "]",
+            2,
+        )
         qs.forEach { assertTrue(it.correctAnswer in it.options) }
         assertEquals("Jiraiya", qs[1].correctAnswer)
     }

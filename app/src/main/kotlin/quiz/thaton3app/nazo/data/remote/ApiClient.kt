@@ -98,10 +98,15 @@ Hard rules:
             val endpoint = providerById(providerId)
                 ?: throw IllegalArgumentException("Unknown provider: $providerId")
 
+            // Ask for a small bounded surplus. The deterministic quality gate
+            // below can then reject one weak/duplicate candidate without
+            // shortening the player's requested deck or making another API call.
+            val candidateCount = count + (count / 3).coerceIn(2, 4)
             val prompt = buildUserPrompt(
                 topic = topic,
                 difficulty = difficulty,
-                count = count,
+                count = candidateCount,
+                requiredCount = count,
                 avoidQuestions = avoidQuestions,
                 finaleDifficulty = finaleDifficulty,
                 categoryClimb = categoryClimb,
@@ -141,6 +146,7 @@ Hard rules:
                         expectedCount = count,
                         requestedDifficulty = if (categoryClimb) "Adaptive" else difficulty,
                         finaleDifficulty = finaleDifficulty,
+                        avoidQuestions = avoidQuestions,
                     )
                     if (questions.isEmpty()) {
                         throw IllegalStateException("Provider returned no questions")
@@ -547,6 +553,7 @@ Hard rules:
         expectedCount: Int = 0,
         requestedDifficulty: String = "Medium",
         finaleDifficulty: String? = null,
+        avoidQuestions: List<String> = emptyList(),
     ): List<Question> {
         val arr = extractQuestionArray(raw)
         val list = mutableListOf<Question>()
@@ -569,12 +576,7 @@ Hard rules:
             // question instead of promoting options.first() to "correct".
             val correctAnswer = options.firstOrNull { canon(it) == canon(rawCorrect) } ?: continue
             val declaredDifficulty = AdaptiveTier.fromLabel(o.optString("difficulty", ""))
-            val isFinale = finaleDifficulty != null && expectedCount > 0 &&
-                list.size == expectedCount - 1
             val questionDifficulty = when {
-                isFinale -> AdaptiveTier.fromLabel(finaleDifficulty)?.label
-                    ?: declaredDifficulty?.label
-                    ?: AdaptiveTier.MEDIUM.label
                 AdaptiveDifficulty.isAdaptive(requestedDifficulty) -> {
                     // Adaptive generation is only useful when every candidate says
                     // which tier it actually belongs to. Missing/unknown labels are
@@ -599,22 +601,96 @@ Hard rules:
                 explanation = o.optString("explanation", ""),
             )
         }
-        // Provider batches and the cache use the same stable identity as local,
-        // history, and missed-question logic. Cosmetic duplicate prompts do not
-        // count toward a complete playable response.
-        val unique = list.distinctBy(Question::identity)
-        if (expectedCount > 0 && unique.size < expectedCount) {
+        // Structural validity is necessary but not sufficient. Score semantic
+        // quality and near-duplicate facts before anything reaches cache or play.
+        val quality = QuestionQualityScorer.filterBatch(
+            questions = list,
+            avoidQuestions = avoidQuestions,
+        )
+        if (expectedCount > 0 && quality.accepted.size < expectedCount) {
+            val issueSummary = quality.rejectedIssues.entries
+                .sortedByDescending { it.value }
+                .take(3)
+                .joinToString { (issue, occurrences) ->
+                    "${issue.summary}=$occurrences"
+                }
+                .ifBlank { "none" }
+            val structuralRejected = (arr.length() - list.size).coerceAtLeast(0)
             throw IllegalStateException(
-                "Provider returned only ${unique.size} of $expectedCount unique valid questions"
+                "Provider returned only ${quality.accepted.size} of $expectedCount unique valid questions " +
+                    "after quality scoring (malformed=$structuralRejected, " +
+                    "qualityRejected=${quality.rejectedCount}, " +
+                    "duplicates=${quality.duplicateCount}, issues=$issueSummary)"
             )
         }
-        return if (expectedCount > 0) unique.take(expectedCount) else unique
+
+        val selected = if (expectedCount > 0) {
+            selectQualityDeck(
+                candidates = quality.accepted,
+                count = expectedCount,
+                adaptive = AdaptiveDifficulty.isAdaptive(requestedDifficulty),
+                finaleDifficulty = finaleDifficulty,
+            )
+        } else {
+            quality.accepted
+        }
+        return selected.mapIndexed { index, question -> question.copy(id = index + 1) }
+    }
+
+    /** Keeps adaptive/climb tiers balanced while preserving provider order. */
+    private fun selectQualityDeck(
+        candidates: List<Question>,
+        count: Int,
+        adaptive: Boolean,
+        finaleDifficulty: String?,
+    ): List<Question> {
+        if (count <= 0) return emptyList()
+        val finale = finaleDifficulty?.let { candidates.lastOrNull() }
+        val regularCount = (count - if (finale != null) 1 else 0).coerceAtLeast(0)
+        val regularPool = if (finale != null) candidates.dropLast(1) else candidates
+        val regular = if (!adaptive) {
+            regularPool.take(regularCount)
+        } else {
+            val tiers = AdaptiveTier.entries
+            val baseQuota = regularCount / tiers.size
+            val remainder = regularCount % tiers.size
+            val quota = tiers.mapIndexed { index, tier ->
+                tier to (baseQuota + if (index < remainder) 1 else 0)
+            }.toMap().toMutableMap()
+            val chosen = mutableListOf<Question>()
+            regularPool.forEach { question ->
+                val tier = AdaptiveTier.fromLabel(question.difficulty) ?: return@forEach
+                if ((quota[tier] ?: 0) > 0) {
+                    chosen += question
+                    quota[tier] = (quota[tier] ?: 0) - 1
+                }
+            }
+            if (chosen.size < regularCount) {
+                val chosenIds = chosen.map(Question::identity).toSet()
+                chosen += regularPool
+                    .filterNot { it.identity in chosenIds }
+                    .take(regularCount - chosen.size)
+            }
+            // Selection above follows tier quotas; restore the provider's broad
+            // to specialist order for Category Climb and stable cache behavior.
+            val selectedIds = chosen.map(Question::identity).toSet()
+            regularPool.filter { it.identity in selectedIds }.take(regularCount)
+        }
+        val withFinale = if (finale != null) {
+            val finaleTier = AdaptiveTier.fromLabel(finaleDifficulty)?.label
+                ?: finale.difficulty
+            regular + finale.copy(difficulty = finaleTier)
+        } else {
+            regular
+        }
+        return withFinale.take(count)
     }
 
     private fun buildUserPrompt(
         topic: String,
         difficulty: String,
         count: Int,
+        requiredCount: Int = count,
         language: String = "English",
         avoidQuestions: List<String> = emptyList(),
         finaleDifficulty: String? = null,
@@ -624,7 +700,10 @@ Hard rules:
         val adaptive = AdaptiveDifficulty.isAdaptive(difficulty)
         val diffLine = if (!adaptive && difficulty.isNotBlank()) " at \"$difficulty\" difficulty" else ""
         return buildString {
-            append("Generate $count anime trivia questions$topicLine$diffLine. ")
+            append("Generate exactly $count candidate anime trivia questions$topicLine$diffLine. ")
+            append("The app will quality-check them and needs at least $requiredCount clearly distinct, playable questions. ")
+            append("Do not use placeholders, subjective/debatable wording, overlapping options, answer clues, ")
+            append("'all/none of the above', or trivial rephrasings of the same fact. ")
             if (categoryClimb) {
                 append("This is a four-tier CATEGORY CLIMB. Order the array from broad knowledge to specialist knowledge. ")
                 if (topic.isBlank()) {

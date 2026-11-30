@@ -105,6 +105,7 @@ import quiz.thaton3app.nazo.data.backup.BackupScheduler
 import quiz.thaton3app.nazo.data.remote.ApiClient
 import quiz.thaton3app.nazo.data.remote.Connectivity
 import quiz.thaton3app.nazo.data.remote.ModelFallbackPolicy
+import quiz.thaton3app.nazo.data.remote.QuestionQualityScorer
 import quiz.thaton3app.nazo.data.remote.QuizCache
 import quiz.thaton3app.nazo.data.settings.AccessibilityPolicy
 import quiz.thaton3app.nazo.data.settings.AccessibilityPreferences
@@ -1693,11 +1694,16 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // user keeps getting the same questions. Fall through to a fresh API call instead.
         if (cacheKey !in answeredKeys) {
             QuizCache.get(cacheKey)?.let { cached ->
+                // Caches from an older app version may predate the semantic
+                // quality gate. Re-score before use; an incomplete approved set
+                // is treated as a cache miss and regenerated, never served short.
+                val approvedCache = QuestionQualityScorer.filterBatch(cached).accepted
+                if (approvedCache.size < req.count) return@let
                 // Unseen questions first — a cached set may partially overlap
                 // with an abandoned run from earlier this session.
-                val (seen, fresh) = cached.partition { SessionMemory.isQuestionSeen(it) }
+                val (seen, fresh) = approvedCache.partition { SessionMemory.isQuestionSeen(it) }
                 val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
-                val shuffled = prioritized.take(cached.size).map { it.withShuffledOptions() }
+                val shuffled = prioritized.take(approvedCache.size).map { it.withShuffledOptions() }
                 val selected = if (req.categoryClimb) {
                     CategoryClimb.arrangeDeck(shuffled, req.count)
                 } else if (req.reverseQuiz) {
@@ -1708,7 +1714,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         enabled = req.finaleDifficulty != null,
                         difficulty = req.difficulty,
                         adaptiveTarget = adaptiveQuizState.tier,
-                        preferredFinalIdentity = cached.lastOrNull()?.identity,
+                        preferredFinalIdentity = approvedCache.lastOrNull()?.identity,
                     )
                 }
                 val ordered = if (
