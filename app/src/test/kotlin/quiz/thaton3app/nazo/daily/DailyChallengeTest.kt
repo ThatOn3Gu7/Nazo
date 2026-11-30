@@ -184,6 +184,6 @@ class DailyChallengeTest {
         assertEquals(0, store.recordCompletionForDay(22_000L, 3, 5, "completion:older"))
         assertEquals(2, store.completedCount())
         assertEquals(110, store.totalBonusXp())
-        assertEquals(22_001L, store.lastCompletedDay())
+        assertEquals(22_001L, prefs.getLong("last_day", -1L))
     }
 }
