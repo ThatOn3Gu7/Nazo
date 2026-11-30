@@ -11,6 +11,63 @@ import quiz.thaton3app.nazo.ui.mode.GameplayPresentation
 class ActiveQuizPolishTest {
 
     @Test
+    fun gameplayHeaderModeIdentityUsesTheMostSpecificRunContract() {
+        assertEquals(
+            "Daily Ladder",
+            activeGameplayHeaderModeLabel(
+                GameplayPresentation.QUIZ,
+                daily = true,
+                categoryClimb = false,
+                reverseQuiz = false,
+                challengePack = false,
+            ),
+        )
+        assertEquals(
+            "Category Climb",
+            activeGameplayHeaderModeLabel(
+                GameplayPresentation.QUIZ,
+                daily = false,
+                categoryClimb = true,
+                reverseQuiz = false,
+                challengePack = false,
+            ),
+        )
+        assertEquals(
+            "Reverse Quiz",
+            activeGameplayHeaderModeLabel(
+                GameplayPresentation.QUIZ,
+                daily = false,
+                categoryClimb = false,
+                reverseQuiz = true,
+                challengePack = false,
+            ),
+        )
+        assertEquals(
+            "Challenge Pack",
+            activeGameplayHeaderModeLabel(
+                GameplayPresentation.QUIZ,
+                daily = false,
+                categoryClimb = false,
+                reverseQuiz = false,
+                challengePack = true,
+            ),
+        )
+        assertEquals(
+            "Sudden Death",
+            activeGameplayHeaderModeLabel(
+                GameplayPresentation.SUDDEN_DEATH,
+                daily = false,
+                categoryClimb = false,
+                reverseQuiz = false,
+                challengePack = false,
+            ),
+        )
+        assertEquals("Pack", activeGameplayHeaderSourceLabel(true, aiGenerated = true))
+        assertEquals("AI", activeGameplayHeaderSourceLabel(false, aiGenerated = true))
+        assertNull(activeGameplayHeaderSourceLabel(false, aiGenerated = false))
+    }
+
+    @Test
     fun comboBuildsOnlyAcrossConsecutiveCorrectAnswers() {
         var streak = 0
         streak = nextQuizComboStreak(streak, correct = true)

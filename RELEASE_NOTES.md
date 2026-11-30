@@ -9,6 +9,10 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
+- **Improved** — Active Quiz, Daily, Survival, Sudden Death, Confidence, Blitz, Versus, Challenge Pack, and Guessing play now share one gameplay header hierarchy: mode/source, question or round progress, topic context, then player, score, timer, and landscape hint actions. Mode panels now reserve their space for unique information such as lives, pressure, calibration guidance, and turn state instead of duplicating common metrics.
+
+- **Improved** — Play Library’s stacked landscape rail now uses the same elastic traveling highlight as its portrait tabs, moving vertically between Curated and My Collections instead of replacing separate backgrounds.
+
 - **Improved** — Difficulty, question/round length, and Play Library section selectors now share one physical highlight that stretches toward its destination, glides between equal segments, and settles back into place instead of fading between separate buttons. Android Remove animations still changes selection immediately.
 
 - **Fixed** — The landscape Next/Finish button now keeps an inner horizontal gutter inside its answer-pane sheet, so the button edge no longer touches the highlighted surface edge.

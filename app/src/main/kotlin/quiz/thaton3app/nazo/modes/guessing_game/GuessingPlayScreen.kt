@@ -62,7 +62,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,7 +114,9 @@ import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.GuessProgressionTicket
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphereKind
+import quiz.thaton3app.nazo.ui.components.GameplayHeaderState
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoGameplayHeader
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.WavySpinner
 import quiz.thaton3app.nazo.ui.components.isLandscape
@@ -361,59 +362,23 @@ internal fun GuessingPlayScreen(
             ) {
                 Spacer(Modifier.height(20.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val closeInteraction = remember { MutableInteractionSource() }
-                    val closeShape = rememberNazoPillCornerMorphShape(
-                        interactionSource = closeInteraction,
-                        pressedCornerPercent = 28f,
-                    )
-                    IconButton(
-                        onClick = {
-                            Haptics.light(context)
-                            quitPauseState.requestQuit()
-                        },
-                        interactionSource = closeInteraction,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(closeShape)
-                            .background(NazoSurface, closeShape)
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = NazoTextSecondary)
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            // Orientation first, same hierarchy as the quiz:
-                            // which round am I on.
-                            text = "Round $round of $totalRounds",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NazoTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Guessing Game • $difficultyLabel",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NazoTextSecondary
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(NazoBadge)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "$score pts",
-                            color = NazoPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (payload != null && !revealed) {
-                        Spacer(Modifier.width(12.dp))
-                        TimerCircle(seconds = displaySeconds)
-                    }
-                }
+                NazoGameplayHeader(
+                    state = GameplayHeaderState(
+                        modeLabel = "Guessing Game",
+                        progressLabel = "Round $round of $totalRounds",
+                        contextLabel = listOf(
+                            topic.ifBlank { "Mixed anime" },
+                            difficultyLabel,
+                        ).joinToString(" • "),
+                        scoreLabel = "$score pts",
+                        timerSeconds = displaySeconds.takeIf { payload != null && !revealed },
+                    ),
+                    onClose = {
+                        Haptics.light(context)
+                        quitPauseState.requestQuit()
+                    },
+                    closeContentDescription = "Close guessing game",
+                )
 
                 if (payload != null) {
                     Spacer(Modifier.height(16.dp))
@@ -590,51 +555,6 @@ internal fun GuessingPlayScreen(
             onHideForQuit = { quitPauseState.hideForQuit() },
             onQuit = onQuit,
         )
-    }
-}
-
-@Composable
-private fun TimerCircle(seconds: Int) {
-    val timerColor by animateColorAsState(
-        targetValue = if (seconds <= 5) NazoError else NazoPrimary,
-        animationSpec = tween(400),
-        label = "guessTimerColor"
-    )
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            // Same urgency treatment as the quiz timer: the tinted disc is
-            // what the eye finds in the badge row at a glance.
-            .background(
-                animateColorAsState(
-                    targetValue = if (seconds <= 5) NazoErrorBg else NazoSurface,
-                    animationSpec = tween(400),
-                    label = "guessTimerBg",
-                ).value
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        AnimatedContent(
-            targetState = seconds,
-            transitionSpec = {
-                if (targetState < initialState) {
-                    (slideInVertically { height -> height } + fadeIn()) togetherWith
-                        (slideOutVertically { height -> -height } + fadeOut())
-                } else {
-                    (slideInVertically { height -> -height } + fadeIn()) togetherWith
-                        (slideOutVertically { height -> height } + fadeOut())
-                }.using(SizeTransform(clip = false))
-            },
-            label = "guessTimerAnimation"
-        ) { sec ->
-            Text(
-                text = sec.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                color = timerColor,
-                fontWeight = FontWeight.Bold
-            )
-        }
     }
 }
 

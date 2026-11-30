@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,19 +109,19 @@ import quiz.thaton3app.nazo.ui.QuizProgressionTicket
 import quiz.thaton3app.nazo.ui.components.ChallengePackRacePanel
 import quiz.thaton3app.nazo.ui.components.FriendlyRivalRacePanel
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
+import quiz.thaton3app.nazo.ui.components.GameplayHeaderState
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoGameplayHeader
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.gameplayAtmosphereKind
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberGameplayQuitPauseState
-import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.components.versusAtmosphereSide
 import quiz.thaton3app.nazo.ui.mode.BlitzUrgency
 import quiz.thaton3app.nazo.ui.mode.GameplayPresentation
-import quiz.thaton3app.nazo.ui.mode.blitzClockText
 import quiz.thaton3app.nazo.ui.mode.blitzUrgency
 import quiz.thaton3app.nazo.ui.mode.gameplayPresentation
 import quiz.thaton3app.nazo.ui.mode.questionTransitionDurationMs
@@ -260,6 +259,34 @@ internal fun quizAdvanceShouldRestoreTop(
 
 internal fun quizAdvanceScrollDurationMillis(motionAllowed: Boolean): Int =
     if (motionAllowed) 260 else 0
+
+internal fun activeGameplayHeaderModeLabel(
+    presentation: GameplayPresentation,
+    daily: Boolean,
+    categoryClimb: Boolean,
+    reverseQuiz: Boolean,
+    challengePack: Boolean,
+): String = when {
+    daily -> "Daily Ladder"
+    categoryClimb -> "Category Climb"
+    reverseQuiz -> "Reverse Quiz"
+    challengePack -> "Challenge Pack"
+    presentation == GameplayPresentation.SURVIVAL -> "Survival"
+    presentation == GameplayPresentation.SUDDEN_DEATH -> "Sudden Death"
+    presentation == GameplayPresentation.CONFIDENCE -> "Confidence"
+    presentation == GameplayPresentation.BLITZ -> "Blitz"
+    presentation == GameplayPresentation.VERSUS -> "Versus"
+    else -> "Quiz"
+}
+
+internal fun activeGameplayHeaderSourceLabel(
+    challengePack: Boolean,
+    aiGenerated: Boolean,
+): String? = when {
+    challengePack -> "Pack"
+    aiGenerated -> "AI"
+    else -> null
+}
 
 internal fun quizCombinesRivalAndProgress(
     landscape: Boolean,
@@ -1289,151 +1316,58 @@ internal fun ActiveQuizScreen(
         ) {
             Spacer(Modifier.height(topGap))
 
-            // Header with Progress
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val closeInteraction = remember { MutableInteractionSource() }
-                val closeShape = rememberNazoPillCornerMorphShape(
-                    interactionSource = closeInteraction,
-                    pressedCornerPercent = 28f,
-                )
-                IconButton(
-                    onClick = {
-                        Haptics.light(context)
-                        quitPauseState.requestQuit()
-                    },
-                    interactionSource = closeInteraction,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(closeShape)
-                        .background(NazoSurface, closeShape)
-                ) {
-                    Icon(Icons.Filled.Close, contentDescription = "Close", tint = NazoTextSecondary)
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        // Orientation first: which question am I on.
-                        // Survival is endless — no meaningful "of y".
-                        text = if (endless) "Question ${currentQuestionIndex + 1}"
-                        else "Question ${currentQuestionIndex + 1} of $totalQuestions",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = NazoTextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        // The mode name becomes part of orientation in special
-                        // runs; Quiz keeps the quiet franchise-only treatment.
-                        text = buildString {
-                            when (presentation) {
-                                GameplayPresentation.SURVIVAL -> append("SURVIVAL • ")
-                                GameplayPresentation.SUDDEN_DEATH -> append("SUDDEN DEATH • ")
-                                GameplayPresentation.CONFIDENCE -> append("CONFIDENCE • ")
-                                GameplayPresentation.BLITZ -> append("BLITZ • ")
-                                GameplayPresentation.VERSUS -> append("HEAD-TO-HEAD • ")
-                                GameplayPresentation.QUIZ -> Unit
-                            }
-                            append(
-                                listOf(question.anime, question.theme)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(": ")
-                            )
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NazoTextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (daily) {
-                    // Daily Challenge: same rules as a quiz, one run a day —
-                    // labelled so the player knows why there is no AI label.
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(NazoPrimary.copy(alpha = 0.16f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "☀ DAILY",
-                            color = NazoPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (challengePack != null && presentation == GameplayPresentation.QUIZ) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(NazoPrimary.copy(alpha = 0.16f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "✦ PACK",
-                            color = NazoPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                } else if (isAiGenerated && presentation == GameplayPresentation.QUIZ) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(NazoPrimary.copy(alpha = 0.16f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "✦ AI",
-                            color = NazoPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (landscape && !suddenDeath) {
-                    Spacer(Modifier.width(8.dp))
-                    if (letterHint != null) {
-                        HintRevealPill(text = "Starts with \u201C${letterHint.orEmpty()}\u201D")
+            NazoGameplayHeader(
+                state = GameplayHeaderState(
+                    modeLabel = activeGameplayHeaderModeLabel(
+                        presentation = presentation,
+                        daily = daily,
+                        categoryClimb = categoryClimb,
+                        reverseQuiz = reverseQuiz,
+                        challengePack = challengePack != null,
+                    ),
+                    progressLabel = if (endless) {
+                        "Question ${currentQuestionIndex + 1}"
                     } else {
-                        HintPill(
-                            remaining = hintsLeft,
-                            enabled = hintsLeft > 0 && !reveal &&
-                                confidenceAnswer == null && hiddenOptions.isEmpty(),
-                            onClick = { useHint() },
-                        )
+                        "Question ${currentQuestionIndex + 1} of $totalQuestions"
+                    },
+                    contextLabel = listOf(question.anime, question.theme)
+                        .filter { it.isNotBlank() }
+                        .joinToString(": "),
+                    playerLabel = playerLabel,
+                    scoreLabel = "$currentScore correct",
+                    timerSeconds = remainingSeconds,
+                    sourceLabel = activeGameplayHeaderSourceLabel(
+                        challengePack = challengePack != null,
+                        aiGenerated = isAiGenerated,
+                    ),
+                ),
+                onClose = {
+                    Haptics.light(context)
+                    quitPauseState.requestQuit()
+                },
+                actionContent = if (landscape && !suddenDeath) {
+                    {
+                        if (letterHint != null) {
+                            HintRevealPill(text = "Starts with \u201C${letterHint.orEmpty()}\u201D")
+                        } else {
+                            HintPill(
+                                remaining = hintsLeft,
+                                enabled = hintsLeft > 0 && !reveal &&
+                                    confidenceAnswer == null && hiddenOptions.isEmpty(),
+                                onClick = { useHint() },
+                            )
+                        }
                     }
-                }
-                if (presentation == GameplayPresentation.QUIZ) {
-                    Spacer(Modifier.width(if (landscape) 8.dp else 0.dp))
-                    CountdownDisc(
-                        seconds = remainingSeconds,
-                        timeUp = isTimeUp,
-                        modifier = Modifier.questionStageEntrance(
-                            questionIndex = currentQuestionIndex,
-                            layer = QuestionEntranceLayer.Timer,
-                            enabled = stageEntranceActive,
-                        ),
-                    )
-                }
-            }
+                } else {
+                    null
+                },
+            )
 
             when (presentation) {
                 GameplayPresentation.SURVIVAL, GameplayPresentation.SUDDEN_DEATH -> {
                     Spacer(Modifier.height(chromeGap))
                     SurvivalStatusPanel(
                         livesLeft = livesLeft,
-                        seconds = remainingSeconds,
                         motionAllowed = motionAllowed,
                         suddenDeath = presentation == GameplayPresentation.SUDDEN_DEATH,
                         modifier = Modifier.questionStageEntrance(
@@ -1446,7 +1380,6 @@ internal fun ActiveQuizScreen(
                 GameplayPresentation.CONFIDENCE -> {
                     Spacer(Modifier.height(chromeGap))
                     ConfidenceStatusPanel(
-                        score = currentScore,
                         modifier = Modifier.questionStageEntrance(
                             questionIndex = currentQuestionIndex,
                             layer = QuestionEntranceLayer.Timer,
@@ -1458,8 +1391,6 @@ internal fun ActiveQuizScreen(
                     Spacer(Modifier.height(chromeGap))
                     BlitzStatusPanel(
                         seconds = remainingSeconds,
-                        score = currentScore,
-                        questionNumber = currentQuestionIndex + 1,
                         motionAllowed = motionAllowed,
                         modifier = Modifier.questionStageEntrance(
                             questionIndex = currentQuestionIndex,
@@ -1472,7 +1403,6 @@ internal fun ActiveQuizScreen(
                     Spacer(Modifier.height(chromeGap))
                     VersusTurnPanel(
                         activePlayer = playerLabel.orEmpty(),
-                        seconds = remainingSeconds,
                         modifier = Modifier.questionStageEntrance(
                             questionIndex = currentQuestionIndex,
                             layer = QuestionEntranceLayer.Timer,
@@ -2207,82 +2137,8 @@ private fun TimerUrgencyField(
 }
 
 @Composable
-private fun CountdownDisc(
-    seconds: Int,
-    timeUp: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    val urgency = quizTimerUrgency(
-        seconds = seconds,
-        timerRunning = true,
-        timeUp = timeUp,
-    )
-    val urgent = urgency != QuizTimerUrgency.Calm
-    val timerColor by animateColorAsState(
-        targetValue = if (urgent) NazoError else NazoPrimary,
-        animationSpec = tween(400),
-        label = "countdownDiscColor",
-    )
-    val timerBackground by animateColorAsState(
-        targetValue = if (urgent) NazoErrorBg else NazoSurface,
-        animationSpec = tween(400),
-        label = "countdownDiscBackground",
-    )
-    val ringWidth = when (urgency) {
-        QuizTimerUrgency.Calm -> 0.dp
-        QuizTimerUrgency.Watch -> 1.dp
-        QuizTimerUrgency.Critical -> 2.dp
-        QuizTimerUrgency.Expired -> 3.dp
-    }
-    Box(
-        modifier = modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(timerBackground)
-            .then(
-                if (urgency != QuizTimerUrgency.Calm) {
-                    Modifier.border(ringWidth, timerColor, CircleShape)
-                } else {
-                    Modifier
-                }
-            )
-            .semantics {
-                contentDescription = when (urgency) {
-                    QuizTimerUrgency.Calm -> "Timer, $seconds seconds remaining"
-                    QuizTimerUrgency.Watch -> "Timer, $seconds seconds remaining, running low"
-                    QuizTimerUrgency.Critical -> "Timer, $seconds seconds remaining, urgent"
-                    QuizTimerUrgency.Expired -> "Timer expired"
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        AnimatedContent(
-            targetState = seconds,
-            transitionSpec = {
-                if (targetState < initialState) {
-                    (slideInVertically { height -> height } + fadeIn()) togetherWith
-                        (slideOutVertically { height -> -height } + fadeOut())
-                } else {
-                    (slideInVertically { height -> -height } + fadeIn()) togetherWith
-                        (slideOutVertically { height -> height } + fadeOut())
-                }.using(SizeTransform(clip = false))
-            },
-            label = "countdownDiscNumber",
-        ) { sec ->
-            Text(
-                text = sec.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                color = timerColor,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-@Composable
 private fun SurvivalStatusPanel(
     livesLeft: Int,
-    seconds: Int,
     motionAllowed: Boolean,
     suddenDeath: Boolean = false,
     modifier: Modifier = Modifier,
@@ -2394,14 +2250,11 @@ private fun SurvivalStatusPanel(
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        CountdownDisc(seconds = seconds)
     }
 }
 
 @Composable
 private fun ConfidenceStatusPanel(
-    score: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -2434,20 +2287,12 @@ private fun ConfidenceStatusPanel(
                 color = NazoTextSecondary,
             )
         }
-        Text(
-            text = "$score correct",
-            style = MaterialTheme.typography.labelMedium,
-            color = NazoTextPrimary,
-            fontWeight = FontWeight.Bold,
-        )
     }
 }
 
 @Composable
 private fun BlitzStatusPanel(
     seconds: Int,
-    score: Int,
-    questionNumber: Int,
     motionAllowed: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -2504,35 +2349,11 @@ private fun BlitzStatusPanel(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
                 )
-                AnimatedContent(
-                    targetState = blitzClockText(seconds),
-                    transitionSpec = {
-                        (slideInVertically { it / 2 } + fadeIn(tween(100))) togetherWith
-                            (slideOutVertically { -it / 2 } + fadeOut(tween(100)))
-                    },
-                    label = "blitzHeroClock",
-                ) { clock ->
-                    Text(
-                        text = clock,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = urgencyColor,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp,
-                    )
-                }
-            }
-            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "$score",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = NazoTextPrimary,
-                    fontWeight = FontWeight.Black,
-                )
-                Text(
-                    text = "CORRECT • Q$questionNumber",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "Global clock • keep moving",
+                    style = MaterialTheme.typography.bodySmall,
                     color = NazoTextSecondary,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }
@@ -2558,7 +2379,6 @@ private fun BlitzStatusPanel(
 @Composable
 private fun VersusTurnPanel(
     activePlayer: String,
-    seconds: Int,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -2575,20 +2395,14 @@ private fun VersusTurnPanel(
             active = activePlayer == "P1",
             modifier = Modifier.weight(1f),
         )
-        Column(
+        Text(
+            text = "VS",
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.sp,
             modifier = Modifier.padding(horizontal = 9.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "VS",
-                style = MaterialTheme.typography.labelSmall,
-                color = NazoTextSecondary,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 1.sp,
-            )
-            Spacer(Modifier.height(3.dp))
-            CountdownDisc(seconds = seconds)
-        }
+        )
         VersusPlayerTurnCard(
             label = "P2",
             active = activePlayer == "P2",
