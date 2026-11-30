@@ -3887,7 +3887,9 @@ private fun RecentTopicChip(
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
-                indication = LocalIndication.current,
+                // The border shape already carries press feedback. Avoid a
+                // second dark indication beneath that morph on recent pills.
+                indication = null,
                 role = Role.Button,
                 onClickLabel = "Use recent topic $topic",
                 onClick = onClick,
