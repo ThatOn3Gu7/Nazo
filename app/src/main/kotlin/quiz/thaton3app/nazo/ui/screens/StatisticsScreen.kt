@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -50,28 +52,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.data.TopicMastery
+import quiz.thaton3app.nazo.data.TopicMasteryStatus
+import quiz.thaton3app.nazo.data.WeeklyLearningRecap
+import quiz.thaton3app.nazo.data.topicMastery
+import quiz.thaton3app.nazo.data.topicMasteryHighlights
+import quiz.thaton3app.nazo.data.weeklyLearningRecap
 import quiz.thaton3app.nazo.achievements.Achievement
 import quiz.thaton3app.nazo.achievements.AchievementsCard
 import quiz.thaton3app.nazo.progression.PlayerProgress
 import quiz.thaton3app.nazo.progression.PlayerProgression
+import quiz.thaton3app.nazo.records.PersonalBestEvent
+import quiz.thaton3app.nazo.records.PersonalBestKind
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
+import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoDarkCard
 import quiz.thaton3app.nazo.ui.theme.NazoDarkCardAccent
 import quiz.thaton3app.nazo.ui.theme.NazoDarkCardTrack
+import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoOnDarkCard
 import quiz.thaton3app.nazo.ui.theme.NazoOnDarkCardMuted
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoStatsCardBg
+import quiz.thaton3app.nazo.ui.theme.NazoSuccess
 import quiz.thaton3app.nazo.ui.theme.NazoSurface
 import quiz.thaton3app.nazo.ui.theme.NazoSurfaceVariant
 import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
@@ -93,6 +109,10 @@ import androidx.core.content.res.ResourcesCompat
 import quiz.thaton3app.nazo.R
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,8 +129,11 @@ private data class StatsData(
     val overallAccuracyPercent: Int,
     val currentStreakDays: Int,
     val totalXp: Int,
-    val bestTopic: String?, 
+    val bestTopic: String?,
+    val bestTopicConfidence: Int,
     val difficulty: List<DifficultyStat>,
+    val topicMastery: List<TopicMastery>,
+    val weeklyRecap: WeeklyLearningRecap,
     val topAnime: List<MasteredAnimeStat>,
 )
 
@@ -121,7 +144,7 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
         0
     }
 
-    val difficultyOrder = listOf("Easy", "Medium", "Hard", "Otaku Master")
+    val difficultyOrder = listOf("Easy", "Medium", "Hard", "Otaku Master", "Adaptive")
     val difficulty = difficultyOrder.map { label ->
         val played = difficultyPlays[label] ?: 0
         val answered = difficultyAnswered[label] ?: 0
@@ -130,9 +153,11 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
         DifficultyStat(label, played, accuracyPercent)
     }
 
+    val mastery = topicMastery()
     val ranked = animeAnswered.mapNotNull { (anime, answered) ->
         val correct = animeCorrect[anime] ?: 0
-        if (answered <= 0) null else AnimeAcc(anime, answered, correct * 100 / answered)
+        val displayAnime = if (anime == "Unknown") "Mixed topics" else anime
+        if (answered <= 0) null else AnimeAcc(displayAnime, answered, correct * 100 / answered)
     }.sortedWith(
         compareByDescending<AnimeAcc> { it.avgScore }.thenByDescending { it.answered }
     ).take(3)
@@ -140,7 +165,7 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
     val topAnime = ranked.mapIndexed { index, e ->
         MasteredAnimeStat(index + 1, e.anime, e.answered, e.avgScore)
     }
-    val bestTopic = topAnime.firstOrNull()?.title
+    val bestTopic = mastery.firstOrNull()?.topic
 
     return StatsData(
         level = progression.level,
@@ -151,7 +176,10 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
         currentStreakDays = currentStreakDays,
         totalXp = progression.totalXp,
         bestTopic = bestTopic,
+        bestTopicConfidence = mastery.firstOrNull()?.confidencePercent ?: 0,
         difficulty = difficulty,
+        topicMastery = mastery,
+        weeklyRecap = weeklyLearningRecap(),
         topAnime = if (topAnime.isEmpty()) {
             listOf(
                 MasteredAnimeStat(1, "—", 0, 0),
@@ -172,8 +200,11 @@ fun StatisticsScreen(
     bonusXp: Int = 0,
     progression: PlayerProgress = PlayerProgression.from(stats, bonusXp),
     achievements: List<Achievement> = emptyList(),
+    personalBestEvents: List<PersonalBestEvent> = emptyList(),
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
+    onOpenMasteryMap: () -> Unit = {},
+    onOpenWeeklyRecap: () -> Unit = {},
 ) {
     val data = remember(stats, progression) { stats.toStatsData(progression) }
     val reduceMotion = rememberSystemReduceMotion()
@@ -202,6 +233,14 @@ fun StatisticsScreen(
             item {
                 ScreenHeader(title = "Progression & Insights", onBackClick = onBackClick)
                 Spacer(Modifier.height(20.dp))
+            }
+            if (data.totalQuizzes == 0) {
+                item {
+                    ContextualEmptyStateCard(
+                        state = ContextualEmptyState.HistoryEmpty,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
             }
             item {
                 RankCard(
@@ -267,10 +306,17 @@ fun StatisticsScreen(
                         icon = Icons.Filled.TrackChanges,
                         label = "Best Topic",
                         value = data.bestTopic ?: "—",
-                        subtitle = if (data.bestTopic == null) "No games yet" else "Top mastered anime",
+                        subtitle = if (data.bestTopic == null) "No games yet" else "Highest confidence",
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(16.dp))
+            }
+            item {
+                WeeklyRecapPreviewCard(
+                    recap = data.weeklyRecap,
+                    onOpen = onOpenWeeklyRecap,
+                )
                 Spacer(Modifier.height(16.dp))
             }
             item {
@@ -278,7 +324,15 @@ fun StatisticsScreen(
                 Spacer(Modifier.height(16.dp))
             }
             item {
-                TopAnimeCard(data.topAnime, animate = playAnimations)
+                TopicMasteryCard(
+                    rows = data.topicMastery,
+                    animate = playAnimations,
+                    onOpenMap = onOpenMasteryMap,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+            item {
+                PersonalBestTimelineCard(personalBestEvents)
                 Spacer(Modifier.height(16.dp))
             }
             // Achievements (Phase 5): badge wall computed from already-persisted
@@ -295,6 +349,168 @@ fun StatisticsScreen(
                 ShareButton(data)
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun PersonalBestTimelineCard(events: List<PersonalBestEvent>) {
+    var expanded by remember(events.size) { mutableStateOf(false) }
+    val visibleEvents = if (expanded) events else events.take(5)
+    val dateFormatter = remember {
+        DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NazoStatsCardBg)
+            .border(
+                1.dp,
+                NazoTextSecondary.copy(alpha = 0.08f),
+                RoundedCornerShape(20.dp),
+            )
+            .padding(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "PERSONAL BESTS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                )
+                Text(
+                    text = "Milestone Timeline",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(NazoPrimary.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = events.size.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+
+        if (events.isEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Your next accuracy, speed, Survival, Blitz, or streak best will appear here.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextSecondary,
+            )
+            return@Column
+        }
+
+        Spacer(Modifier.height(16.dp))
+        visibleEvents.forEachIndexed { index, event ->
+            PersonalBestTimelineRow(
+                event = event,
+                date = runCatching {
+                    Instant.ofEpochMilli(event.achievedAtEpochMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .toLocalDate()
+                        .format(dateFormatter)
+                }.getOrDefault("—"),
+            )
+            if (index != visibleEvents.lastIndex) Spacer(Modifier.height(12.dp))
+        }
+
+        if (events.size > 5) {
+            Spacer(Modifier.height(14.dp))
+            NazoSecondaryButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth(),
+                muted = true,
+            ) {
+                Text(
+                    text = if (expanded) "Show latest 5" else "Show all ${events.size}",
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalBestTimelineRow(
+    event: PersonalBestEvent,
+    date: String,
+) {
+    val icon = when (event.kind) {
+        PersonalBestKind.Accuracy -> Icons.Filled.TrackChanges
+        PersonalBestKind.Speed -> Icons.Filled.Speed
+        PersonalBestKind.Survival -> Icons.Filled.EmojiEvents
+        PersonalBestKind.Blitz -> Icons.Filled.Bolt
+        PersonalBestKind.Streak -> Icons.Filled.LocalFireDepartment
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(NazoPrimary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = event.title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (event.detail.isNotBlank()) {
+                Text(
+                    text = event.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = event.valueLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                text = date,
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoTextSecondary,
+            )
         }
     }
 }
@@ -575,6 +791,82 @@ private fun StatTile(
 }
 
 @Composable
+private fun WeeklyRecapPreviewCard(
+    recap: WeeklyLearningRecap,
+    onOpen: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(NazoStatsCardBg)
+            .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(NazoPrimary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = NazoPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Weekly Learning Recap",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (recap.games == 0) {
+                        "Your next completed game starts this week’s story"
+                    } else {
+                        "${recap.games} ${if (recap.games == 1) "game" else "games"} • " +
+                            "${recap.answered} answers • ${recap.accuracyPercent}% accuracy"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = recap.nextStep?.title ?: "No pressure—return whenever it feels useful",
+            style = MaterialTheme.typography.bodyLarge,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = if (recap.games == 0) {
+                "A rolling, private recap will compare activity, accuracy, and topics over time."
+            } else {
+                weeklyAccuracyChangeLabel(recap)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
+        Spacer(Modifier.height(14.dp))
+        NazoSecondaryButton(
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Filled.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Open Weekly Recap", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
 private fun DifficultyCard(rows: List<DifficultyStat>, animate: Boolean) {
     Column(
         modifier = Modifier
@@ -654,7 +946,12 @@ private fun DifficultyRow(row: DifficultyStat, animate: Boolean) {
 }
 
 @Composable
-private fun TopAnimeCard(rows: List<MasteredAnimeStat>, animate: Boolean) {
+private fun TopicMasteryCard(
+    rows: List<TopicMastery>,
+    animate: Boolean,
+    onOpenMap: () -> Unit,
+) {
+    val highlights = remember(rows) { topicMasteryHighlights(rows) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -666,103 +963,222 @@ private fun TopAnimeCard(rows: List<MasteredAnimeStat>, animate: Boolean) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Top Mastered Anime",
-                style = MaterialTheme.typography.titleMedium,
-                color = NazoTextPrimary,
-                fontWeight = FontWeight.Bold,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Topic Mastery",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Confidence combines accuracy, repetition, and recent direction",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
             Icon(
-                imageVector = Icons.Filled.AutoAwesome, 
-                contentDescription = null, 
-                tint = NazoTextSecondary,
-                modifier = Modifier.size(20.dp)
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(20.dp),
             )
         }
-        Spacer(Modifier.height(16.dp))
-        if (rows.all { it.answers == 0 }) {
-            // Empty state: placeholder "—/0 Answers/0% Avg" rows looked like
-            // real rankings. Say what will land here instead.
+        Spacer(Modifier.height(14.dp))
+        if (rows.isEmpty()) {
             Text(
-                text = "Nothing here yet",
+                text = "No mastery signal yet",
                 style = MaterialTheme.typography.bodyLarge,
                 color = NazoTextPrimary,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Your three most-mastered anime will appear here, ranked by accuracy. Play a few games and watch this fill in.",
+                text = "Answer questions across a few anime and Nazo will show what is strong, improving, or ready for another pass.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NazoTextSecondary,
             )
-        } else {
-            rows.forEachIndexed { index, row ->
-                TopAnimeRow(row, animate)
-                if (index != rows.lastIndex) Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
+            NazoSecondaryButton(
+                onClick = onOpenMap,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Open Mastery Map", fontWeight = FontWeight.Bold)
             }
+            return@Column
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MasterySummaryChip(
+                label = "Strong",
+                count = rows.count { it.status == TopicMasteryStatus.Strong },
+                color = NazoSuccess,
+                modifier = Modifier.weight(1f),
+            )
+            MasterySummaryChip(
+                label = "Improving",
+                count = rows.count { it.status == TopicMasteryStatus.Improving },
+                color = NazoPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            MasterySummaryChip(
+                label = "Needs work",
+                count = rows.count { it.status == TopicMasteryStatus.NeedsPractice },
+                color = NazoError,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        highlights.forEachIndexed { index, row ->
+            TopicMasteryRow(row, animate)
+            if (index != highlights.lastIndex) Spacer(Modifier.height(16.dp))
+        }
+        if (rows.size > highlights.size) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "+${rows.size - highlights.size} more topics tracked",
+                style = MaterialTheme.typography.labelMedium,
+                color = NazoTextSecondary,
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        NazoSecondaryButton(
+            onClick = onOpenMap,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("View Full Mastery Map", fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-private fun TopAnimeRow(row: MasteredAnimeStat, animate: Boolean) {
-    val animatedScore by animateIntAsState(
-        targetValue = if (animate) row.avgScore else 0,
-        animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-        label = "animeScore"
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+private fun MasterySummaryChip(
+    label: String,
+    count: Int,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(color.copy(alpha = 0.10f))
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(NazoPrimary),
-            contentAlignment = Alignment.Center
-        ) {
+        Text(
+            text = count.toString(),
+            style = MaterialTheme.typography.titleMedium,
+            color = color,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun TopicMasteryRow(row: TopicMastery, animate: Boolean) {
+    val targetProgress = row.confidencePercent / 100f
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (animate) targetProgress else 0f,
+        animationSpec = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+        label = "topicMasteryConfidence",
+    )
+    val (statusLabel, statusColor) = when (row.status) {
+        TopicMasteryStatus.Strong -> "STRONG" to NazoSuccess
+        TopicMasteryStatus.Improving -> "IMPROVING" to NazoPrimary
+        TopicMasteryStatus.NeedsPractice -> "NEEDS PRACTICE" to NazoError
+        TopicMasteryStatus.Building -> "BUILDING" to NazoTextSecondary
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = row.rank.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                color = NazoOnPrimary,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        
-        Spacer(Modifier.width(12.dp))
-        
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = row.title,
+                text = row.topic,
                 style = MaterialTheme.typography.bodyLarge,
                 color = NazoTextPrimary,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(8.dp))
             Text(
-                text = "${row.answers} Answers",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NazoTextSecondary
+                text = statusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = statusColor,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(statusColor.copy(alpha = 0.11f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
-        
-        Spacer(Modifier.width(8.dp))
-        
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(NazoSurfaceVariant)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = buildString {
+                append("${row.answered} answers • ${row.accuracyPercent}% accuracy")
+                when {
+                    row.misconceptions > 0 -> append(
+                        " • ${row.misconceptions} misconception${if (row.misconceptions == 1) "" else "s"}"
+                    )
+                    row.acknowledgedGaps > 0 -> append(
+                        " • ${row.acknowledgedGaps} acknowledged " +
+                            (if (row.acknowledgedGaps == 1) "gap" else "gaps")
+                    )
+                    row.uncertainCorrect > 0 -> append(
+                        " • ${row.uncertainCorrect} uncertain correct"
+                    )
+                    row.status == TopicMasteryStatus.Improving ->
+                        append(" • +${row.trendDeltaPercent} recent")
+                    row.recentAccuracyPercent != row.accuracyPercent ->
+                        append(" • ${row.recentAccuracyPercent}% recent")
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(NazoSurfaceVariant),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedProgress.coerceAtLeast(0.001f))
+                        .height(7.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(statusColor),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = "${animatedScore}% Avg",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "${row.confidencePercent}% confidence",
+                style = MaterialTheme.typography.labelMedium,
                 color = NazoTextPrimary,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
             )
         }
     }
@@ -945,7 +1361,7 @@ private fun shareBitmap(data: StatsData, context: Context): File {
         "BEST TOPIC", cardLeft + pad, btY,
         Paint().apply { color = onMuted; textSize = 22f; typeface = fontSemi; isAntiAlias = true; letterSpacing = 0.15f }
     )
-    val pillText = "${data.topAnime.firstOrNull()?.avgScore ?: 0}%"
+    val pillText = "${data.bestTopicConfidence}%"
     val pillPaint = Paint().apply { textSize = 26f; typeface = fontBold; isAntiAlias = true }
     val pillW = pillPaint.measureText(pillText) + 48f
     val pillX = cardRight - pad - pillW

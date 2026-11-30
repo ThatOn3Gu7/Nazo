@@ -2,10 +2,12 @@ package quiz.thaton3app.nazo.daily
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.data.settings.FakeSharedPreferences
 
 /**
  * JVM unit tests for [DailyChallenge.questionsFor] determinism.
@@ -99,10 +101,89 @@ class DailyChallengeTest {
         }
     }
 
+    // ------------------------------------------------------------- ladder
+
+    @Test
+    fun ladderDefinesOneFiveQuestionWarmUpClimbAndSummit() {
+        assertEquals(
+            listOf("Warm-up", "Climb", "Summit"),
+            DailyLadder.stages.map { it.title },
+        )
+        assertEquals(listOf(2, 2, 1), DailyLadder.stages.map { it.questionCount })
+        assertEquals(
+            DailyChallenge.QUESTION_COUNT,
+            DailyLadder.stages.sumOf { it.questionCount },
+        )
+    }
+
+    @Test
+    fun everyQuestionPositionMapsToItsVisibleStageAndDifficulty() {
+        val expectedStages = listOf(
+            DailyLadderStage.WARM_UP,
+            DailyLadderStage.WARM_UP,
+            DailyLadderStage.CLIMB,
+            DailyLadderStage.CLIMB,
+            DailyLadderStage.SUMMIT,
+        )
+        expectedStages.forEachIndexed { index, expected ->
+            val progress = DailyLadder.progressForQuestion(index)!!
+            assertEquals(expected, progress.stage)
+            assertEquals(index, progress.questionIndex)
+            assertEquals(expected.ordinal + 1, progress.stageNumber)
+            assertEquals(3, progress.totalStages)
+        }
+        assertEquals(1, DailyLadder.progressForQuestion(0)!!.questionInStage)
+        assertEquals(2, DailyLadder.progressForQuestion(1)!!.questionInStage)
+        assertEquals(1, DailyLadder.progressForQuestion(2)!!.questionInStage)
+        assertEquals(2, DailyLadder.progressForQuestion(3)!!.questionInStage)
+        assertEquals(1, DailyLadder.progressForQuestion(4)!!.questionInStage)
+        assertNull(DailyLadder.progressForQuestion(-1))
+        assertNull(DailyLadder.progressForQuestion(5))
+    }
+
+    @Test
+    fun generatedRunFollowsTheDifficultyPromisedByEachLadderStage() {
+        for (day in days) {
+            DailyChallenge.questionsFor(day).forEachIndexed { index, question ->
+                val stage = DailyLadder.stageForQuestion(index)!!
+                assertTrue(
+                    "${stage.title} cannot contain ${question.difficulty}",
+                    stage.acceptsDifficulty(question.difficulty),
+                )
+            }
+        }
+    }
+
     // ---------------------------------------------------------- day boundary
 
     @Test
     fun dayBoundaryStaysOnQuizStatsLocalEpochDay() {
         assertEquals(QuizStats.localEpochDay(), DailyChallenge.todayEpochDay())
+    }
+
+    @Test
+    fun replayedOrRegeneratedDailyCompletionCannotAwardTheSameDayTwice() {
+        val prefs = FakeSharedPreferences()
+        val store = DailyStore(prefs)
+        val day = 22_000L
+
+        assertEquals(70, store.recordCompletionForDay(day, 5, 5, "completion:daily-a"))
+        assertEquals(0, DailyStore(prefs).recordCompletionForDay(day, 5, 5, "completion:daily-a"))
+        assertEquals(0, DailyStore(prefs).recordCompletionForDay(day, 5, 5, "completion:daily-b"))
+        assertEquals(1, store.completedCount())
+        assertEquals(70, store.totalBonusXp())
+    }
+
+    @Test
+    fun outOfOrderLedgerReplayAwardsDistinctDailyDatesOnce() {
+        val prefs = FakeSharedPreferences()
+        val store = DailyStore(prefs)
+
+        assertEquals(60, store.recordCompletionForDay(22_001L, 4, 5, "completion:newer"))
+        assertEquals(50, store.recordCompletionForDay(22_000L, 3, 5, "completion:older"))
+        assertEquals(0, store.recordCompletionForDay(22_000L, 3, 5, "completion:older"))
+        assertEquals(2, store.completedCount())
+        assertEquals(110, store.totalBonusXp())
+        assertEquals(22_001L, prefs.getLong("last_day", -1L))
     }
 }

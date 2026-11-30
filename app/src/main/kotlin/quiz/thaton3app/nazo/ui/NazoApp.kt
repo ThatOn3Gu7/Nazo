@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import java.util.UUID
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -26,6 +27,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -34,6 +36,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,26 +75,55 @@ import kotlinx.coroutines.withContext
 import quiz.thaton3app.nazo.IntroStyle
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.R
+import quiz.thaton3app.nazo.achievements.Achievement
 import quiz.thaton3app.nazo.achievements.AchievementEngine
+import quiz.thaton3app.nazo.challenge.ChallengePack
+import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
+import quiz.thaton3app.nazo.challenge.ChallengePackProgressStore
+import quiz.thaton3app.nazo.challenge.ChallengePackResult
 import quiz.thaton3app.nazo.progression.PlayerProgression
+import quiz.thaton3app.nazo.progression.streakRoutineProgress
 import quiz.thaton3app.nazo.progression.ProgressionReward
 import quiz.thaton3app.nazo.daily.DailyChallenge
 import quiz.thaton3app.nazo.daily.DailyStore
+import quiz.thaton3app.nazo.data.AdaptiveAttempt
+import quiz.thaton3app.nazo.data.AdaptiveDifficulty
+import quiz.thaton3app.nazo.data.AdaptiveQuizState
+import quiz.thaton3app.nazo.data.AdaptiveTier
+import quiz.thaton3app.nazo.data.BossQuestion
+import quiz.thaton3app.nazo.data.CategoryClimb
 import quiz.thaton3app.nazo.data.LocalQuestionBank
+import quiz.thaton3app.nazo.data.ConfidenceMode
+import quiz.thaton3app.nazo.data.ConfidenceResponse
+import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.QuestionIdentity
 import quiz.thaton3app.nazo.data.QuizEngine
+import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.data.SuddenDeath
+import quiz.thaton3app.nazo.data.topicMastery
+import quiz.thaton3app.nazo.data.weeklyLearningRecap
 import quiz.thaton3app.nazo.data.backup.BackupScheduler
 import quiz.thaton3app.nazo.data.remote.ApiClient
 import quiz.thaton3app.nazo.data.remote.Connectivity
 import quiz.thaton3app.nazo.data.remote.ModelFallbackPolicy
+import quiz.thaton3app.nazo.data.remote.QuestionQualityScorer
 import quiz.thaton3app.nazo.data.remote.QuizCache
+import quiz.thaton3app.nazo.data.remote.QuizCacheLookup
+import quiz.thaton3app.nazo.data.settings.AccessibilityPolicy
+import quiz.thaton3app.nazo.data.settings.AccessibilityPreferences
 import quiz.thaton3app.nazo.data.settings.ApiKeyStore
 import quiz.thaton3app.nazo.data.settings.BackupPrefs
+import quiz.thaton3app.nazo.data.settings.GentleReturnPreferences
 import quiz.thaton3app.nazo.data.settings.MissedQuestionsStore
 import quiz.thaton3app.nazo.data.settings.ProfilePreferences
 import quiz.thaton3app.nazo.data.settings.QuestionHistoryStore
+import quiz.thaton3app.nazo.data.settings.QuizCollection
+import quiz.thaton3app.nazo.data.settings.QuizCollectionSetup
+import quiz.thaton3app.nazo.data.settings.QuizCollectionStore
 import quiz.thaton3app.nazo.data.settings.QuizStatsStore
+import quiz.thaton3app.nazo.data.settings.StreakRoutinePreferences
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.data.profile.AutomaticCoverState
 import quiz.thaton3app.nazo.data.profile.AutomaticCoverStore
@@ -106,11 +138,19 @@ import quiz.thaton3app.nazo.modes.guessing_game.GuessScoring
 import quiz.thaton3app.nazo.modes.guessing_game.GuessingPlayScreen
 import quiz.thaton3app.nazo.modes.guessing_game.GuessingResultsScreen
 import quiz.thaton3app.nazo.records.RecordsStore
+import quiz.thaton3app.nazo.records.RivalGhostPolicy
+import quiz.thaton3app.nazo.records.RivalGhostResult
+import quiz.thaton3app.nazo.records.RivalGhostSetup
+import quiz.thaton3app.nazo.records.RivalGhostStore
 import quiz.thaton3app.nazo.reminders.ReminderScheduler
 import quiz.thaton3app.nazo.session.ActiveGuessSession
 import quiz.thaton3app.nazo.session.ActiveQuizSession
 import quiz.thaton3app.nazo.session.ActiveSessionStore
+import quiz.thaton3app.nazo.session.GameplayCompletionEvent
+import quiz.thaton3app.nazo.session.GuessCompletionEvent
+import quiz.thaton3app.nazo.session.QuizCompletionEvent
 import quiz.thaton3app.nazo.session.SavedGuessPhase
+import quiz.thaton3app.nazo.session.SessionEventLedger
 import quiz.thaton3app.nazo.session.SessionMemory
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.AiMissingDialog
@@ -126,23 +166,35 @@ import quiz.thaton3app.nazo.ui.components.prepareCoverArtwork
 import quiz.thaton3app.nazo.ui.components.LocalAvatarAnchorRegistry
 import quiz.thaton3app.nazo.ui.components.LocalTopicUnavailableDialog
 import quiz.thaton3app.nazo.ui.components.PersistentAvatarVideo
+import quiz.thaton3app.nazo.ui.components.QuizLaunchOrigin
+import quiz.thaton3app.nazo.ui.components.QuizLaunchPortal
 import quiz.thaton3app.nazo.ui.components.avatarOverlayTransform
 import quiz.thaton3app.nazo.ui.components.resolveAvatarWinnerScreen
 import quiz.thaton3app.nazo.ui.components.FloatingParticlesBackground
+import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoBottomNav
 import quiz.thaton3app.nazo.ui.components.NazoRailWidth
 import quiz.thaton3app.nazo.ui.components.NazoTab
 import quiz.thaton3app.nazo.ui.components.OfflineWarningDialog
 import quiz.thaton3app.nazo.ui.components.StartupMode
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
 import quiz.thaton3app.nazo.ui.components.WhatsNewSheet
 import quiz.thaton3app.nazo.ui.components.WhatsNewStore
 import quiz.thaton3app.nazo.ui.components.isLandscape
+import quiz.thaton3app.nazo.ui.home.gentleReturnPath
+import quiz.thaton3app.nazo.ui.home.personalizedHomeFocus
 import quiz.thaton3app.nazo.ui.launch.IntroOverlay
+import quiz.thaton3app.nazo.ui.mode.ModeLaunchRoute
 import quiz.thaton3app.nazo.ui.mode.NazoMode
+import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 import quiz.thaton3app.nazo.ui.onboarding.OnboardingPrefs
 import quiz.thaton3app.nazo.ui.onboarding.OnboardingScreen
 import quiz.thaton3app.nazo.ui.screens.*
-import quiz.thaton3app.nazo.ui.screens.GenerationState
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchCause
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchCoordinator
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchEvent
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchSource
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 import quiz.thaton3app.nazo.ui.theme.NazoTheme
@@ -172,11 +224,15 @@ internal fun settingsScrollTransferOffset(outgoingValue: Int, incomingMaxValue: 
 
 sealed interface Screen {
     data object Home : Screen
+    data object PlayLibrary : Screen
     data object Profile : Screen
     data object Settings : Screen
     data object AiProvider : Screen
     data object Statistics : Screen
+    data object TopicMasteryMap : Screen
+    data object WeeklyLearningRecap : Screen
     data object Appearance : Screen
+    data object Accessibility : Screen
     data object BackupRestore : Screen
     data object About : Screen
     data object Changelog : Screen
@@ -286,6 +342,69 @@ internal fun screenNavigationDurationMs(reduceMotion: Boolean): Int =
     if (reduceMotion) ReducedMotionNavigationDurationMs
     else ScreenNavigationTransitionDurationMs
 
+private const val PredictiveBackCueStartFraction = 0.04f
+private const val PredictiveBackCueEndFraction = 0.22f
+
+/**
+ * A short, stable identity for the destination underneath a predictive-back
+ * scrub. The cue describes the route the stack will reveal; it deliberately
+ * does not depend on transient mode copy inside either overlapping screen.
+ */
+internal fun Screen.predictiveBackTitle(): String = when (this) {
+    Screen.Home -> "Home"
+    Screen.PlayLibrary -> "Play Library"
+    Screen.Profile -> "Profile"
+    Screen.Settings -> "Settings"
+    Screen.AiProvider -> "AI Provider"
+    Screen.Statistics -> "Statistics"
+    Screen.TopicMasteryMap -> "Topic Mastery Map"
+    Screen.WeeklyLearningRecap -> "Weekly Learning Recap"
+    Screen.Appearance -> "Appearance"
+    Screen.Accessibility -> "Accessibility Studio"
+    Screen.BackupRestore -> "Backup & Restore"
+    Screen.About -> "About"
+    Screen.Changelog -> "Changelogs"
+    Screen.Licenses -> "Licenses"
+    Screen.Credits -> "Credits"
+    Screen.Quiz -> "Quiz"
+    Screen.Results -> "Results"
+    Screen.Loading -> "Loading"
+    Screen.Review -> "Answer Review"
+    Screen.GuessingGame -> "Guessing Game"
+    Screen.GuessingResults -> "Guessing Results"
+    Screen.VersusHandoff -> "Versus Handoff"
+    Screen.VersusResults -> "Versus Results"
+    Screen.VersusReview -> "Versus Review"
+}
+
+internal data class PredictiveBackDestinationCue(
+    val label: String,
+    val alpha: Float,
+    val scale: Float,
+)
+
+/**
+ * Makes the destination identity arrive with the shared transition rather than
+ * flashing at gesture start. The system progress is clamped so cancellation
+ * and unusual OEM event ranges cannot overshoot the cue's visual bounds.
+ */
+internal fun predictiveBackDestinationCue(
+    target: Screen?,
+    progress: Float,
+    gestureInProgress: Boolean,
+): PredictiveBackDestinationCue? {
+    if (!gestureInProgress || target == null) return null
+    val reveal = (
+        (progress.coerceIn(0f, 1f) - PredictiveBackCueStartFraction) /
+            (PredictiveBackCueEndFraction - PredictiveBackCueStartFraction)
+    ).coerceIn(0f, 1f)
+    return PredictiveBackDestinationCue(
+        label = "Back to ${target.predictiveBackTitle()}",
+        alpha = reveal,
+        scale = 0.96f + (0.04f * reveal),
+    )
+}
+
 private fun subtleScreenNavigationTransform(
     direction: Int,
     targetZIndex: Float,
@@ -334,11 +453,14 @@ private fun subtleScreenNavigationTransform(
 private fun Screen.asSettingsDetail(): Screen? = when (this) {
     Screen.AiProvider,
     Screen.Statistics,
+    Screen.TopicMasteryMap,
+    Screen.WeeklyLearningRecap,
     Screen.Appearance,
+    Screen.Accessibility,
     Screen.BackupRestore,
     Screen.About,
-    // The About sub-screens are pushed from About, so they belong in the same
-    // detail pane rather than taking over the window in landscape.
+    // Nested Statistics/About routes stay in the same detail pane rather than
+    // taking over the window in landscape.
     Screen.Changelog,
     Screen.Licenses,
     Screen.Credits -> this
@@ -346,15 +468,13 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
 }
 
 /**
- * The About sub-screens.
- *
- * They render in the settings detail pane like the other sections, but unlike
- * the sections they are pushed FROM About rather than from the settings list,
- * so they must stack on top of it instead of replacing it — otherwise backing
- * out of the changelog would land on Settings and skip About entirely.
+ * Detail routes pushed from another detail route, rather than directly from
+ * the Settings list. They stack on their parent so Back returns to the screen
+ * that opened them instead of skipping straight to Settings.
  */
-private fun Screen.isAboutDetail(): Boolean =
-    this == Screen.Changelog || this == Screen.Licenses || this == Screen.Credits
+private fun Screen.stacksOnSettingsDetail(): Boolean =
+    this == Screen.TopicMasteryMap || this == Screen.WeeklyLearningRecap ||
+        this == Screen.Changelog || this == Screen.Licenses || this == Screen.Credits
 
 /** Shown in the detail pane before the user has picked a settings section. */
 @Composable
@@ -378,6 +498,19 @@ private data class LocalTopicMissRequest(
     val mode: String,
 )
 
+private data class PendingQuizLaunch(
+    val id: Long,
+    val origin: QuizLaunchOrigin,
+    val label: String,
+    val launch: () -> Unit,
+)
+
+private data class GenerationCredentials(
+    val provider: String,
+    val key: String,
+    val model: String,
+)
+
 private data class GenerationRequest(
     val topic: String,
     val difficulty: String,
@@ -385,10 +518,28 @@ private data class GenerationRequest(
     val provider: String,
     val key: String,
     val model: String,
+    /** Null for ordinary mode decks; otherwise the reserved final question's tier. */
+    val finaleDifficulty: String? = null,
+    /** Requests and preserves a broad-to-specialist four-tier deck. */
+    val categoryClimb: Boolean = false,
+    /** Transforms the generated source deck into answer-first question matching. */
+    val reverseQuiz: Boolean = false,
     /** True when this request is the automatic one-shot retry with another model. */
     val isFallback: Boolean = false,
     val fallbackFromModel: String? = null,
     val fallbackCause: String? = null,
+)
+
+private data class GameplayEventResult(
+    val beforeStats: QuizStats,
+    val afterStats: QuizStats,
+    val beforeBonusXp: Int,
+    val beforeAchievements: List<Achievement>,
+    val previousBest: Int = -1,
+    val newRecord: Boolean = false,
+    val dailyBonus: Int = 0,
+    val challengeResult: ChallengePackResult? = null,
+    val rivalResult: RivalGhostResult? = null,
 )
 
 /**
@@ -411,10 +562,19 @@ private fun openExternalUrl(context: Context, url: String) {
 fun NazoApp(launchDailyChallenge: Boolean = false) {
     val context = LocalContext.current
     val activeSessionStore = remember { ActiveSessionStore(context.applicationContext) }
+    val sessionEventLedger = remember { SessionEventLedger(context.applicationContext) }
     // SharedPreferences, rather than a saved-instance-state Bundle, carries the
     // exact generated payload safely across process death without risking the
     // Binder transaction limit. The store rejects corrupt/expired snapshots.
-    val restoredSession = remember { activeSessionStore.load() }
+    // If completion reached the durable ledger before a process death, the old
+    // active checkpoint is no longer resumable; its event will replay instead.
+    val restoredSession = remember {
+        activeSessionStore.load()?.takeUnless { snapshot ->
+            sessionEventLedger.hasCompletion(snapshot.sessionId).also { completed ->
+                if (completed) activeSessionStore.clear()
+            }
+        }
+    }
     val restoredQuiz = restoredSession as? ActiveQuizSession
     val restoredGuess = restoredSession as? ActiveGuessSession
     val restoredAtEpochMs = remember { System.currentTimeMillis() }
@@ -428,12 +588,38 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     val apiKeyStore = remember { ApiKeyStore(context) }
     val themePrefs = remember { ThemePreferences(context) }
+    val streakRoutinePrefs = remember { StreakRoutinePreferences(context) }
+    var streakRoutine by remember { mutableStateOf(streakRoutinePrefs.routine) }
+    val accessibilityPrefs = remember { AccessibilityPreferences(context.applicationContext) }
     val statsStore = remember { QuizStatsStore(context.applicationContext) }
     var quizStats by remember { mutableStateOf(statsStore.get()) }
+    val gentleReturnPreferences = remember {
+        GentleReturnPreferences(context.applicationContext)
+    }
+    var acknowledgedReturnActivityDay by remember {
+        mutableStateOf(gentleReturnPreferences.acknowledgedActivityEpochDay)
+    }
+    val quizCollectionStore = remember { QuizCollectionStore(context.applicationContext) }
+    var quizCollections by remember { mutableStateOf(quizCollectionStore.get()) }
+    val challengePackStore = remember { ChallengePackProgressStore(context.applicationContext) }
+    var challengePackProgress by remember { mutableStateOf(challengePackStore.get()) }
+    var activeChallengePackId by remember { mutableStateOf(restoredQuiz?.challengePackId) }
+    var lastChallengePackResult by remember { mutableStateOf<ChallengePackResult?>(null) }
     // Personal bests (Phase 4): separate tiny store; previous best is captured
     // right before a finished run is submitted so the results screens can show
     // either the "New Record!" badge or the standing best as a caption.
     val recordsStore = remember { RecordsStore(context.applicationContext) }
+    val rivalGhostStore = remember { RivalGhostStore(context.applicationContext) }
+    var rivalGhosts by remember { mutableStateOf(rivalGhostStore.get()) }
+    var activeRivalSetup by remember { mutableStateOf(restoredQuiz?.rivalSetup) }
+    var activeRivalGhost by remember {
+        mutableStateOf(
+            restoredQuiz?.rivalSetup?.let { setup ->
+                rivalGhosts.firstOrNull { RivalGhostPolicy.matches(it, setup) }
+            }
+        )
+    }
+    var lastRivalGhostResult by remember { mutableStateOf<RivalGhostResult?>(null) }
     var quizPrevBest by remember { mutableIntStateOf(-1) }
     var quizNewRecord by remember { mutableStateOf(false) }
     var guessPrevBest by remember { mutableIntStateOf(-1) }
@@ -442,8 +628,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // daily; the earned bonus is surfaced on the results screen.
     val dailyStore = remember { DailyStore(context.applicationContext) }
     var isDailyQuiz by remember { mutableStateOf(restoredQuiz?.daily ?: false) }
+    var quizDailyEpochDay by remember { mutableStateOf(restoredQuiz?.dailyEpochDay) }
     var lastDailyBonus by remember { mutableIntStateOf(0) }
-    // Sound effects (Phase 7): opt-in, persisted in the Sounds store.
+    var lastBossBonus by remember { mutableIntStateOf(0) }
+    var lastSuddenDeathBonus by remember { mutableIntStateOf(0) }
+    // Accessibility Studio: all assists are durable, local, and applied live.
+    var appReduceMotion by remember { mutableStateOf(accessibilityPrefs.reduceMotion) }
+    var highContrast by remember { mutableStateOf(accessibilityPrefs.highContrast) }
+    var accessibilityTextScale by remember { mutableStateOf(accessibilityPrefs.textScale) }
+    var timerAssist by remember { mutableStateOf(accessibilityPrefs.timerAssist) }
+    var classicHomeLayout by remember { mutableStateOf(accessibilityPrefs.classicHomeLayout) }
+    var hapticsEnabled by remember { mutableStateOf(accessibilityPrefs.hapticsEnabled) }
+    // Sound effects remain in their original store for backward compatibility,
+    // but their controls now live beside the other feedback assists.
     var soundEnabled by remember { mutableStateOf(Sounds.isEnabled(context)) }
     var soundTheme by remember { mutableStateOf(Sounds.getTheme(context)) }
     // Daily reminder notification (final polish pack): opt-in, evening-only.
@@ -579,6 +776,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // Persistent question anti-repeat memory (survives launches; the
     // session-scoped layer stays in SessionMemory).
     val questionHistory = remember { QuestionHistoryStore(context.applicationContext) }
+    // Generated decks are an expiring, backup-excluded snapshot. Loading once
+    // here makes exact recent setups available after process death and offline.
+    remember { QuizCache.initialize(context.applicationContext) }
     // Practice deck: questions the player has missed and not yet re-mastered.
     val missedStore = remember { MissedQuestionsStore(context.applicationContext) }
     var missedCount by remember { mutableIntStateOf(0) }
@@ -667,6 +867,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var accentName by remember { mutableStateOf(themePrefs.accent) }
     var navBarFloating by remember { mutableStateOf(themePrefs.floatingNavBar) }
     var backgroundStyle by remember { mutableStateOf(themePrefs.backgroundStyle) }
+    var selectedTitleId by remember { mutableStateOf(themePrefs.selectedTitleId) }
     var celebrationStyle by remember { mutableStateOf(themePrefs.celebrationStyle) }
     var sparkleStyle by remember { mutableStateOf(themePrefs.sparkleStyle) }
     // sanitize(): an update can retire an icon variant, leaving the saved pref
@@ -712,6 +913,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
     val currentScreen = navigationStack.last()
+    var settingsSpotlightToken by remember { mutableIntStateOf(0) }
+    var settingsSpotlightRequest by remember {
+        mutableStateOf<SettingsSpotlightRequest?>(null)
+    }
     // +1 pushes toward deeper content (new screen enters from the right), -1
     // returns toward Home (target enters from the left). Predictive back keeps
     // using the gesture edge and ignores this ordinary-navigation direction.
@@ -863,7 +1068,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // not stack on it.
             if (navigationStack.lastOrNull()?.asSettingsDetail() != null &&
                 screen.asSettingsDetail() != null &&
-                !screen.isAboutDetail()
+                !screen.stacksOnSettingsDetail()
             ) {
                 ordinaryNavigationDirection = 1
                 navigationStack[navigationStack.lastIndex] = screen
@@ -896,6 +1101,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // gesture followed by immediate process death cannot resurrect the run.
     fun goBackClearingActiveSession() {
         activeSessionStore.clear()
+        activeChallengePackId = null
+        lastChallengePackResult = null
         goBack()
     }
 
@@ -913,7 +1120,26 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     val activity = context as? Activity
-    val reduceMotion = rememberSystemReduceMotion()
+    val systemReduceMotion = rememberSystemReduceMotion()
+    val reduceMotion = AccessibilityPolicy.reduceMotion(systemReduceMotion, appReduceMotion)
+
+    // The local-bank launch cover lives above the shared navigation tree, so
+    // Home and Quiz remain single live instances. AI-backed starts bypass it
+    // and enter their existing Loading destination directly.
+    var quizLaunchCounter by remember { mutableLongStateOf(0L) }
+    var pendingQuizLaunch by remember { mutableStateOf<PendingQuizLaunch?>(null) }
+    var quizLaunchDestinationHiddenAt by remember { mutableLongStateOf(0L) }
+
+    fun requestQuizLaunch(origin: QuizLaunchOrigin, label: String, launch: () -> Unit) {
+        if (reduceMotion) {
+            launch()
+        } else if (pendingQuizLaunch == null) {
+            val id = ++quizLaunchCounter
+            quizLaunchDestinationHiddenAt = 0L
+            pendingQuizLaunch = PendingQuizLaunch(id, origin, label, launch)
+        }
+    }
+
     PredictiveBackHandler(enabled = true) { progress ->
         val backTarget = navigationStack.getOrNull(navigationStack.lastIndex - 1)
         // Preview only when the full-screen screen transition is on screen and
@@ -921,6 +1147,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // (double-back-to-exit), not behind the blocking dialogs, and not under
         // reduced motion (the preview is decorative; navigation is unaffected).
         val canPreview = backTarget != null &&
+            pendingQuizLaunch == null &&
             offlineDialogMode == null &&
             !showAiMissingDialog &&
             !showListDetail &&
@@ -979,8 +1206,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             }
 
             // Gesture completed (or a hardware/back-key press arrived with no
-            // gesture progress): run the same decision logic as always.
-            if (offlineDialogMode != null) {
+            // gesture progress): run the same decision logic as always. The
+            // sub-second launch portal has already claimed its action, so a
+            // back event during that cover is ignored rather than starting a
+            // quiz after Home has exited.
+            if (pendingQuizLaunch != null) {
+                Unit
+            } else if (offlineDialogMode != null) {
                 offlineDialogMode = null
             } else if (showAiMissingDialog) {
                 // Preserve the existing non-dismissible AI configuration dialog.
@@ -1009,11 +1241,52 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
     var questions by remember { mutableStateOf(restoredQuiz?.questions ?: emptyList()) }
     var userAnswers by remember { mutableStateOf(restoredQuiz?.userAnswers ?: emptyList()) }
+    var confidenceResponses by remember {
+        mutableStateOf(restoredQuiz?.confidenceResponses ?: emptyList())
+    }
+    var confidenceHintsRemaining by remember {
+        mutableIntStateOf(restoredQuiz?.confidenceHintsRemaining ?: -1)
+    }
+    var confidenceCurrentHintUsed by remember {
+        mutableStateOf(restoredQuiz?.confidenceCurrentHintUsed == true)
+    }
+    var pendingConfidenceAnswer by remember {
+        mutableStateOf(restoredQuiz?.confidencePendingAnswer)
+    }
+    var pendingConfidenceRemainingMs by remember {
+        mutableLongStateOf(
+            restoredQuiz?.takeIf { it.confidencePendingAnswer != null }
+                ?.questionRemainingMs ?: 0L
+        )
+    }
+    var pendingConfidenceAssisted by remember {
+        mutableStateOf(restoredQuiz?.confidencePendingAssisted == true)
+    }
+    var pendingConfidenceResponse by remember {
+        mutableStateOf(restoredQuiz?.confidencePendingResponse)
+    }
+    var lastConfidenceSummary by remember { mutableStateOf<ConfidenceRunSummary?>(null) }
     var currentQuestionIndex by remember {
         mutableIntStateOf(restoredQuiz?.currentQuestionIndex ?: 0)
     }
     var score by remember { mutableIntStateOf(restoredQuiz?.score ?: 0) }
     var quizDifficulty by remember { mutableStateOf(restoredQuiz?.difficulty ?: "Medium") }
+    var adaptiveQuizState by remember {
+        mutableStateOf(restoredQuiz?.adaptiveState ?: AdaptiveQuizState())
+    }
+    // Question-based modes share one play flow and persist this discriminator.
+    var quizMode by remember { mutableStateOf(restoredQuiz?.mode ?: "normal") }
+    var bossEnabled by remember { mutableStateOf(restoredQuiz?.bossEnabled ?: false) }
+    fun activeQuestionDifficulty(): String = when {
+        BossQuestion.isFinale(bossEnabled, currentQuestionIndex, questions.size) ->
+            questions.getOrNull(currentQuestionIndex)?.difficulty ?: quizDifficulty
+        quizMode == CategoryClimb.MODE ->
+            questions.getOrNull(currentQuestionIndex)?.difficulty
+                ?: CategoryClimb.tierForQuestion(currentQuestionIndex, questions.size).difficulty.label
+        AdaptiveDifficulty.isAdaptive(quizDifficulty) ->
+            questions.getOrNull(currentQuestionIndex)?.difficulty ?: adaptiveQuizState.tier.label
+        else -> quizDifficulty
+    }
     val restoredQuizDowntimeMs = restoredQuiz?.let {
         (restoredAtEpochMs - it.savedAtEpochMs).coerceAtLeast(0L)
     } ?: 0L
@@ -1028,7 +1301,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var questionDeadline by remember {
         mutableLongStateOf(
             restoredQuiz?.let {
-                restoredAtElapsedMs + remainingFrom(it.questionRemainingMs, it.savedAtEpochMs)
+                val remaining = if (it.confidencePendingAnswer != null) {
+                    it.questionRemainingMs
+                } else {
+                    remainingFrom(it.questionRemainingMs, it.savedAtEpochMs)
+                }
+                restoredAtElapsedMs + remaining
             } ?: 0L
         )
     }
@@ -1039,13 +1317,22 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var quizFinishedAt by remember { mutableLongStateOf(0L) }
 
     fun restartQuestionClock() {
-        val seconds = QuizEngine.specFor(quizDifficulty).secondsPerQuestion
+        val baseSeconds = QuizEngine.specFor(activeQuestionDifficulty()).secondsPerQuestion
+        val seconds = AccessibilityPolicy.seconds(baseSeconds, timerAssist)
         questionDeadline = SystemClock.elapsedRealtime() + seconds * 1_000L
         pendingQuizAnswer = null
         pendingQuizTimeUp = false
+        confidenceCurrentHintUsed = false
+        pendingConfidenceAnswer = null
+        pendingConfidenceRemainingMs = 0L
+        pendingConfidenceAssisted = false
+        pendingConfidenceResponse = null
     }
 
     fun restartQuizClock() {
+        confidenceResponses = emptyList()
+        confidenceHintsRemaining = -1
+        lastConfidenceSummary = null
         quizElapsedBaseMs = 0L
         quizStartedAt = SystemClock.elapsedRealtime()
         quizFinishedAt = 0L
@@ -1063,13 +1350,25 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // next disabled/removed frame, so progression itself owns idempotence.
     val quizProgressionGate = remember { QuizProgressionGate() }
     val guessProgressionGate = remember { GuessProgressionGate() }
+    var quizSessionId by remember { mutableStateOf(restoredQuiz?.sessionId.orEmpty()) }
+    var guessSessionId by remember { mutableStateOf(restoredGuess?.sessionId.orEmpty()) }
+
+    fun startQuizGameplaySession() {
+        quizSessionId = UUID.randomUUID().toString()
+        quizProgressionGate.startSession()
+    }
+
+    fun startGuessGameplaySession() {
+        guessSessionId = UUID.randomUUID().toString()
+        guessProgressionGate.startSession()
+    }
+
     // Transient summary for the game that just ended. It is derived from the
     // same stores as Statistics/Profile and deliberately never persisted.
     var lastProgressionReward by remember { mutableStateOf<ProgressionReward?>(null) }
 
     // ---- Question-based game modes (share the quiz screen/flow) ----
-    // "normal" (incl. daily & practice) | "survival" | "blitz" | "versus".
-    var quizMode by remember { mutableStateOf(restoredQuiz?.mode ?: "normal") }
+    // Finite Quiz/Confidence/Category Climb/Reverse Quiz and endless/timed/party variants.
     // Survival: 3 lives; the run ends on the 3rd wrong answer. Batches of 5
     // keep getting appended (AI when available, local bank otherwise).
     var survivalWrongs by remember { mutableIntStateOf(restoredQuiz?.survivalWrongs ?: 0) }
@@ -1161,11 +1460,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var guessPrefetchJob by remember { mutableStateOf<Job?>(null) }
 
     val scope = rememberCoroutineScope()
-    var generationState by remember { mutableStateOf<GenerationState>(GenerationState.Idle) }
-    // Monotonic id of the newest generation attempt. A retry bumps it, so an
-    // older attempt that finishes later can tell it has been superseded and
-    // drop its result instead of racing the new one. A plain Job reference is
-    // not enough here: the auto-fallback path re-enters launchGeneration from
+    var deckLaunchState by remember {
+        mutableStateOf<DeckLaunchState>(DeckLaunchState.Idle)
+    }
+    var deckLaunchAttempt by remember { mutableIntStateOf(0) }
+    // Monotonic id of the newest generation execution. A retry or fallback
+    // bumps it, so an older provider response that finishes later can tell it
+    // has been superseded and drop its result instead of racing the new one. A
+    // plain Job reference is not enough here: the auto-fallback path re-enters
+    // launchGeneration from
     // INSIDE the running job, so cancelling "the previous job" would cancel the
     // very coroutine doing the cancelling.
     var generationToken by remember { mutableStateOf(0) }
@@ -1182,6 +1485,57 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // the cache and pull a fresh set from the API — so "Generate AI quiz" again doesn't repeat
     // questions the user just did. Session-only (in-memory), so a relaunch starts fresh anyway.
     var answeredKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun transitionDeckLaunch(event: DeckLaunchEvent) {
+        deckLaunchState = DeckLaunchCoordinator.transition(deckLaunchState, event)
+    }
+
+    fun beginDeckLaunch(): Int {
+        val attemptId = ++deckLaunchAttempt
+        transitionDeckLaunch(DeckLaunchEvent.Start(attemptId))
+        return attemptId
+    }
+
+    fun beginDeckRetry(provider: String, model: String): Int {
+        val attemptId = ++deckLaunchAttempt
+        transitionDeckLaunch(
+            DeckLaunchEvent.Retry(
+                attemptId = attemptId,
+                provider = provider,
+                model = model,
+            ),
+        )
+        return attemptId
+    }
+
+    fun cancelDeckLaunch() {
+        generationToken++
+        generationJob?.cancel()
+        deckLaunchState.attemptId.takeIf { it > 0 }?.let { attemptId ->
+            transitionDeckLaunch(DeckLaunchEvent.Cancel(attemptId))
+        }
+    }
+
+    fun beginImmediateLocalDeck(): Int {
+        val attemptId = beginDeckLaunch()
+        transitionDeckLaunch(
+            DeckLaunchEvent.PrepareLocal(
+                attemptId = attemptId,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
+        return attemptId
+    }
+
+    fun completeImmediateLocalDeck(attemptId: Int) {
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = attemptId,
+                source = DeckLaunchSource.Local,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
+    }
 
     /**
      * Holds the caller until the loading card has been on screen for
@@ -1207,9 +1561,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     fun achievementsFor(stats: QuizStats) = AchievementEngine.compute(
         stats = stats,
-        hasPerfectQuiz = listOf("Easy", "Medium", "Hard", "Otaku Master", "Daily")
+        hasPerfectQuiz = listOf("Easy", "Medium", "Hard", "Otaku Master", "Adaptive", "Daily")
             .any { recordsStore.quizBestPercent(it) >= 100 },
         dailiesCompleted = dailyStore.completedCount(),
+        suddenDeathBest = recordsStore.suddenDeathBest(),
     )
 
     fun captureProgressionReward(
@@ -1218,80 +1573,469 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         beforeBonusXp: Int,
         beforeAchievements: List<quiz.thaton3app.nazo.achievements.Achievement>,
     ) {
-        lastProgressionReward = PlayerProgression.rewardBetween(
+        val reward = PlayerProgression.rewardBetween(
             before = PlayerProgression.from(beforeStats, beforeBonusXp),
             after = PlayerProgression.from(afterStats, dailyStore.totalBonusXp()),
             beforeAchievements = beforeAchievements,
             afterAchievements = achievementsFor(afterStats),
         )
+        lastProgressionReward = reward.copy(
+            streakProtectionEarned = PlayerProgression.streakProtectionEarnedBetween(
+                beforeStats,
+                afterStats,
+            ),
+        )
     }
 
-    fun runLocal(topic: String, difficulty: String, count: Int) {
+    /** Applies one durable completion event to every derived store, then acknowledges it. */
+    fun applyGameplayCompletion(event: GameplayCompletionEvent): GameplayEventResult {
+        val beforeStats = statsStore.get()
+        val beforeBonusXp = dailyStore.totalBonusXp()
+        val beforeAchievements = achievementsFor(beforeStats)
+        var previousBest = -1
+        var newRecord = false
+        var dailyBonus = 0
+        var challengeResult: ChallengePackResult? = null
+        var rivalResult: RivalGhostResult? = null
+
+        when (event) {
+            is QuizCompletionEvent -> {
+                check(
+                    statsStore.record(
+                        difficulty = event.difficulty,
+                        questions = event.questions,
+                        userAnswers = event.userAnswers,
+                        bonusXpEarned = event.bonusXpEarned,
+                        confidenceResponses = event.confidenceResponses,
+                        eventId = event.eventId,
+                    ) || statsStore.hasAppliedEvent(event.eventId)
+                ) { "Unable to persist quiz completion stats" }
+                val score = event.correctCount
+                if (event.challengePackId != null) {
+                    challengeResult = challengePackStore.submit(
+                        packId = event.challengePackId,
+                        score = score,
+                        eventId = event.eventId,
+                    )
+                    challengePackProgress = challengePackStore.get()
+                    previousBest = challengeResult.previousBest?.let { previous ->
+                        (previous * 100) / challengeResult.pack.questionCount
+                    } ?: -1
+                } else {
+                    when (event.mode) {
+                        ConfidenceMode.MODE -> {
+                            previousBest = recordsStore.confidenceBestPercent(event.difficulty)
+                            newRecord = recordsStore.submitConfidence(
+                                event.difficulty,
+                                score,
+                                event.questions.size,
+                            )
+                        }
+                        CategoryClimb.MODE -> {
+                            previousBest = recordsStore.categoryClimbBestPercent()
+                            newRecord = recordsStore.submitCategoryClimb(score, event.questions.size)
+                        }
+                        ReverseQuiz.MODE -> {
+                            previousBest = recordsStore.reverseQuizBestPercent(event.difficulty)
+                            newRecord = recordsStore.submitReverseQuiz(
+                                event.difficulty,
+                                score,
+                                event.questions.size,
+                            )
+                        }
+                        "survival" -> {
+                            previousBest = recordsStore.survivalBest()
+                            newRecord = recordsStore.submitSurvival(score)
+                        }
+                        SuddenDeath.MODE -> {
+                            previousBest = recordsStore.suddenDeathBest()
+                            newRecord = recordsStore.submitSuddenDeath(score)
+                        }
+                        "blitz" -> {
+                            previousBest = recordsStore.blitzBest()
+                            newRecord = recordsStore.submitBlitz(score)
+                        }
+                        else -> {
+                            previousBest = recordsStore.quizBestPercent(event.difficulty)
+                            newRecord = recordsStore.submitQuiz(
+                                event.difficulty,
+                                score,
+                                event.questions.size,
+                            )
+                        }
+                    }
+                }
+                if (event.mode !in setOf("survival", SuddenDeath.MODE, "blitz")) {
+                    val speedMode = when {
+                        event.dailyEpochDay != null -> "Daily"
+                        event.challengePackId != null -> "Challenge Pack"
+                        event.mode == ConfidenceMode.MODE -> "Confidence"
+                        event.mode == CategoryClimb.MODE -> "Category Climb"
+                        event.mode == ReverseQuiz.MODE -> "Reverse Quiz"
+                        else -> "Quiz"
+                    }
+                    recordsStore.submitSpeed(
+                        mode = speedMode,
+                        difficulty = event.difficulty,
+                        questionCount = event.questions.size,
+                        correctCount = score,
+                        elapsedMillis = event.elapsedMillis,
+                    )
+                }
+                event.dailyEpochDay?.let { epochDay ->
+                    dailyBonus = dailyStore.recordCompletionForDay(
+                        epochDay = epochDay,
+                        correct = score,
+                        total = event.questions.size,
+                        eventId = event.eventId,
+                    )
+                }
+                rivalResult = event.rivalSetup?.let { setup ->
+                    rivalGhostStore.submit(
+                        setup = setup,
+                        correct = score,
+                        totalQuestions = event.questions.size,
+                        elapsedMillis = event.elapsedMillis,
+                        eventId = event.eventId,
+                    ).also {
+                        rivalGhosts = rivalGhostStore.get()
+                    }
+                }
+            }
+            is GuessCompletionEvent -> {
+                check(
+                    statsStore.recordGuessing(
+                        difficulty = event.difficulty,
+                        topic = event.topic,
+                        answered = event.outcomes.size,
+                        correct = event.correctCount,
+                        outcomes = event.outcomes,
+                        eventId = event.eventId,
+                    ) || statsStore.hasAppliedEvent(event.eventId)
+                ) { "Unable to persist guessing completion stats" }
+                previousBest = recordsStore.guessBestPoints(event.difficulty, event.totalRounds)
+                newRecord = recordsStore.submitGuess(
+                    event.difficulty,
+                    event.totalRounds,
+                    event.points,
+                )
+            }
+        }
+
+        recordsStore.recordStreakMilestones(
+            previousBest = event.previousBestStreak,
+            currentBest = event.resultingBestStreak,
+            eventId = event.eventId,
+        )
+        val afterStats = statsStore.get()
+        check(sessionEventLedger.markApplied(event.eventId) ||
+            sessionEventLedger.hasCompletion(event.sessionId))
+        quizStats = afterStats
+        NazoWidgetProvider.refreshAll(context.applicationContext)
+        return GameplayEventResult(
+            beforeStats = beforeStats,
+            afterStats = afterStats,
+            beforeBonusXp = beforeBonusXp,
+            beforeAchievements = beforeAchievements,
+            previousBest = previousBest,
+            newRecord = newRecord,
+            dailyBonus = dailyBonus,
+            challengeResult = challengeResult,
+            rivalResult = rivalResult,
+        )
+    }
+
+    // Replay is silent: durable stats/rewards are repaired before the player
+    // starts another game, while one-shot Results choreography is not replayed.
+    LaunchedEffect(Unit) {
+        sessionEventLedger.pendingEvents().forEach(::applyGameplayCompletion)
+    }
+
+    fun runLocal(
+        topic: String,
+        difficulty: String,
+        count: Int,
+        attemptId: Int = deckLaunchState.attemptId,
+        cause: DeckLaunchCause = DeckLaunchCause.Initial,
+    ) {
+        val activeAttempt = attemptId.takeIf { it > 0 } ?: beginDeckLaunch()
+        transitionDeckLaunch(
+            DeckLaunchEvent.PrepareLocal(
+                attemptId = activeAttempt,
+                cause = cause,
+            ),
+        )
         // Anti-repeat (session + persistent history): over-fetch from the
         // bank, prefer questions the player hasn't answered this launch OR
         // in the recent past, and only top up with seen ones when the pool
         // is exhausted — a small topic must still fill a full quiz.
-        val pool = LocalQuestionBank.getQuestions(count * 4, topic, difficulty)
+        val pool = when {
+            quizMode == CategoryClimb.MODE -> {
+                val candidates = LocalQuestionBank.getAdaptiveQuestions(count * 12, topic)
+                if (topic.isBlank()) CategoryClimb.singleThemeCandidates(candidates) else candidates
+            }
+            AdaptiveDifficulty.isAdaptive(difficulty) ->
+                LocalQuestionBank.getAdaptiveQuestions(count * 4, topic)
+            else -> LocalQuestionBank.getQuestions(count * 4, topic, difficulty)
+        }
         if (pool.isEmpty()) {
             offlineDialogMode = null
+            transitionDeckLaunch(
+                DeckLaunchEvent.Fail(
+                    attemptId = activeAttempt,
+                    message = "No local questions are available for this topic.",
+                    canUseLocal = false,
+                ),
+            )
             localTopicMiss = LocalTopicMissRequest(topic, difficulty, count, quizMode)
             return
         }
         localTopicMiss = null
-        val (seen, fresh) = pool.partition {
-            SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+        fun unseenFirst(candidates: List<Question>): List<Question> {
+            val (seen, fresh) = candidates.partition {
+                SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
+            }
+            return fresh + seen
         }
-        questions = (fresh + seen).take(count)
+        val bossTarget = BossQuestion.targetTier(difficulty, adaptiveQuizState.tier)
+        val bossPool = if (bossEnabled) {
+            LocalQuestionBank.getQuestions(count * 2, topic, bossTarget.label)
+        } else {
+            emptyList()
+        }
+        val selected = if (quizMode == CategoryClimb.MODE) {
+            val fresh = pool.filterNot {
+                SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
+            }
+            CategoryClimb.arrangeDeck(
+                candidates = if (fresh.size >= count) fresh else unseenFirst(pool),
+                count = count,
+            )
+        } else if (quizMode == ReverseQuiz.MODE) {
+            ReverseQuiz.selectSourceDeck(unseenFirst(pool), count)
+        } else {
+            BossQuestion.buildLocalDeck(
+                regularCandidates = unseenFirst(pool),
+                bossCandidates = unseenFirst(bossPool),
+                count = count,
+                enabled = bossEnabled,
+                difficulty = difficulty,
+                adaptiveTarget = adaptiveQuizState.tier,
+            )
+        }
+        val ordered = if (
+            quizMode != CategoryClimb.MODE && AdaptiveDifficulty.isAdaptive(difficulty)
+        ) {
+            AdaptiveDifficulty.prioritizeNextQuestion(
+                questions = selected,
+                answeredQuestionIndex = -1,
+                target = adaptiveQuizState.tier,
+                lockFinalQuestion = bossEnabled,
+            )
+        } else {
+            selected
+        }
+        val playable = if (quizMode == ReverseQuiz.MODE) {
+            if (ordered.size < count) emptyList() else ReverseQuiz.transformDeck(ordered)
+        } else {
+            ordered
+        }
+        if (playable.isEmpty()) {
+            offlineDialogMode = null
+            transitionDeckLaunch(
+                DeckLaunchEvent.Fail(
+                    attemptId = activeAttempt,
+                    message = "The local question set could not fill this game.",
+                    canUseLocal = false,
+                ),
+            )
+            localTopicMiss = LocalTopicMissRequest(topic, difficulty, count, quizMode)
+            return
+        }
+        questions = playable
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
-        restartQuestionClock()
-        quizProgressionGate.startSession()
-        if (navigationStack.last() == Screen.Loading) replace(Screen.Quiz) else navigate(Screen.Quiz)
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = activeAttempt,
+                source = DeckLaunchSource.Local,
+                cause = cause,
+            ),
+        )
+        // Score-and-time races begin when the first question is ready, never
+        // while a provider or local deck is still being prepared.
+        restartQuizClock()
+        startQuizGameplaySession()
+        if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+            replace(Screen.Quiz)
+        } else {
+            navigate(Screen.Quiz)
+        }
     }
 
-    fun launchGeneration(req: GenerationRequest) {
-        val cacheKey = QuizCache.key(req.provider, req.model, req.topic, req.difficulty, req.count)
-        // Skip the cache when this exact set was already answered this session — otherwise the
-        // user keeps getting the same questions. Fall through to a fresh API call instead.
-        if (cacheKey !in answeredKeys) {
-            QuizCache.get(cacheKey)?.let { cached ->
-                // Unseen questions first — a cached set may partially overlap
-                // with an abandoned run from earlier this session.
-                val (seen, fresh) = cached.partition { SessionMemory.isQuestionSeen(it.text) }
-                questions = (fresh + seen).take(cached.size).map { it.withShuffledOptions() }
-                userAnswers = emptyList()
-                currentQuestionIndex = 0
-                score = 0
-                aiGenerated = true
-                generationState = GenerationState.Idle
-                restartQuestionClock()
-                quizProgressionGate.startSession()
-                if (req.isFallback) {
-                    Toast.makeText(
-                        context,
-                        "${req.fallbackFromModel ?: "The selected model"} failed; using ${req.model} for this quiz.",
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
-                if (navigationStack.last() == Screen.Loading) replace(Screen.Quiz) else navigate(Screen.Quiz)
-                return
-            }
-        }
-        generationState = GenerationState.Loading(
-            if (req.isFallback) {
-                "Trying one alternate model • ${req.provider} • ${req.model}"
-            } else {
-                "${req.provider} • ${req.model}"
-            }
+    fun generationCacheKey(req: GenerationRequest): String = QuizCache.key(
+        req.provider,
+        req.model,
+        req.topic,
+        req.difficulty,
+        req.count,
+        req.finaleDifficulty,
+        req.categoryClimb,
+        req.reverseQuiz,
+    )
+
+    /**
+     * Launches a policy-approved generated cache entry without touching the provider.
+     * Online launches require a recent, mostly-unseen deck; offline launches may
+     * use an older exact-setup snapshot, but both still pass the quality gate.
+     */
+    fun launchCachedDeck(
+        req: GenerationRequest,
+        attemptId: Int,
+        cause: DeckLaunchCause,
+        offlineFallback: Boolean,
+    ): Boolean {
+        val cacheKey = generationCacheKey(req)
+        if (!offlineFallback && cacheKey in answeredKeys) return false
+        val lookup = QuizCache.lookup(
+            key = cacheKey,
+            requestedCount = req.count,
+            offline = offlineFallback,
+            isSeen = { question ->
+                SessionMemory.isQuestionSeen(question) || questionHistory.isSeen(question)
+            },
         )
+        val cached = (lookup as? QuizCacheLookup.Hit)?.questions ?: return false
+
+        // Defense in depth for persisted entries written by an older build or
+        // damaged after storage: weak cache content is evicted, never played.
+        val approvedCache = QuestionQualityScorer.filterBatch(cached).accepted
+        if (approvedCache.size < req.count) {
+            QuizCache.remove(cacheKey)
+            return false
+        }
+        val (seen, fresh) = approvedCache.partition {
+            SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
+        }
+        val prioritized = if (req.categoryClimb && fresh.size >= req.count) {
+            fresh
+        } else {
+            fresh + seen
+        }
+        val shuffled = prioritized.take(approvedCache.size).map { it.withShuffledOptions() }
+        val selected = when {
+            req.categoryClimb -> CategoryClimb.arrangeDeck(shuffled, req.count)
+            req.reverseQuiz -> ReverseQuiz.selectSourceDeck(shuffled, req.count)
+            else -> BossQuestion.arrangeGeneratedDeck(
+                candidates = shuffled,
+                enabled = req.finaleDifficulty != null,
+                difficulty = req.difficulty,
+                adaptiveTarget = adaptiveQuizState.tier,
+                preferredFinalIdentity = approvedCache.lastOrNull()?.identity,
+            )
+        }
+        val ordered = if (
+            !req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)
+        ) {
+            AdaptiveDifficulty.prioritizeNextQuestion(
+                questions = selected,
+                answeredQuestionIndex = -1,
+                target = adaptiveQuizState.tier,
+                lockFinalQuestion = req.finaleDifficulty != null,
+            )
+        } else {
+            selected
+        }
+        val playable = when {
+            req.reverseQuiz && ordered.size < req.count -> emptyList()
+            req.reverseQuiz -> ReverseQuiz.transformDeck(ordered)
+            else -> ordered
+        }
+        if (playable.size < req.count) {
+            QuizCache.remove(cacheKey)
+            return false
+        }
+
+        questions = playable
+        userAnswers = emptyList()
+        currentQuestionIndex = 0
+        score = 0
+        aiGenerated = true
+        localTopicMiss = null
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = attemptId,
+                source = DeckLaunchSource.Cache,
+                cause = cause,
+            ),
+        )
+        restartQuizClock()
+        startQuizGameplaySession()
+        when {
+            offlineFallback -> Toast.makeText(
+                context,
+                "Using a saved AI quiz while offline.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            req.isFallback -> Toast.makeText(
+                context,
+                "${req.fallbackFromModel ?: "The selected model"} failed; using ${req.model} for this quiz.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+            replace(Screen.Quiz)
+        } else {
+            navigate(Screen.Quiz)
+        }
+        return true
+    }
+
+    fun launchGeneration(
+        req: GenerationRequest,
+        attemptId: Int,
+        cause: DeckLaunchCause,
+    ) {
+        if (cause == DeckLaunchCause.Initial) {
+            transitionDeckLaunch(
+                DeckLaunchEvent.CheckCache(
+                    attemptId = attemptId,
+                    provider = req.provider,
+                    model = req.model,
+                    cause = cause,
+                ),
+            )
+        }
+        val cacheKey = generationCacheKey(req)
+        if (
+            launchCachedDeck(
+                req = req,
+                attemptId = attemptId,
+                cause = cause,
+                offlineFallback = false,
+            )
+        ) return
+        if (cause == DeckLaunchCause.Initial) {
+            transitionDeckLaunch(
+                DeckLaunchEvent.Generate(
+                    attemptId = attemptId,
+                    provider = req.provider,
+                    model = req.model,
+                ),
+            )
+        }
         // Only (re)start the dwell clock when the spinner is actually appearing.
         // The auto-fallback re-enters here mid-flight; restarting it there would
         // stack a second delay onto one user-visible loading period.
-        if (!req.isFallback) loadingShownAt = SystemClock.elapsedRealtime()
-        if (navigationStack.last() != Screen.Loading) navigate(Screen.Loading)
+        if (cause != DeckLaunchCause.Fallback) {
+            loadingShownAt = SystemClock.elapsedRealtime()
+        }
+        if (navigationStack.last() != Screen.Loading) {
+            if (navigationStack.last() == Screen.Results) replace(Screen.Loading)
+            else navigate(Screen.Loading)
+        }
         // Supersede any previous attempt (a retry tapped while one was still
         // running) so only the newest request can settle the state.
         // Claim this attempt. ApiClient wraps its work in runCatching, which
@@ -1304,27 +2048,86 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 req.provider, req.key, req.model, req.topic, req.difficulty, req.count,
                 // Avoid list = persistent history (recent past launches) +
                 // this session's questions, deduped, capped for prompt size.
-                avoidQuestions = (questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList())
-                    .distinct().takeLast(40),
+                avoidQuestions = (
+                    questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList()
+                ).distinctBy(QuestionIdentity::legacyTextKey).takeLast(40),
+                finaleDifficulty = req.finaleDifficulty,
+                categoryClimb = req.categoryClimb,
             )
                 .onSuccess { qs ->
                     if (token != generationToken) return@onSuccess
                     if (qs.isEmpty()) {
-                        runLocal(req.topic, req.difficulty, req.count)
+                        runLocal(
+                            topic = req.topic,
+                            difficulty = req.difficulty,
+                            count = req.count,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Fallback,
+                        )
                         return@onSuccess
                     }
                     QuizCache.put(cacheKey, qs)
                     // Belt and braces: even with the prompt avoid list, put any
                     // question the player already answered this session last.
-                    val (seen, fresh) = qs.partition { SessionMemory.isQuestionSeen(it.text) }
-                    questions = (fresh + seen).take(qs.size).map { it.withShuffledOptions() }
+                    val (seen, fresh) = qs.partition { SessionMemory.isQuestionSeen(it) }
+                    val prioritized = if (req.categoryClimb && fresh.size >= req.count) fresh else fresh + seen
+                    val shuffled = prioritized.take(qs.size).map { it.withShuffledOptions() }
+                    val selected = if (req.categoryClimb) {
+                        CategoryClimb.arrangeDeck(shuffled, req.count)
+                    } else if (req.reverseQuiz) {
+                        ReverseQuiz.selectSourceDeck(shuffled, req.count)
+                    } else {
+                        BossQuestion.arrangeGeneratedDeck(
+                            candidates = shuffled,
+                            enabled = req.finaleDifficulty != null,
+                            difficulty = req.difficulty,
+                            adaptiveTarget = adaptiveQuizState.tier,
+                            preferredFinalIdentity = qs.lastOrNull()?.identity,
+                        )
+                    }
+                    val ordered = if (
+                        !req.categoryClimb && AdaptiveDifficulty.isAdaptive(req.difficulty)
+                    ) {
+                        AdaptiveDifficulty.prioritizeNextQuestion(
+                            questions = selected,
+                            answeredQuestionIndex = -1,
+                            target = adaptiveQuizState.tier,
+                            lockFinalQuestion = req.finaleDifficulty != null,
+                        )
+                    } else {
+                        selected
+                    }
+                    val playable = if (req.reverseQuiz && ordered.size < req.count) {
+                        emptyList()
+                    } else if (req.reverseQuiz) {
+                        ReverseQuiz.transformDeck(ordered)
+                    } else {
+                        ordered
+                    }
+                    if (playable.isEmpty()) {
+                        runLocal(
+                            topic = req.topic,
+                            difficulty = req.difficulty,
+                            count = req.count,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Fallback,
+                        )
+                        return@onSuccess
+                    }
+                    questions = playable
                     userAnswers = emptyList()
                     currentQuestionIndex = 0
                     score = 0
                     aiGenerated = true
-                    generationState = GenerationState.Idle
-                    restartQuestionClock()
-                    quizProgressionGate.startSession()
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.Succeed(
+                            attemptId = attemptId,
+                            source = DeckLaunchSource.Generated,
+                            cause = cause,
+                        ),
+                    )
+                    restartQuizClock()
+                    startQuizGameplaySession()
                     if (req.isFallback) {
                         Toast.makeText(
                             context,
@@ -1357,7 +2160,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             fallbackCause = failureMessage,
                         )
                         generationRequest = retry
-                        launchGeneration(retry)
+                        transitionDeckLaunch(
+                            DeckLaunchEvent.Fallback(
+                                attemptId = attemptId,
+                                provider = req.provider,
+                                failedModel = req.model,
+                                alternateModel = altModel,
+                            ),
+                        )
+                        launchGeneration(
+                            req = retry,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Fallback,
+                        )
                         return@onFailure
                     }
                     val msg = if (req.isFallback) {
@@ -1370,48 +2185,311 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     awaitMinimumLoading()
                     // Re-check: the user may have cancelled during the dwell.
                     if (token != generationToken) return@onFailure
-                    generationState = GenerationState.Error(
-                        message = msg,
-                        isModelError = msg.contains("model", ignoreCase = true),
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.Fail(
+                            attemptId = attemptId,
+                            message = msg,
+                            isModelError = msg.contains("model", ignoreCase = true),
+                            canUseLocal = true,
+                        ),
                     )
                 }
         }
     }
 
+    fun prepareFriendlyRival(topic: String, difficulty: String, count: Int) {
+        val setup = RivalGhostPolicy.normalize(
+            RivalGhostSetup(topic = topic, difficulty = difficulty, questionCount = count),
+        )
+        activeRivalSetup = setup
+        activeRivalGhost = rivalGhosts.firstOrNull { RivalGhostPolicy.matches(it, setup) }
+        lastRivalGhostResult = null
+    }
+
+    fun clearFriendlyRival() {
+        activeRivalSetup = null
+        activeRivalGhost = null
+        lastRivalGhostResult = null
+    }
+
+    fun clearChallengePack() {
+        activeChallengePackId = null
+        lastChallengePackResult = null
+    }
+
+    fun applyCollectionFromLibrary(collection: QuizCollection) {
+        val savedMode = NazoMode.entries.firstOrNull { it.name == collection.mode } ?: return
+        val savedDifficulty = Difficulty.entries.firstOrNull {
+            it.label.equals(collection.difficulty, ignoreCase = true)
+        } ?: return
+        val supportedDifficulty = homeDifficultyForMode(savedMode, savedDifficulty)
+        homeMode = savedMode.name
+        themePrefs.lastMode = savedMode.name
+        homeTopic = collection.topic
+        homeDifficultyName = supportedDifficulty.name
+        when (homeCountControls(savedMode)) {
+            HomeCountControls.Questions -> homeQuestionCount = collection.amount
+            HomeCountControls.Rounds -> guessRounds = collection.amount
+            HomeCountControls.None -> Unit
+        }
+        goHome()
+        Toast.makeText(context, "${quizCollectionHeadline(collection)} setup ready", Toast.LENGTH_SHORT).show()
+    }
+
+    fun startChallengePack(pack: ChallengePack) {
+        val attemptId = beginDeckLaunch()
+        transitionDeckLaunch(
+            DeckLaunchEvent.PrepareLocal(
+                attemptId = attemptId,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
+        themePrefs.lastMode = NazoMode.QUIZ.name
+        clearFriendlyRival()
+        activeChallengePackId = pack.id
+        lastChallengePackResult = null
+        isDailyQuiz = false
+        quizDailyEpochDay = null
+        quizMode = "normal"
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = pack.difficulty
+        questions = pack.questions
+        userAnswers = emptyList()
+        currentQuestionIndex = 0
+        score = 0
+        aiGenerated = false
+        generationRequest = null
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = attemptId,
+                source = DeckLaunchSource.Local,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
+        restartQuizClock()
+        startQuizGameplaySession()
+        if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
+            replace(Screen.Quiz)
+        } else {
+            navigate(Screen.Quiz)
+        }
+    }
+
+    fun generationCredentials(): GenerationCredentials? {
+        val provider = apiKeyStore.getGenerationProvider() ?: return null
+        val key = apiKeyStore.getKey(provider)?.takeIf { it.isNotBlank() } ?: return null
+        val model = apiKeyStore.getModel(provider)?.takeIf { it.isNotBlank() } ?: return null
+        return GenerationCredentials(provider, key, model)
+    }
+
+    /** Routes every question-backed mode through its declared capability contract. */
+    fun launchModeDeck(
+        mode: NazoMode,
+        topic: String,
+        difficulty: String,
+        count: Int,
+        onProviderRequired: () -> Unit = {
+            pendingQuizRequest = Triple(topic, difficulty, count)
+            showAiMissingDialog = true
+        },
+        request: (GenerationCredentials) -> GenerationRequest,
+    ) {
+        val attemptId = beginDeckLaunch()
+        val credentials = generationCredentials()
+        when (
+            mode.resolveLaunchRoute(
+                offlineMode = isOfflineMode,
+                networkAvailable = !networkOffline,
+                providerReady = credentials != null,
+            )
+        ) {
+            ModeLaunchRoute.Local -> {
+                // An exact persisted AI deck is more useful than discarding a
+                // custom topic when generation is unavailable. Stale cache use
+                // is offline-only; a miss falls through to the built-in bank.
+                val cachedRequest = credentials?.let(request)
+                if ((isOfflineMode || networkOffline) && cachedRequest != null) {
+                    generationRequest = cachedRequest
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.CheckCache(
+                            attemptId = attemptId,
+                            provider = cachedRequest.provider,
+                            model = cachedRequest.model,
+                            cause = DeckLaunchCause.Initial,
+                        ),
+                    )
+                    if (
+                        launchCachedDeck(
+                            req = cachedRequest,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Initial,
+                            offlineFallback = true,
+                        )
+                    ) return
+                }
+                generationRequest = null
+                if (!isOfflineMode && networkOffline) {
+                    offlineDialogMode = StartupMode.OFFLINE
+                }
+                runLocal(
+                    topic = topic,
+                    difficulty = difficulty,
+                    count = count,
+                    attemptId = attemptId,
+                )
+            }
+            ModeLaunchRoute.Ai -> {
+                val ready = checkNotNull(credentials)
+                val generation = request(ready)
+                generationRequest = generation
+                launchGeneration(
+                    req = generation,
+                    attemptId = attemptId,
+                    cause = DeckLaunchCause.Initial,
+                )
+            }
+            ModeLaunchRoute.NeedsProvider -> {
+                transitionDeckLaunch(
+                    DeckLaunchEvent.Fail(
+                        attemptId = attemptId,
+                        message = "Set up an AI provider before starting this mode.",
+                        canUseLocal = true,
+                    ),
+                )
+                onProviderRequired()
+            }
+            ModeLaunchRoute.NeedsConnection -> {
+                transitionDeckLaunch(
+                    DeckLaunchEvent.Fail(
+                        attemptId = attemptId,
+                        message = "This mode needs an internet connection.",
+                        canUseLocal = false,
+                    ),
+                )
+                // Question-backed modes currently all declare a local source;
+                // keep this defensive branch non-crashing if a future mode does not.
+                offlineDialogMode = StartupMode.OFFLINE
+            }
+        }
+    }
+
     fun startQuiz(topic: String, difficulty: String, count: Int) {
         themePrefs.lastMode = NazoMode.QUIZ.name
+        clearChallengePack()
+        prepareFriendlyRival(topic, difficulty, count)
         isDailyQuiz = false
+        quizDailyEpochDay = null
         quizMode = "normal"
+        adaptiveQuizState = if (AdaptiveDifficulty.isAdaptive(difficulty)) {
+            val masteryTopic = topic.trim().ifBlank { "Mixed topics" }
+            val topicMastery = quizStats.topicMastery().firstOrNull { mastery ->
+                mastery.topic.equals(masteryTopic, ignoreCase = true)
+            }
+            AdaptiveDifficulty.startingState(topicMastery)
+        } else {
+            AdaptiveQuizState()
+        }
+        bossEnabled = true
         // Set BEFORE the offline early-return: this branch used to skip both
         // assignments, so offline quizzes inherited the PREVIOUS game's
         // difficulty (wrong timer/hints/stats/records) and a stale start time.
         quizDifficulty = difficulty
         restartQuizClock()
-        // Offline mode: skip any API attempt and go straight to the local bank
-        // (stats still record normally in `answer`).
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, count)
-            return
+        launchModeDeck(NazoMode.QUIZ, topic, difficulty, count) { ready ->
+            GenerationRequest(
+                topic = topic,
+                difficulty = difficulty,
+                count = count,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
+                finaleDifficulty = BossQuestion.targetTier(
+                    difficulty,
+                    adaptiveQuizState.tier,
+                ).label,
+            )
         }
-        // Online mode, but there is genuinely no network: play from the local
-        // bank and say why, rather than letting the API call fail.
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
+    }
 
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(topic, difficulty, count, provider, key, model)
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            // User is online, but no API key is set up. Show non-dismissible AI missing dialog.
-            pendingQuizRequest = Triple(topic, difficulty, count)
-            showAiMissingDialog = true
+    fun startCategoryClimb(topic: String, count: Int) {
+        themePrefs.lastMode = NazoMode.CATEGORY_CLIMB.name
+        clearChallengePack()
+        clearFriendlyRival()
+        isDailyQuiz = false
+        quizDailyEpochDay = null
+        quizMode = CategoryClimb.MODE
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = CategoryClimb.LABEL
+        restartQuizClock()
+        val generationDifficulty = "Adaptive"
+        launchModeDeck(
+            mode = NazoMode.CATEGORY_CLIMB,
+            topic = topic,
+            difficulty = generationDifficulty,
+            count = count,
+            onProviderRequired = {
+                pendingQuizRequest = Triple(topic, generationDifficulty, count)
+                showAiMissingDialog = true
+            },
+        ) { ready ->
+            GenerationRequest(
+                topic = topic,
+                difficulty = generationDifficulty,
+                count = count,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
+                categoryClimb = true,
+            )
+        }
+    }
+
+    fun startReverseQuiz(topic: String, difficulty: String, count: Int) {
+        themePrefs.lastMode = NazoMode.REVERSE_QUIZ.name
+        clearChallengePack()
+        clearFriendlyRival()
+        isDailyQuiz = false
+        quizDailyEpochDay = null
+        quizMode = ReverseQuiz.MODE
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = difficulty
+        restartQuizClock()
+        launchModeDeck(NazoMode.REVERSE_QUIZ, topic, difficulty, count) { ready ->
+            GenerationRequest(
+                topic = topic,
+                difficulty = difficulty,
+                count = count,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
+                reverseQuiz = true,
+            )
+        }
+    }
+
+    fun startConfidence(topic: String, difficulty: String, count: Int) {
+        themePrefs.lastMode = NazoMode.CONFIDENCE.name
+        clearChallengePack()
+        clearFriendlyRival()
+        isDailyQuiz = false
+        quizDailyEpochDay = null
+        quizMode = ConfidenceMode.MODE
+        adaptiveQuizState = AdaptiveQuizState()
+        bossEnabled = false
+        quizDifficulty = difficulty
+        restartQuizClock()
+        launchModeDeck(NazoMode.CONFIDENCE, topic, difficulty, count) { ready ->
+            GenerationRequest(
+                topic = topic,
+                difficulty = difficulty,
+                count = count,
+                provider = ready.provider,
+                key = ready.key,
+                model = ready.model,
+            )
         }
     }
 
@@ -1423,17 +2501,22 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
      * in [answer] and banks the bonus XP.
      */
     fun startDailyChallenge() {
+        val attemptId = beginImmediateLocalDeck()
+        clearChallengePack()
+        clearFriendlyRival()
         questions = DailyChallenge.questionsForToday()
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Daily"
         isDailyQuiz = true
+        quizDailyEpochDay = DailyChallenge.todayEpochDay()
         quizMode = "normal"
+        bossEnabled = false
         restartQuizClock()
-        quizProgressionGate.startSession()
+        startQuizGameplaySession()
         navigate(Screen.Quiz)
     }
 
@@ -1446,21 +2529,54 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun startPractice() {
         val set = missedStore.practiceSet(10)
         if (set.isEmpty()) return
+        val attemptId = beginImmediateLocalDeck()
+        clearChallengePack()
+        clearFriendlyRival()
         questions = set
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Practice"
         isDailyQuiz = false
+        quizDailyEpochDay = null
         quizMode = "normal"
+        bossEnabled = false
         restartQuizClock()
-        quizProgressionGate.startSession()
+        startQuizGameplaySession()
         navigate(Screen.Quiz)
     }
 
-    // ---- Survival / Blitz / Versus (all reuse the quiz screen + answer flow) ----
+    /** Immediately retries only the wrong answers from the result on screen. */
+    fun startMistakeRematch() {
+        val set = instantMistakeRematchQuestions(questions, userAnswers)
+        if (set.isEmpty()) return
+        val attemptId = beginImmediateLocalDeck()
+        clearChallengePack()
+        clearFriendlyRival()
+        questions = set.map(Question::withShuffledOptions)
+        userAnswers = emptyList()
+        currentQuestionIndex = 0
+        score = 0
+        aiGenerated = false
+        completeImmediateLocalDeck(attemptId)
+        quizDifficulty = "Practice"
+        isDailyQuiz = false
+        quizDailyEpochDay = null
+        quizMode = "normal"
+        bossEnabled = false
+        restartQuizClock()
+        startQuizGameplaySession()
+        // Replace the completed result instead of stacking Quiz above it. The
+        // rematch's own completion can then replace Quiz and Back still goes Home.
+        replace(Screen.Quiz)
+    }
+
+    // ---- Survival / Sudden Death / Blitz / Versus (reuse quiz play + grading) ----
+
+    fun endlessQuestionModeActive(): Boolean =
+        quizMode == "survival" || quizMode == SuddenDeath.MODE
 
     /** Appends a fresh batch of local-bank questions, skipping anything already loaded or seen. */
     fun appendLocalSurvivalBatch() {
@@ -1468,13 +2584,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         val pool = LocalQuestionBank.getQuestions(40, homeTopic, quizDifficulty)
             .filter { it.identity !in loaded }
         val (seen, fresh) = pool.partition {
-            SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+            SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
         }
         questions = questions + (fresh + seen).take(5)
     }
 
     /**
-     * Survival top-up: keeps the horizon at least a batch ahead. Online with
+     * Endless-mode top-up: keeps Survival and Sudden Death a batch ahead. Online with
      * a provider it fetches 5 more AI questions in the background; otherwise
      * (or on failure) the local bank fills in — a run never starves.
      */
@@ -1486,14 +2602,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             scope.launch {
                 ApiClient.generateQuiz(
                     req.provider, req.key, req.model, req.topic, req.difficulty, 5,
-                    avoidQuestions = (questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList())
-                        .distinct().takeLast(40),
+                    avoidQuestions = (
+                        questionHistory.recentForPrompt(20) + SessionMemory.questionAvoidList()
+                    ).distinctBy(QuestionIdentity::legacyTextKey).takeLast(40),
                 )
                     .onSuccess { qs ->
-                        if (quizMode == "survival") {
+                        if (endlessQuestionModeActive()) {
                             val loaded = questions.map { it.identity }.toSet()
                             val fresh = qs.filter {
-                                it.identity !in loaded && !SessionMemory.isQuestionSeen(it.text)
+                                it.identity !in loaded && !SessionMemory.isQuestionSeen(it)
                             }
                             if (fresh.isNotEmpty()) {
                                 questions = questions + fresh.map { it.withShuffledOptions() }
@@ -1504,7 +2621,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         survivalFetching = false
                     }
                     .onFailure {
-                        if (quizMode == "survival") appendLocalSurvivalBatch()
+                        if (endlessQuestionModeActive()) appendLocalSurvivalBatch()
                         survivalFetching = false
                     }
             }
@@ -1517,59 +2634,151 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun finishSurvival() {
         if (quizMode != "survival") return // double-fire guard
         quizMode = "survival-done" // also blocks any in-flight top-up from appending
-        activeSessionStore.clear()
         val answered = questions.take(userAnswers.size)
         val finishedAnswers = userAnswers
         val finishedDifficulty = quizDifficulty
-        val beforeStats = quizStats
-        val beforeBonusXp = dailyStore.totalBonusXp()
-        val beforeAchievements = achievementsFor(beforeStats)
+        val beforeStats = statsStore.get()
         val afterStats = beforeStats.record(finishedDifficulty, answered, finishedAnswers)
+        freezeQuizClock()
+        val event = QuizCompletionEvent(
+            sessionId = quizSessionId,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            mode = "survival",
+            difficulty = finishedDifficulty,
+            questions = answered,
+            userAnswers = finishedAnswers,
+            elapsedMillis = quizElapsedMillis(
+                quizStartedAt,
+                quizFinishedAt,
+                quizElapsedBaseMs,
+            ),
+            previousBestStreak = beforeStats.bestStreakDays,
+            resultingBestStreak = afterStats.bestStreakDays,
+        )
+        check(sessionEventLedger.append(event) || sessionEventLedger.hasCompletion(quizSessionId))
+        activeSessionStore.clear()
+        val applied = applyGameplayCompletion(event)
         // The quiz screen may still render one exit-transition frame — keep the
         // index inside the truncated list.
         currentQuestionIndex = (userAnswers.size - 1).coerceAtLeast(0)
         questions = answered.ifEmpty { questions.take(1) } // Results/Review only see what was actually played
-        scope.launch {
-            statsStore.record(finishedDifficulty, answered, finishedAnswers)
-            quizStats = statsStore.get()
-            NazoWidgetProvider.refreshAll(context.applicationContext)
-        }
-        quizPrevBest = recordsStore.survivalBest()
-        quizNewRecord = recordsStore.submitSurvival(score)
+        quizPrevBest = applied.previousBest
+        quizNewRecord = applied.newRecord
         lastDailyBonus = 0
-        captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
-        freezeQuizClock()
+        lastBossBonus = 0
+        lastSuddenDeathBonus = 0
+        captureProgressionReward(
+            applied.beforeStats,
+            applied.afterStats,
+            applied.beforeBonusXp,
+            applied.beforeAchievements,
+        )
         quizCompleteEntranceGate.armForCompletedQuiz()
         replace(Screen.Results)
     }
 
     fun startSurvival(topic: String, difficulty: String) {
+        clearChallengePack()
+        clearFriendlyRival()
         themePrefs.lastMode = NazoMode.SURVIVAL.name
         isDailyQuiz = false
+        quizDailyEpochDay = null
         quizMode = "survival"
+        bossEnabled = false
         survivalWrongs = 0
         survivalFetching = false
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, 5)
-            return
+        launchModeDeck(NazoMode.SURVIVAL, topic, difficulty, 5) { ready ->
+            GenerationRequest(
+                topic,
+                difficulty,
+                5,
+                ready.provider,
+                ready.key,
+                ready.model,
+            )
         }
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, 5)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(topic, difficulty, 5, provider, key, model)
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            // No provider set up → survival still works instantly off the bank.
-            runLocal(topic, difficulty, 5)
+    }
+
+    /** Ends on the first miss and banks one extra 10 XP for every correct answer. */
+    fun finishSuddenDeath() {
+        if (quizMode != SuddenDeath.MODE) return
+        quizMode = SuddenDeath.DONE_MODE
+        val answered = questions.take(userAnswers.size)
+        val finishedAnswers = userAnswers
+        val finishedDifficulty = quizDifficulty
+        val bonusXp = SuddenDeath.bonusXp(score)
+        val beforeStats = statsStore.get()
+        val afterStats = beforeStats.record(
+            difficulty = finishedDifficulty,
+            questions = answered,
+            userAnswers = finishedAnswers,
+            bonusXpEarned = bonusXp,
+        )
+        freezeQuizClock()
+        val event = QuizCompletionEvent(
+            sessionId = quizSessionId,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            mode = SuddenDeath.MODE,
+            difficulty = finishedDifficulty,
+            questions = answered,
+            userAnswers = finishedAnswers,
+            bonusXpEarned = bonusXp,
+            elapsedMillis = quizElapsedMillis(
+                quizStartedAt,
+                quizFinishedAt,
+                quizElapsedBaseMs,
+            ),
+            previousBestStreak = beforeStats.bestStreakDays,
+            resultingBestStreak = afterStats.bestStreakDays,
+        )
+        check(sessionEventLedger.append(event) || sessionEventLedger.hasCompletion(quizSessionId))
+        activeSessionStore.clear()
+        val applied = applyGameplayCompletion(event)
+        currentQuestionIndex = (userAnswers.size - 1).coerceAtLeast(0)
+        questions = answered.ifEmpty { questions.take(1) }
+        quizPrevBest = applied.previousBest
+        quizNewRecord = applied.newRecord
+        lastDailyBonus = 0
+        lastBossBonus = 0
+        lastSuddenDeathBonus = bonusXp
+        captureProgressionReward(
+            applied.beforeStats,
+            applied.afterStats,
+            applied.beforeBonusXp,
+            applied.beforeAchievements,
+        )
+        quizCompleteEntranceGate.armForCompletedQuiz()
+        replace(Screen.Results)
+    }
+
+    fun startSuddenDeath(topic: String, difficulty: String) {
+        clearChallengePack()
+        clearFriendlyRival()
+        themePrefs.lastMode = NazoMode.SUDDEN_DEATH.name
+        isDailyQuiz = false
+        quizDailyEpochDay = null
+        quizMode = SuddenDeath.MODE
+        bossEnabled = false
+        survivalWrongs = 0
+        survivalFetching = false
+        quizDifficulty = difficulty
+        restartQuizClock()
+        launchModeDeck(
+            NazoMode.SUDDEN_DEATH,
+            topic,
+            difficulty,
+            SuddenDeath.INITIAL_BATCH_SIZE,
+        ) { ready ->
+            GenerationRequest(
+                topic,
+                difficulty,
+                SuddenDeath.INITIAL_BATCH_SIZE,
+                ready.provider,
+                ready.key,
+                ready.model,
+            )
         }
     }
 
@@ -1577,89 +2786,113 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun finishBlitz() {
         if (quizMode != "blitz") return // double-fire guard (time-up races an answer)
         quizMode = "blitz-done"
-        activeSessionStore.clear()
         val answered = questions.take(userAnswers.size)
         val finishedAnswers = userAnswers
-        val beforeStats = quizStats
-        val beforeBonusXp = dailyStore.totalBonusXp()
-        val beforeAchievements = achievementsFor(beforeStats)
+        val beforeStats = statsStore.get()
         val afterStats = beforeStats.record("Blitz", answered, finishedAnswers)
+        freezeQuizClock()
+        val event = QuizCompletionEvent(
+            sessionId = quizSessionId,
+            createdAtEpochMillis = System.currentTimeMillis(),
+            mode = "blitz",
+            difficulty = "Blitz",
+            questions = answered,
+            userAnswers = finishedAnswers,
+            elapsedMillis = quizElapsedMillis(
+                quizStartedAt,
+                quizFinishedAt,
+                quizElapsedBaseMs,
+            ),
+            previousBestStreak = beforeStats.bestStreakDays,
+            resultingBestStreak = afterStats.bestStreakDays,
+        )
+        check(sessionEventLedger.append(event) || sessionEventLedger.hasCompletion(quizSessionId))
+        activeSessionStore.clear()
+        val applied = applyGameplayCompletion(event)
         // Time-up can land mid-question: clamp the index and never leave the
         // list empty, since the quiz screen may render one more exit frame.
         currentQuestionIndex = (userAnswers.size - 1).coerceAtLeast(0)
         questions = answered.ifEmpty { questions.take(1) }
-        scope.launch {
-            statsStore.record("Blitz", answered, finishedAnswers)
-            quizStats = statsStore.get()
-            NazoWidgetProvider.refreshAll(context.applicationContext)
-        }
-        quizPrevBest = recordsStore.blitzBest()
-        quizNewRecord = recordsStore.submitBlitz(score)
+        quizPrevBest = applied.previousBest
+        quizNewRecord = applied.newRecord
         lastDailyBonus = 0
-        captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
-        freezeQuizClock()
+        lastBossBonus = 0
+        lastSuddenDeathBonus = 0
+        captureProgressionReward(
+            applied.beforeStats,
+            applied.afterStats,
+            applied.beforeBonusXp,
+            applied.beforeAchievements,
+        )
         quizCompleteEntranceGate.armForCompletedQuiz()
         replace(Screen.Results)
     }
 
     fun startBlitz(topic: String, difficulty: String) {
+        val attemptId = beginImmediateLocalDeck()
+        clearChallengePack()
+        clearFriendlyRival()
         themePrefs.lastMode = NazoMode.BLITZ.name
         isDailyQuiz = false
+        quizDailyEpochDay = null
         quizMode = "blitz"
+        bossEnabled = false
         quizDifficulty = "Blitz"
         restartQuizClock()
         // Blitz is instant + offline by design: a big local-bank pool, unseen
         // questions first. The chosen difficulty picks the pool.
         val pool = LocalQuestionBank.getQuestions(80, topic, difficulty)
         if (pool.isEmpty()) {
+            transitionDeckLaunch(
+                DeckLaunchEvent.Fail(
+                    attemptId = attemptId,
+                    message = "No local questions are available for this topic.",
+                    canUseLocal = false,
+                ),
+            )
             localTopicMiss = LocalTopicMissRequest(topic, difficulty, count = 60, mode = "blitz")
             return
         }
         localTopicMiss = null
         val (seen, fresh) = pool.partition {
-            SessionMemory.isQuestionSeen(it.text) || questionHistory.isSeen(it.text)
+            SessionMemory.isQuestionSeen(it) || questionHistory.isSeen(it)
         }
         questions = (fresh + seen).take(60)
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
+        // Blitz stays a fixed competitive 60-second mode; Timer assist applies
+        // to per-question clocks and Guessing rounds instead.
         blitzDeadline = SystemClock.elapsedRealtime() + 60_000L
-        quizProgressionGate.startSession()
-        navigate(Screen.Quiz)
+        startQuizGameplaySession()
+        if (navigationStack.last() == Screen.Results) replace(Screen.Quiz)
+        else navigate(Screen.Quiz)
     }
 
     fun startVersus(topic: String, difficulty: String, count: Int) {
+        clearChallengePack()
+        clearFriendlyRival()
         themePrefs.lastMode = NazoMode.VERSUS.name
         isDailyQuiz = false
+        quizDailyEpochDay = null
         quizMode = "versus"
+        bossEnabled = false
         versusStage = 1
         versusP1Score = 0
         versusP1Answers = emptyList()
         quizDifficulty = difficulty
         restartQuizClock()
-        if (isOfflineMode) {
-            runLocal(topic, difficulty, count)
-            return
-        }
-        // Online mode, but there is genuinely no network: play from the local
-        // bank and say why, rather than letting the API call fail.
-        if (networkOffline) {
-            offlineDialogMode = StartupMode.OFFLINE
-            runLocal(topic, difficulty, count)
-            return
-        }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider != null && !key.isNullOrBlank() && model.isNotBlank()) {
-            val req = GenerationRequest(topic, difficulty, count, provider, key, model)
-            generationRequest = req
-            launchGeneration(req)
-        } else {
-            // Party mode should start instantly — no setup nagging, local bank.
-            runLocal(topic, difficulty, count)
+        launchModeDeck(NazoMode.VERSUS, topic, difficulty, count) { ready ->
+            GenerationRequest(
+                topic,
+                difficulty,
+                count,
+                ready.provider,
+                ready.key,
+                ready.model,
+            )
         }
     }
 
@@ -1678,7 +2911,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun answer(ticket: QuizProgressionTicket, isCorrect: Boolean, selected: String?) {
         // A finished run's screen can still fire one queued answer during the
         // exit transition (blitz auto-advance, double-tap) — ignore it.
-        if (quizMode == "blitz-done" || quizMode == "survival-done") return
+        if (
+            quizMode == "blitz-done" ||
+            quizMode == "survival-done" ||
+            quizMode == SuddenDeath.DONE_MODE
+        ) return
         val currentStage = if (quizMode == "versus") versusStage else 0
         if (!quizProgressionGate.tryConsume(ticket, currentStage, currentQuestionIndex)) return
         // Anti-repeat: the moment a question is answered (right OR wrong)
@@ -1686,8 +2923,17 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // launches (QuestionHistoryStore). Quitting mid-quiz still counts
         // the ones already faced. Applies to quiz, daily and offline.
         questions.getOrNull(currentQuestionIndex)?.let { q ->
-            SessionMemory.recordQuestion(q.text)
-            questionHistory.record(q.text)
+            val rememberedQuestion = if (quizMode == ReverseQuiz.MODE) {
+                ReverseQuiz.sourcePrompt(q)?.let { sourcePrompt ->
+                    q.copy(text = sourcePrompt).withStableIdentity(
+                        QuestionIdentity.create(q.anime, sourcePrompt)
+                    )
+                } ?: q
+            } else {
+                q
+            }
+            SessionMemory.recordQuestion(rememberedQuestion)
+            questionHistory.record(rememberedQuestion)
             // Practice deck: a miss joins the deck; a correct answer anywhere
             // graduates it out. Versus is excluded — guest answers must not
             // pollute the owner's deck.
@@ -1696,7 +2942,33 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             }
         }
         userAnswers = userAnswers + selected
+        if (quizMode == ConfidenceMode.MODE) {
+            confidenceResponses = confidenceResponses +
+                (pendingConfidenceResponse ?: ConfidenceResponse(rating = null))
+        }
         if (isCorrect) score++
+
+        // ---- SUDDEN DEATH: one miss ends the streak ----
+        if (quizMode == SuddenDeath.MODE) {
+            if (SuddenDeath.runEnds(isCorrect)) {
+                finishSuddenDeath()
+                return
+            }
+            if (currentQuestionIndex >= questions.size - 3) survivalTopUp()
+            if (currentQuestionIndex < questions.lastIndex) {
+                currentQuestionIndex++
+                restartQuestionClock()
+            } else {
+                appendLocalSurvivalBatch()
+                if (currentQuestionIndex < questions.lastIndex) {
+                    currentQuestionIndex++
+                    restartQuestionClock()
+                } else {
+                    finishSuddenDeath()
+                }
+            }
+            return
+        }
 
         // ---- SURVIVAL: 3 lives, endless horizon ----
         if (quizMode == "survival") {
@@ -1762,48 +3034,104 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
 
         if (currentQuestionIndex < questions.lastIndex) {
+            if (AdaptiveDifficulty.isAdaptive(quizDifficulty)) {
+                questions = AdaptiveDifficulty.prioritizeNextQuestion(
+                    questions = questions,
+                    answeredQuestionIndex = currentQuestionIndex,
+                    target = adaptiveQuizState.tier,
+                    lockFinalQuestion = bossEnabled,
+                )
+            }
             currentQuestionIndex++
             restartQuestionClock()
         } else {
-            activeSessionStore.clear()
             // Mark this AI question-set as "already answered this session" so a later
             // regeneration with the same params bypasses the cache and fetches fresh ones.
             if (aiGenerated) {
                 generationRequest?.let {
                     answeredKeys = answeredKeys + QuizCache.key(
-                        it.provider, it.model, it.topic, it.difficulty, it.count,
+                        it.provider,
+                        it.model,
+                        it.topic,
+                        it.difficulty,
+                        it.count,
+                        it.finaleDifficulty,
+                        it.categoryClimb,
+                        it.reverseQuiz,
                     )
                 }
             }
             // Quiz finished — fold the result into the persisted stats.
             val finishedQuestions = questions
             val finishedAnswers = userAnswers
+            val finishedConfidenceResponses = confidenceResponses
             val finishedDifficulty = quizDifficulty
-            val beforeStats = quizStats
-            val beforeBonusXp = dailyStore.totalBonusXp()
-            val beforeAchievements = achievementsFor(beforeStats)
+            val beforeStats = statsStore.get()
+            val bossBonus = BossQuestion.bonusXp(bossEnabled, isCorrect)
             val afterStats = beforeStats.record(
-                finishedDifficulty,
-                finishedQuestions,
-                finishedAnswers,
+                difficulty = finishedDifficulty,
+                questions = finishedQuestions,
+                userAnswers = finishedAnswers,
+                bonusXpEarned = bossBonus,
+                confidenceResponses = finishedConfidenceResponses,
             )
-            scope.launch {
-                statsStore.record(finishedDifficulty, finishedQuestions, finishedAnswers)
-                quizStats = statsStore.get()
-                // Home-screen widget shows streak + daily status — keep it live.
-                NazoWidgetProvider.refreshAll(context.applicationContext)
-            }
-            // Personal best check (previous best captured first for the caption).
-            quizPrevBest = recordsStore.quizBestPercent(finishedDifficulty)
-            quizNewRecord = recordsStore.submitQuiz(finishedDifficulty, score, finishedQuestions.size)
-            // Daily challenge completion banks its bonus XP (0 for normal quizzes).
-            lastDailyBonus = if (isDailyQuiz) {
-                dailyStore.recordCompletion(score, finishedQuestions.size)
-            } else {
-                0
-            }
-            captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
             freezeQuizClock()
+            val elapsedMillis = quizElapsedMillis(
+                quizStartedAt,
+                quizFinishedAt,
+                quizElapsedBaseMs,
+            )
+            val event = QuizCompletionEvent(
+                sessionId = quizSessionId,
+                createdAtEpochMillis = System.currentTimeMillis(),
+                mode = quizMode,
+                difficulty = finishedDifficulty,
+                questions = finishedQuestions,
+                userAnswers = finishedAnswers,
+                bonusXpEarned = bossBonus,
+                confidenceResponses = finishedConfidenceResponses,
+                dailyEpochDay = quizDailyEpochDay,
+                elapsedMillis = elapsedMillis,
+                challengePackId = activeChallengePackId,
+                rivalSetup = activeRivalSetup?.copy(questionCount = finishedQuestions.size),
+                previousBestStreak = beforeStats.bestStreakDays,
+                resultingBestStreak = afterStats.bestStreakDays,
+            )
+            check(sessionEventLedger.append(event) || sessionEventLedger.hasCompletion(quizSessionId))
+            activeSessionStore.clear()
+            val applied = applyGameplayCompletion(event)
+
+            // Curated packs own a separate durable best/completion track. They
+            // still contribute to normal quiz statistics, but do not overwrite
+            // the broad difficulty personal-best table.
+            lastChallengePackResult = applied.challengeResult
+            if (lastChallengePackResult != null) {
+                challengePackProgress = challengePackStore.get()
+            }
+            quizPrevBest = applied.previousBest
+            quizNewRecord = applied.newRecord
+            lastDailyBonus = applied.dailyBonus
+            lastBossBonus = bossBonus
+            lastSuddenDeathBonus = 0
+            lastConfidenceSummary = if (quizMode == ConfidenceMode.MODE) {
+                ConfidenceRunSummary.from(
+                    questions = finishedQuestions,
+                    userAnswers = finishedAnswers,
+                    responses = finishedConfidenceResponses,
+                )
+            } else {
+                null
+            }
+            lastRivalGhostResult = applied.rivalResult
+            if (lastRivalGhostResult != null) {
+                rivalGhosts = rivalGhostStore.get()
+            }
+            captureProgressionReward(
+                applied.beforeStats,
+                applied.afterStats,
+                applied.beforeBonusXp,
+                applied.beforeAchievements,
+            )
             // REPLACE the quiz screen (don't push on top of it): the finished
             // quiz must not stay on the back-stack, otherwise the system back
             // gesture from the results screen returns to the last question.
@@ -1843,13 +3171,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun kickGuessPrefetch(startedRound: Int) {
         if (startedRound >= guessTotalRounds) return // last round — nothing to build
         if (guessPrefetchJob != null || guessPrefetch != null) return // already in flight / done
-        if (isOfflineMode || networkOffline) return
-        // Silent provider lookup — a missing key here must NEVER disturb the
-        // round the player is currently playing.
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider() ?: return
-        val key = apiKeyStore.getKey(provider) ?: return
-        val model = apiKeyStore.getModel(provider) ?: return
-        if (key.isBlank() || model.isBlank()) return
+        val credentials = generationCredentials()
+        val route = NazoMode.GUESSING.resolveLaunchRoute(
+            offlineMode = isOfflineMode,
+            networkAvailable = !networkOffline,
+            providerReady = credentials != null,
+        )
+        if (route != ModeLaunchRoute.Ai || credentials == null) return
+        val (provider, key, model) = credentials
         val avoid = SessionMemory.guessAvoidList()
         val targetRound = startedRound + 1
         guessPrefetchJob = scope.launch {
@@ -1991,30 +3320,40 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     fun prepareGuessRound() {
-        if (isOfflineMode || networkOffline) {
-            failGuessAfterPreparing(
-                "Guessing Game needs an internet connection to fetch the answer set and the mystery image.",
-                offline = true,
+        val credentials = generationCredentials()
+        when (
+            NazoMode.GUESSING.resolveLaunchRoute(
+                offlineMode = isOfflineMode,
+                networkAvailable = !networkOffline,
+                providerReady = credentials != null,
             )
-            return
+        ) {
+            ModeLaunchRoute.NeedsConnection, ModeLaunchRoute.Local -> {
+                failGuessAfterPreparing(
+                    "Guessing Game needs an internet connection to fetch the answer set and the mystery image.",
+                    offline = true,
+                )
+            }
+            ModeLaunchRoute.NeedsProvider -> {
+                failGuessAfterPreparing(
+                    "Set up an AI provider key and model first " +
+                        "(Settings → AI & Model Configuration), then start a guessing game.",
+                    offline = false,
+                )
+            }
+            ModeLaunchRoute.Ai -> {
+                val ready = checkNotNull(credentials)
+                // A retry / fresh start invalidates any in-flight or stored
+                // prefetch of the now-stale next round.
+                clearGuessPrefetch()
+                beginGuessRoundJob(ready.provider, ready.key, ready.model)
+            }
         }
-        val provider = apiKeyStore.getSelectedProvider() ?: apiKeyStore.getActiveProvider()
-        val key = provider?.let { apiKeyStore.getKey(it) }
-        val model = provider?.let { apiKeyStore.getModel(it) }.orEmpty()
-        if (provider == null || key.isNullOrBlank() || model.isBlank()) {
-            failGuessAfterPreparing(
-                "Set up an AI provider key and model first (Settings → AI & Model Configuration), then start a guessing game.",
-                offline = false,
-            )
-            return
-        }
-        // A retry / fresh start invalidates any in-flight or stored prefetch
-        // of the (now stale) next round.
-        clearGuessPrefetch()
-        beginGuessRoundJob(provider, key, model)
     }
 
     fun startGuessing(topic: String, difficulty: String, rounds: Int) {
+        clearChallengePack()
+        clearFriendlyRival()
         themePrefs.lastMode = NazoMode.GUESSING.name
         guessTopic = topic
         guessDifficulty = difficulty
@@ -2024,7 +3363,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         guessResults = emptyList()
         guessRoundResult = null
         guessRoundDeadline = 0L
-        guessProgressionGate.startSession()
+        startGuessGameplaySession()
         if (navigationStack.last() != Screen.GuessingGame) navigate(Screen.GuessingGame)
         prepareGuessRound()
     }
@@ -2032,7 +3371,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun guessRoundComplete(correct: Boolean, answerText: String?, remainingMs: Long) {
         val payload = (guessPhase as? GuessPhase.Playing)?.payload ?: return
         if (guessRoundResult != null) return // one shot per round
-        val durationMs = GuessScoring.durationMsFor(guessDifficulty)
+        val durationMs = AccessibilityPolicy.millis(
+            GuessScoring.durationMsFor(guessDifficulty),
+            timerAssist,
+        )
         val frac = if (durationMs > 0) (remainingMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
         val points = if (correct) {
             GuessScoring.pointsFor(GuessScoring.specFor(guessDifficulty).basePoints, frac)
@@ -2065,7 +3407,6 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // Game over — drop any lingering prefetch state (defensive: the
             // last round never kicks one, but a stale job must not outlive
             // the game).
-            activeSessionStore.clear()
             clearGuessPrefetch()
             // Game complete — fold the result into the shared stats, exactly
             // like a finished quiz (level/XP, streak, difficulty, topics).
@@ -2073,25 +3414,38 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             val finishedTopic = guessTopic
             val finishedAnswered = guessResults.size
             val finishedCorrect = guessResults.count { it.correct }
-            val beforeStats = quizStats
-            val beforeBonusXp = dailyStore.totalBonusXp()
-            val beforeAchievements = achievementsFor(beforeStats)
+            val finishedOutcomes = guessResults.map { it.correct }
+            val beforeStats = statsStore.get()
             val afterStats = beforeStats.recordGuessing(
                 finishedDifficulty,
                 finishedTopic,
                 finishedAnswered,
                 finishedCorrect,
+                finishedOutcomes,
             )
-            scope.launch {
-                statsStore.recordGuessing(finishedDifficulty, finishedTopic, finishedAnswered, finishedCorrect)
-                quizStats = statsStore.get()
-                // Home-screen widget shows streak + daily status — keep it live.
-                NazoWidgetProvider.refreshAll(context.applicationContext)
-            }
+            val event = GuessCompletionEvent(
+                sessionId = guessSessionId,
+                createdAtEpochMillis = System.currentTimeMillis(),
+                difficulty = finishedDifficulty,
+                topic = finishedTopic,
+                outcomes = finishedOutcomes,
+                points = guessScore,
+                totalRounds = guessTotalRounds,
+                previousBestStreak = beforeStats.bestStreakDays,
+                resultingBestStreak = afterStats.bestStreakDays,
+            )
+            check(sessionEventLedger.append(event) || sessionEventLedger.hasCompletion(guessSessionId))
+            activeSessionStore.clear()
+            val applied = applyGameplayCompletion(event)
             // Personal best check (previous best captured first for the caption).
-            guessPrevBest = recordsStore.guessBestPoints(finishedDifficulty, guessTotalRounds)
-            guessNewRecord = recordsStore.submitGuess(finishedDifficulty, guessTotalRounds, guessScore)
-            captureProgressionReward(beforeStats, afterStats, beforeBonusXp, beforeAchievements)
+            guessPrevBest = applied.previousBest
+            guessNewRecord = applied.newRecord
+            captureProgressionReward(
+                applied.beforeStats,
+                applied.afterStats,
+                applied.beforeBonusXp,
+                applied.beforeAchievements,
+            )
             guessPhase = GuessPhase.Idle
             replace(Screen.GuessingResults)
         } else {
@@ -2134,7 +3488,21 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 quizProgressionGate.startSession()
                 restoredSession.questions
                     .take(restoredSession.currentQuestionIndex)
-                    .forEach { SessionMemory.recordQuestion(it.text) }
+                    .forEach { question ->
+                        val rememberedQuestion = if (restoredSession.mode == ReverseQuiz.MODE) {
+                            ReverseQuiz.sourcePrompt(question)?.let { sourcePrompt ->
+                                question.copy(text = sourcePrompt).withStableIdentity(
+                                    QuestionIdentity.create(
+                                        question.anime,
+                                        sourcePrompt,
+                                    )
+                                )
+                            } ?: question
+                        } else {
+                            question
+                        }
+                        SessionMemory.recordQuestion(rememberedQuestion)
+                    }
             }
             is ActiveGuessSession -> {
                 guessProgressionGate.startSession()
@@ -2153,14 +3521,26 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     // Persist only authoritative gameplay state. Decorative animation, open
-    // dialogs, hints, image bitmaps and prefetch jobs are intentionally absent.
+    // dialogs, ordinary hint presentation, image bitmaps and prefetch jobs are absent;
+    // Confidence hint use is retained because it changes assisted mastery evidence.
     LaunchedEffect(
         currentScreen,
         questions,
         userAnswers,
+        confidenceResponses,
+        confidenceHintsRemaining,
+        confidenceCurrentHintUsed,
+        pendingConfidenceAnswer,
+        pendingConfidenceRemainingMs,
+        pendingConfidenceAssisted,
+        pendingConfidenceResponse,
         currentQuestionIndex,
         score,
         quizDifficulty,
+        adaptiveQuizState,
+        bossEnabled,
+        activeRivalSetup,
+        activeChallengePackId,
         quizMode,
         aiGenerated,
         isDailyQuiz,
@@ -2186,12 +3566,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         val nowEpoch = System.currentTimeMillis()
         when {
             (currentScreen == Screen.Quiz || currentScreen == Screen.VersusHandoff) &&
-                questions.isNotEmpty() && quizMode !in setOf("survival-done", "blitz-done") -> {
+                questions.isNotEmpty() &&
+                quizMode !in setOf("survival-done", "blitz-done", SuddenDeath.DONE_MODE) -> {
                 val elapsed = quizElapsedBaseMs +
                     (nowElapsed - quizStartedAt).coerceAtLeast(0L)
                 activeSessionStore.save(
                     ActiveQuizSession(
                         savedAtEpochMs = nowEpoch,
+                        sessionId = quizSessionId,
                         destination = if (currentScreen == Screen.VersusHandoff) {
                             ActiveQuizSession.Destination.VERSUS_HANDOFF
                         } else {
@@ -2205,15 +3587,32 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         difficulty = quizDifficulty,
                         aiGenerated = aiGenerated,
                         daily = isDailyQuiz,
+                        dailyEpochDay = quizDailyEpochDay,
                         pendingAnswer = pendingQuizAnswer,
                         pendingTimeUp = pendingQuizTimeUp,
-                        questionRemainingMs = (questionDeadline - nowElapsed).coerceAtLeast(0L),
+                        questionRemainingMs = if (pendingConfidenceAnswer != null) {
+                            pendingConfidenceRemainingMs
+                        } else {
+                            (questionDeadline - nowElapsed).coerceAtLeast(0L)
+                        },
                         quizElapsedMs = elapsed,
                         survivalWrongs = survivalWrongs,
                         blitzRemainingMs = (blitzDeadline - nowElapsed).coerceAtLeast(0L),
                         versusStage = versusStage,
                         versusP1Score = versusP1Score,
                         versusP1Answers = versusP1Answers,
+                        adaptiveState = adaptiveQuizState.takeIf {
+                            AdaptiveDifficulty.isAdaptive(quizDifficulty)
+                        },
+                        bossEnabled = bossEnabled,
+                        rivalSetup = activeRivalSetup?.copy(questionCount = questions.size),
+                        challengePackId = activeChallengePackId,
+                        confidenceResponses = confidenceResponses,
+                        confidenceHintsRemaining = confidenceHintsRemaining,
+                        confidenceCurrentHintUsed = confidenceCurrentHintUsed,
+                        confidencePendingAnswer = pendingConfidenceAnswer,
+                        confidencePendingAssisted = pendingConfidenceAssisted,
+                        confidencePendingResponse = pendingConfidenceResponse,
                     )
                 )
             }
@@ -2227,6 +3626,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 activeSessionStore.save(
                     ActiveGuessSession(
                         savedAtEpochMs = nowEpoch,
+                        sessionId = guessSessionId,
                         topic = guessTopic,
                         difficulty = guessDifficulty,
                         totalRounds = guessTotalRounds,
@@ -2246,7 +3646,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var selectedProvider by remember { mutableStateOf(apiKeyStore.getSelectedProvider()) }
     val activeProvider = selectedProvider ?: apiKeyStore.getActiveProvider()
     val configuredProviders = apiKeyStore.getConfiguredProviders()
-    // Authoritative readiness, read from the same store the generator uses.
+    // Authoritative readiness, read from the same store the capability router uses.
     // Keyed on selectedProvider so picking a provider/model in the sheet
     // refreshes the pill immediately.
     val generationProvider = remember(selectedProvider, configuredProviders) {
@@ -2271,7 +3671,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         withFrameNanos { }
         incoming.scrollTo(settingsScrollTransferOffset(outgoing.value, incoming.maxValue))
     }
-    NazoTheme(darkTheme = isDark, accentId = accentName) {
+    NazoTheme(
+        darkTheme = isDark,
+        accentId = accentName,
+        themeMode = themeMode,
+        reduceMotion = reduceMotion,
+        highContrast = highContrast,
+        textScaleMultiplier = accessibilityTextScale.multiplier,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2298,6 +3705,80 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     currentScreen.asSettingsDetail() != null)
             ) NazoRailWidth else 0.dp
 
+            val selectedHomeRival = if (homeMode == NazoMode.QUIZ.name) {
+                Difficulty.entries.firstOrNull { it.name == homeDifficultyName }?.let { level ->
+                    val setup = RivalGhostSetup(
+                        topic = homeTopic,
+                        difficulty = level.label,
+                        questionCount = homeQuestionCount,
+                    )
+                    rivalGhosts.firstOrNull { RivalGhostPolicy.matches(it, setup) }
+                }
+            } else {
+                null
+            }
+            val homeDailyCompleted = dailyStore.isCompletedToday()
+            val currentHomeFocus = personalizedHomeFocus(
+                stats = quizStats,
+                dailyCompleted = homeDailyCompleted,
+                practiceCount = missedCount,
+                streakRoutine = streakRoutine,
+            )
+            val currentGentleReturn = gentleReturnPath(
+                stats = quizStats,
+                nextStep = currentHomeFocus,
+                acknowledgedActivityEpochDay = acknowledgedReturnActivityDay,
+            )
+            val cachedHomeSetupAvailable = run {
+                if (!isOfflineMode && !networkOffline) return@run false
+                val provider = generationProvider ?: return@run false
+                val model = apiKeyStore.getModel(provider)?.takeIf(String::isNotBlank)
+                    ?: return@run false
+                val mode = NazoMode.entries.firstOrNull { it.name == homeMode }
+                    ?: return@run false
+                val selectedDifficulty = Difficulty.entries
+                    .firstOrNull { it.name == homeDifficultyName }
+                    ?.label
+                    ?: Difficulty.MEDIUM.label
+                val cacheCount = when (mode) {
+                    NazoMode.SURVIVAL -> 5
+                    NazoMode.SUDDEN_DEATH -> SuddenDeath.INITIAL_BATCH_SIZE
+                    NazoMode.QUIZ, NazoMode.CATEGORY_CLIMB, NazoMode.REVERSE_QUIZ,
+                    NazoMode.CONFIDENCE, NazoMode.VERSUS -> homeQuestionCount
+                    NazoMode.GUESSING, NazoMode.BLITZ -> return@run false
+                }
+                val cacheDifficulty = if (mode == NazoMode.CATEGORY_CLIMB) {
+                    "Adaptive"
+                } else {
+                    selectedDifficulty
+                }
+                val finaleDifficulty = if (mode == NazoMode.QUIZ) {
+                    val adaptiveTarget = if (AdaptiveDifficulty.isAdaptive(cacheDifficulty)) {
+                        val masteryTopic = homeTopic.trim().ifBlank { "Mixed topics" }
+                        val mastery = quizStats.topicMastery().firstOrNull {
+                            it.topic.equals(masteryTopic, ignoreCase = true)
+                        }
+                        AdaptiveDifficulty.startingState(mastery).tier
+                    } else {
+                        AdaptiveTier.MEDIUM
+                    }
+                    BossQuestion.targetTier(cacheDifficulty, adaptiveTarget).label
+                } else {
+                    null
+                }
+                val key = QuizCache.key(
+                    provider = provider,
+                    model = model,
+                    topic = homeTopic,
+                    difficulty = cacheDifficulty,
+                    count = cacheCount,
+                    finaleDifficulty = finaleDifficulty,
+                    categoryClimb = mode == NazoMode.CATEGORY_CLIMB,
+                    reverseQuiz = mode == NazoMode.REVERSE_QUIZ,
+                )
+                QuizCache.hasUsableOfflineEntry(key, cacheCount)
+            }
+
             // The screen switch is reused twice: once full-screen, and once as the
             // DETAIL pane of the landscape Settings list-detail layout. Declaring
             // it as a local composable lambda keeps a single source of truth.
@@ -2305,12 +3786,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         // Generation-ready, not merely "a key exists" — this is
-                        // the same resolution the generator performs, so the
-                        // pill and the Generate button can never disagree.
+                        // the same resolution the capability router performs,
+                        // so the pill and the Generate button can never disagree.
                         apiKeyActive = generationProvider != null,
                         apiKeyPresentWithoutModel = keyWithoutUsableModel,
                         activeProvider = generationProvider ?: activeProvider,
                         offline = isOfflineMode,
+                        networkAvailable = !networkOffline,
+                        cachedSetupAvailable = cachedHomeSetupAvailable,
                         sparkleStyle = sparkleStyle,
                         configuredProviders = configuredProviders,
                         onSelectProvider = { id ->
@@ -2323,7 +3806,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         profilePictureUri = profilePictureUri,
                         onProfileClick = { navigate(Screen.Profile) },
                         onStartQuiz = { topic, difficulty, count -> startQuiz(topic, difficulty, count) },
+                        onLaunchPortal = ::requestQuizLaunch,
                         topic = homeTopic,
+                        recentTopics = quizStats.recentTopics,
                         difficultyName = homeDifficultyName,
                         questionCount = homeQuestionCount,
                         onTopicChange = { homeTopic = it },
@@ -2333,56 +3818,140 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onModeChange = { homeMode = it; themePrefs.lastMode = it },
                         guessingRounds = guessRounds,
                         onGuessingRoundsChange = { guessRounds = it },
+                        quizCollections = quizCollections,
+                        challengePacks = ChallengePackCatalog.all,
+                        challengePackProgress = challengePackProgress,
+                        onStartChallengePack = ::startChallengePack,
+                        onDeleteCollection = { collection ->
+                            quizCollectionStore.delete(collection.id)
+                            quizCollections = quizCollectionStore.get()
+                        },
+                        challengePackCount = ChallengePackCatalog.all.size,
+                        onOpenLibrary = { navigate(Screen.PlayLibrary) },
+                        classicLayout = classicHomeLayout,
+                        onSaveCollection = { setup: QuizCollectionSetup ->
+                            quizCollectionStore.save(setup)
+                            quizCollections = quizCollectionStore.get()
+                        },
                         onStartGuessing = { topic, difficulty, rounds -> startGuessing(topic, difficulty, rounds) },
                         onStartSurvival = { topic, difficulty -> startSurvival(topic, difficulty) },
+                        onStartSuddenDeath = { topic, difficulty ->
+                            startSuddenDeath(topic, difficulty)
+                        },
+                        onStartCategoryClimb = { topic, count ->
+                            startCategoryClimb(topic, count)
+                        },
+                        onStartReverseQuiz = { topic, difficulty, count ->
+                            startReverseQuiz(topic, difficulty, count)
+                        },
+                        onStartConfidence = { topic, difficulty, count ->
+                            startConfidence(topic, difficulty, count)
+                        },
                         onStartBlitz = { topic, difficulty -> startBlitz(topic, difficulty) },
                         onStartVersus = { topic, difficulty, count -> startVersus(topic, difficulty, count) },
-                        dailyCompleted = dailyStore.isCompletedToday(),
+                        dailyCompleted = homeDailyCompleted,
                         dailyScore = dailyStore.lastScore(),
                         dailyBonus = dailyStore.lastBonus(),
+                        personalizedFocus = currentHomeFocus,
+                        gentleReturn = currentGentleReturn,
+                        onGentleReturnAcknowledged = { activityDay ->
+                            acknowledgedReturnActivityDay = activityDay
+                            gentleReturnPreferences.acknowledgedActivityEpochDay = activityDay
+                        },
                         onPlayDaily = { startDailyChallenge() },
                         streakDays = quizStats.currentStreakDays,
                         bestStreakDays = quizStats.bestStreakDays,
                         lastQuizEpochDay = quizStats.lastQuizEpochDay,
+                        streakProtectionTokens = quizStats.streakProtectionTokens,
+                        streakProtectionProgress = quizStats.streakProtectionProgress,
+                        protectedStreakEpochDay = quizStats.protectedStreakEpochDay,
+                        streakRoutine = streakRoutine,
+                        streakRoutineProgress = quizStats.streakRoutineProgress(streakRoutine),
+                        onStreakRoutineChange = { routine ->
+                            streakRoutine = routine
+                            streakRoutinePrefs.routine = routine
+                        },
+                        rivalGhost = selectedHomeRival,
                         totalQuizzes = quizStats.totalQuizzes,
                         practiceCount = missedCount,
                         onStartPractice = { startPractice() },
+                    )
+
+                    Screen.PlayLibrary -> PlayLibraryScreen(
+                        packs = ChallengePackCatalog.all,
+                        packProgress = challengePackProgress,
+                        collections = quizCollections,
+                        onStartPack = { pack, origin ->
+                            requestQuizLaunch(origin, "Start ${pack.title}") {
+                                startChallengePack(pack)
+                            }
+                        },
+                        onApplyCollection = ::applyCollectionFromLibrary,
+                        onDeleteCollection = { collection ->
+                            quizCollectionStore.delete(collection.id)
+                            quizCollections = quizCollectionStore.get()
+                        },
+                        onBackClick = { goBack() },
                     )
 
                     Screen.Settings -> SettingsScreen(
                         scrollState = LocalSettingsScrollState.current,
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
-                        onOpenAiProvider = { navigate(Screen.AiProvider) },
-                        onOpenStatistics = { navigate(Screen.Statistics) },
-                        onOpenAppearance = { navigate(Screen.Appearance) },
-                        onOpenBackupRestore = { navigate(Screen.BackupRestore) },
-                        onOpenAbout = { navigate(Screen.About) },
-                    forceOffline = offlineMode,
-                    onForceOfflineChange = { v ->
-                        // The user's choice always wins, even with no network.
-                        // Going online while disconnected is allowed on
-                        // purpose: the app simply explains itself when an
-                        // online action is actually attempted.
-                        offlineMode = v
-                        if (!v) connectivityProbe++
-                    },
-                    soundEnabled = soundEnabled,
-                    onSoundEnabledChange = { v ->
-                        soundEnabled = v
-                        Sounds.setEnabled(context, v)
-                    },
-                    soundTheme = soundTheme,
-                    onSoundThemeChange = { t ->
-                        soundTheme = t
-                        Sounds.setTheme(context, t)
-                    },
-                    remindersEnabled = remindersEnabled,
-                    onRemindersEnabledChange = { v ->
-                        remindersEnabled = v
-                        ReminderScheduler.setEnabled(context.applicationContext, v)
-                    },
-                )
+                        onOpenAiProvider = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.AiProvider)
+                        },
+                        onOpenStatistics = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.Statistics)
+                        },
+                        onOpenAppearance = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.Appearance)
+                        },
+                        onOpenAccessibility = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.Accessibility)
+                        },
+                        onOpenBackupRestore = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.BackupRestore)
+                        },
+                        onOpenAbout = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.About)
+                        },
+                        forceOffline = offlineMode,
+                        onForceOfflineChange = { v ->
+                            // The user's choice always wins, even with no network.
+                            // Going online while disconnected is allowed on
+                            // purpose: the app simply explains itself when an
+                            // online action is actually attempted.
+                            offlineMode = v
+                            if (!v) connectivityProbe++
+                        },
+                        remindersEnabled = remindersEnabled,
+                        onRemindersEnabledChange = { v ->
+                            remindersEnabled = v
+                            ReminderScheduler.setEnabled(context.applicationContext, v)
+                        },
+                        spotlightRequest = settingsSpotlightRequest,
+                        onOpenSearchResult = { result ->
+                            settingsSpotlightToken += 1
+                            settingsSpotlightRequest = SettingsSpotlightRequest(
+                                targetId = result.id,
+                                token = settingsSpotlightToken,
+                            )
+                            when (result.route) {
+                                SettingsSearchRoute.Settings -> Unit
+                                SettingsSearchRoute.AiProvider -> navigate(Screen.AiProvider)
+                                SettingsSearchRoute.Appearance -> navigate(Screen.Appearance)
+                                SettingsSearchRoute.Accessibility -> navigate(Screen.Accessibility)
+                                SettingsSearchRoute.BackupRestore -> navigate(Screen.BackupRestore)
+                            }
+                        },
+                    )
 
                     Screen.Profile -> {
                         val dailiesCompleted = dailyStore.completedCount()
@@ -2406,6 +3975,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             coverVideoPlaybackAllowed = profilePolicy.coverVideoPlaybackAllowed,
                             quizStats = quizStats,
                             progression = progression,
+                            selectedTitleId = selectedTitleId,
                             achievementsUnlocked = achievements.count { it.unlocked },
                             achievementCount = achievements.size,
                             offline = offlineMode,
@@ -2446,6 +4016,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
                         onSaved = { goBack() },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.Statistics -> {
@@ -2462,13 +4033,62 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         val progression = remember(quizStats, bonusXp) {
                             PlayerProgression.from(quizStats, bonusXp)
                         }
+                        val personalBestEvents = remember(quizStats) {
+                            recordsStore.personalBestTimeline()
+                        }
                         StatisticsScreen(
                             stats = quizStats,
                             bonusXp = bonusXp,
                             progression = progression,
                             achievements = achievements,
+                            personalBestEvents = personalBestEvents,
                             onBackClick = { goBack() },
                             onHomeClick = { goHome() },
+                            onOpenMasteryMap = { navigate(Screen.TopicMasteryMap) },
+                            onOpenWeeklyRecap = { navigate(Screen.WeeklyLearningRecap) },
+                        )
+                    }
+
+                    Screen.TopicMasteryMap -> {
+                        val mastery = remember(quizStats) { quizStats.topicMastery() }
+                        TopicMasteryMapScreen(
+                            mastery = mastery,
+                            onBackClick = { goBack() },
+                            onHomeClick = { goHome() },
+                            onPracticeTopic = { displayedTopic ->
+                                val practiceTopic = displayedTopic.takeUnless {
+                                    it.equals("Mixed topics", ignoreCase = true)
+                                }.orEmpty()
+                                homeMode = NazoMode.QUIZ.name
+                                themePrefs.lastMode = NazoMode.QUIZ.name
+                                homeTopic = practiceTopic
+                                homeDifficultyName = Difficulty.ADAPTIVE.name
+                                homeQuestionCount = 5
+                                startQuiz(practiceTopic, Difficulty.ADAPTIVE.label, 5)
+                            },
+                        )
+                    }
+
+                    Screen.WeeklyLearningRecap -> {
+                        val today = QuizStats.localEpochDay()
+                        val recap = remember(quizStats, today) {
+                            quizStats.weeklyLearningRecap(today)
+                        }
+                        WeeklyLearningRecapScreen(
+                            recap = recap,
+                            onBackClick = { goBack() },
+                            onHomeClick = { goHome() },
+                            onStartNextStep = { displayedTopic ->
+                                val practiceTopic = displayedTopic.takeUnless {
+                                    it.equals("Mixed topics", ignoreCase = true)
+                                }.orEmpty()
+                                homeMode = NazoMode.QUIZ.name
+                                themePrefs.lastMode = NazoMode.QUIZ.name
+                                homeTopic = practiceTopic
+                                homeDifficultyName = Difficulty.ADAPTIVE.name
+                                homeQuestionCount = 5
+                                startQuiz(practiceTopic, Difficulty.ADAPTIVE.label, 5)
+                            },
                         )
                     }
 
@@ -2496,6 +4116,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onBackgroundStyleChange = {
                             backgroundStyle = it
                             themePrefs.backgroundStyle = it
+                        },
+                        playerLevel = PlayerProgression.from(
+                            quizStats,
+                            dailyStore.totalBonusXp(),
+                        ).level,
+                        selectedTitleId = selectedTitleId,
+                        onSelectedTitleChange = { id ->
+                            selectedTitleId = id
+                            themePrefs.selectedTitleId = id
                         },
                         celebrationStyle = celebrationStyle,
                         onCelebrationStyleChange = {
@@ -2528,6 +4157,53 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
+                        spotlightRequest = settingsSpotlightRequest,
+                    )
+
+                    Screen.Accessibility -> AccessibilityScreen(
+                        reduceMotion = appReduceMotion,
+                        systemReduceMotion = systemReduceMotion,
+                        onReduceMotionChange = { enabled ->
+                            appReduceMotion = enabled
+                            accessibilityPrefs.reduceMotion = enabled
+                        },
+                        highContrast = highContrast,
+                        onHighContrastChange = { enabled ->
+                            highContrast = enabled
+                            accessibilityPrefs.highContrast = enabled
+                        },
+                        textScale = accessibilityTextScale,
+                        onTextScaleChange = { scale ->
+                            accessibilityTextScale = scale
+                            accessibilityPrefs.textScale = scale
+                        },
+                        timerAssist = timerAssist,
+                        onTimerAssistChange = { assist ->
+                            timerAssist = assist
+                            accessibilityPrefs.timerAssist = assist
+                        },
+                        classicHomeLayout = classicHomeLayout,
+                        onClassicHomeLayoutChange = { enabled ->
+                            classicHomeLayout = enabled
+                            accessibilityPrefs.classicHomeLayout = enabled
+                        },
+                        hapticsEnabled = hapticsEnabled,
+                        onHapticsEnabledChange = { enabled ->
+                            hapticsEnabled = enabled
+                            Haptics.setEnabled(context, enabled)
+                        },
+                        soundEnabled = soundEnabled,
+                        onSoundEnabledChange = { enabled ->
+                            soundEnabled = enabled
+                            Sounds.setEnabled(context, enabled)
+                        },
+                        soundTheme = soundTheme,
+                        onSoundThemeChange = { theme ->
+                            soundTheme = theme
+                            Sounds.setTheme(context, theme)
+                        },
+                        onBackClick = { goBack() },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.BackupRestore -> BackupRestoreScreen(
@@ -2545,19 +4221,32 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             missedStore.reload()
                             missedCount = missedStore.count()
                             quizStats = statsStore.get()
+                            quizCollections = quizCollectionStore.get()
+                            challengePackProgress = challengePackStore.get()
+                            rivalGhosts = rivalGhostStore.get()
                             profileName = profilePrefs.username
                             profilePictureUri = profilePrefs.profilePictureUri
                             coverPictureUri = profilePrefs.coverPictureUri
                             coverPresetId = profilePrefs.coverPresetId
                             automaticCoverEnabled = profilePrefs.automaticCoverEnabled
+                            streakRoutine = streakRoutinePrefs.routine
+                            acknowledgedReturnActivityDay =
+                                gentleReturnPreferences.acknowledgedActivityEpochDay
                             themeMode = themePrefs.mode
                             accentName = themePrefs.accent
                             navBarFloating = themePrefs.floatingNavBar
                             backgroundStyle = themePrefs.backgroundStyle
+                            selectedTitleId = themePrefs.selectedTitleId
                             celebrationStyle = themePrefs.celebrationStyle
                             sparkleStyle = themePrefs.sparkleStyle
                             guessRevealStyle = themePrefs.guessRevealStyle
                             guessAutoCrop = themePrefs.guessAutoCrop
+                            appReduceMotion = accessibilityPrefs.reduceMotion
+                            highContrast = accessibilityPrefs.highContrast
+                            accessibilityTextScale = accessibilityPrefs.textScale
+                            timerAssist = accessibilityPrefs.timerAssist
+                            classicHomeLayout = accessibilityPrefs.classicHomeLayout
+                            hapticsEnabled = accessibilityPrefs.hapticsEnabled
                             soundEnabled = Sounds.isEnabled(context)
                             soundTheme = Sounds.getTheme(context)
                             appIcon = LauncherIconSwitcher.sanitize(context, themePrefs.appIcon)
@@ -2569,6 +4258,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 ReminderScheduler.isEnabled(context.applicationContext),
                             )
                         },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.About -> AboutScreen(
@@ -2604,22 +4294,87 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         restoredAnswer = pendingQuizAnswer,
                         restoredTimeUp = pendingQuizTimeUp,
                         totalQuestions = questions.size,
+                        restoredConfidenceAnswer = pendingConfidenceAnswer,
+                        restoredConfidenceAssisted = pendingConfidenceAssisted,
+                        restoredConfidenceHintsLeft = confidenceHintsRemaining.takeIf { it >= 0 },
+                        restoredConfidenceHintUsed = confidenceCurrentHintUsed,
+                        restoredConfidenceResponse = pendingConfidenceResponse,
                         currentScore = score,
-                        difficulty = quizDifficulty,
+                        // Build the first question under the opaque portal, but
+                        // do not run its decorative infinite clocks until the
+                        // collapse is gone and owns no competing frame-time work.
+                        decorativeMotionAllowed = pendingQuizLaunch == null,
+                        rivalGhost = activeRivalGhost,
+                        challengePack = ChallengePackCatalog.find(activeChallengePackId),
+                        quizStartedAtMs = quizStartedAt,
+                        quizElapsedBaseMs = quizElapsedBaseMs,
+                        difficulty = activeQuestionDifficulty(),
+                        timerAssist = timerAssist,
+                        adaptive = AdaptiveDifficulty.isAdaptive(quizDifficulty),
+                        adaptiveNextDifficulty = adaptiveQuizState.tier.label,
+                        adaptiveMessage = AdaptiveDifficulty.statusMessage(adaptiveQuizState),
                         isAiGenerated = aiGenerated,
-                        endless = quizMode == "survival",
-                        livesLeft = 3 - survivalWrongs,
+                        bossFinale = BossQuestion.isFinale(
+                            bossEnabled,
+                            currentQuestionIndex,
+                            questions.size,
+                        ),
+                        hasBossFinale = bossEnabled && questions.isNotEmpty(),
+                        bossBonusXp = BossQuestion.BONUS_XP,
+                        endless = endlessQuestionModeActive(),
+                        livesLeft = if (quizMode == SuddenDeath.MODE) {
+                            SuddenDeath.livesLeft(survivalWrongs)
+                        } else {
+                            3 - survivalWrongs
+                        },
+                        suddenDeath = quizMode == SuddenDeath.MODE,
+                        confidenceMode = quizMode == ConfidenceMode.MODE,
+                        categoryClimb = quizMode == CategoryClimb.MODE,
+                        reverseQuiz = quizMode == ReverseQuiz.MODE,
                         playerLabel = if (quizMode == "versus") "P$versusStage" else null,
                         daily = isDailyQuiz,
                         blitzDeadlineMs = if (quizMode == "blitz") blitzDeadline else null,
+                        blitzDurationMs = 60_000L,
                         onBlitzTimeUp = { finishBlitz() },
                         // Hearts settle at GRADE time (wrong pick / timeout),
                         // not at the Next tap — the chip drops at once and the
                         // fatal question's button can say "Finish Quiz".
-                        onLifeLost = { if (quizMode == "survival") survivalWrongs++ },
-                        onQuestionGraded = { selected, timeUp ->
+                        onLifeLost = {
+                            if (quizMode == "survival" || quizMode == SuddenDeath.MODE) {
+                                survivalWrongs++
+                            }
+                        },
+                        onConfidenceHintStateChanged = { remaining, usedOnCurrentQuestion ->
+                            confidenceHintsRemaining = remaining
+                            confidenceCurrentHintUsed = usedOnCurrentQuestion
+                        },
+                        onConfidenceAnswerLocked = { answer, remainingMs, assisted ->
+                            pendingConfidenceAnswer = answer
+                            pendingConfidenceRemainingMs = remainingMs
+                            pendingConfidenceAssisted = assisted
+                            pendingConfidenceResponse = null
+                        },
+                        onQuestionGraded = {
+                                selected, timeUp, hintUsed, remainingFraction, confidenceResponse ->
+                            val firstGrade = pendingQuizAnswer == null && !pendingQuizTimeUp
+                            if (firstGrade && AdaptiveDifficulty.isAdaptive(quizDifficulty)) {
+                                adaptiveQuizState = AdaptiveDifficulty.recordAttempt(
+                                    state = adaptiveQuizState,
+                                    attempt = AdaptiveAttempt(
+                                        correct = !timeUp &&
+                                            selected == questions[currentQuestionIndex].correctAnswer,
+                                        remainingFraction = remainingFraction,
+                                        usedHint = hintUsed,
+                                        timedOut = timeUp,
+                                    ),
+                                )
+                            }
                             pendingQuizAnswer = selected
                             pendingQuizTimeUp = timeUp
+                            pendingConfidenceAnswer = null
+                            pendingConfidenceRemainingMs = 0L
+                            pendingConfidenceAssisted = false
+                            pendingConfidenceResponse = confidenceResponse
                         },
                         onNextQuestion = { ticket, isCorrect, selected ->
                             answer(ticket, isCorrect, selected)
@@ -2637,6 +4392,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onCloseClick = {
                             activeSessionStore.clear()
+                            clearChallengePack()
                             goHome()
                         },
                     )
@@ -2650,21 +4406,73 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             quizElapsedBaseMs,
                         ),
                         difficulty = quizDifficulty,
+                        elapsedMillis = quizElapsedMillis(
+                            quizStartedAt,
+                            quizFinishedAt,
+                            quizElapsedBaseMs,
+                        ),
                         bestPercent = quizPrevBest,
                         isNewRecord = quizNewRecord,
+                        daily = isDailyQuiz,
                         dailyBonusXp = lastDailyBonus,
+                        bossBonusXp = lastBossBonus,
+                        suddenDeathBonusXp = lastSuddenDeathBonus,
+                        adaptiveFinalDifficulty = adaptiveQuizState.tier.label.takeIf {
+                            AdaptiveDifficulty.isAdaptive(quizDifficulty)
+                        },
+                        adaptiveAdjustmentCount = adaptiveQuizState.shiftCount,
+                        confidenceSummary = lastConfidenceSummary,
                         progressionReward = lastProgressionReward,
+                        rivalGhostResult = lastRivalGhostResult,
+                        challengePackResult = lastChallengePackResult,
+                        mistakeCount = instantMistakeRematchQuestions(
+                            questions,
+                            userAnswers,
+                        ).size,
                         modeLabel = when (quizMode) {
                             "survival", "survival-done" -> "Survival"
+                            SuddenDeath.MODE, SuddenDeath.DONE_MODE -> SuddenDeath.LABEL
+                            ConfidenceMode.MODE -> ConfidenceMode.LABEL
+                            CategoryClimb.MODE -> CategoryClimb.LABEL
+                            ReverseQuiz.MODE -> ReverseQuiz.LABEL
                             "blitz", "blitz-done" -> "Blitz"
-                            else -> null
+                            else -> "Challenge Pack".takeIf { activeChallengePackId != null }
                         },
                         playEntranceSequence =
                             quizCompleteEntranceGate.shouldPlayEntrance(),
                         onEntranceSequenceStarted = {
                             quizCompleteEntranceGate.markEntranceStarted()
                         },
-                        onPlayAnother = { goHome() },
+                        onPlayAnother = {
+                            when (quizMode) {
+                                "survival", "survival-done" ->
+                                    startSurvival(homeTopic, quizDifficulty)
+                                SuddenDeath.MODE, SuddenDeath.DONE_MODE ->
+                                    startSuddenDeath(homeTopic, quizDifficulty)
+                                ConfidenceMode.MODE ->
+                                    startConfidence(homeTopic, quizDifficulty, questions.size)
+                                CategoryClimb.MODE ->
+                                    startCategoryClimb(homeTopic, questions.size)
+                                ReverseQuiz.MODE ->
+                                    startReverseQuiz(homeTopic, quizDifficulty, questions.size)
+                                "blitz", "blitz-done" ->
+                                    startBlitz(homeTopic, homeDifficultyForMode(
+                                        NazoMode.BLITZ,
+                                        Difficulty.entries.firstOrNull {
+                                            it.label == homeDifficultyName ||
+                                                it.name == homeDifficultyName
+                                        } ?: Difficulty.MEDIUM,
+                                    ).label)
+                                else -> ChallengePackCatalog.find(activeChallengePackId)
+                                    ?.let(::startChallengePack)
+                                    ?: goHome()
+                            }
+                        },
+                        onHomeClick = {
+                            clearChallengePack()
+                            goHome()
+                        },
+                        onPracticeMistakes = { startMistakeRematch() },
                         onReviewAnswers = { navigate(Screen.Review) },
                         onSettingsClick = { navigate(Screen.Settings) },
                     )
@@ -2701,31 +4509,68 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     )
 
                     Screen.Loading -> LoadingScreen(
-                        state = generationState,
-                        // launchGeneration sets Loading and stamps the dwell
-                        // clock, so the card always cross-fades back to the wavy
-                        // spinner and stays there for MIN_LOADING_MS — even when
-                        // the retry fails again within a millisecond.
-                        onRetry = { generationRequest?.let { launchGeneration(it) } },
-                        onUseLocal = { generationRequest?.let { runLocal(it.topic, it.difficulty, it.count) } },
+                        state = deckLaunchState,
+                        // Every retry gets a new logical attempt id. The
+                        // coordinator then rejects any late completion from
+                        // the failed/cancelled attempt before navigation can run.
+                        onRetry = {
+                            generationRequest?.let { request ->
+                                val retry = request.copy(
+                                    isFallback = false,
+                                    fallbackFromModel = null,
+                                    fallbackCause = null,
+                                )
+                                generationRequest = retry
+                                val attemptId = beginDeckRetry(retry.provider, retry.model)
+                                launchGeneration(
+                                    req = retry,
+                                    attemptId = attemptId,
+                                    cause = DeckLaunchCause.Retry,
+                                )
+                            }
+                        },
+                        onUseLocal = {
+                            generationRequest?.let { request ->
+                                runLocal(
+                                    topic = request.topic,
+                                    difficulty = request.difficulty,
+                                    count = request.count,
+                                    cause = DeckLaunchCause.Fallback,
+                                )
+                            }
+                        },
                         onCancel = {
-                            // Stop the in-flight request; otherwise it lands
-                            // after we have already left the screen.
-                            generationToken++
-                            generationJob?.cancel()
-                            generationState = GenerationState.Idle
+                            cancelDeckLaunch()
                             goHome()
                         },
-                        onHomeClick = { goHome() },
-                        onSettingsClick = { navigate(Screen.Settings) },
-                        availableModels = generationRequest?.provider?.let { apiKeyStore.getModels(it) } ?: emptyList(),
+                        onHomeClick = {
+                            cancelDeckLaunch()
+                            goHome()
+                        },
+                        onSettingsClick = {
+                            cancelDeckLaunch()
+                            replace(Screen.Settings)
+                        },
+                        availableModels = generationRequest?.provider?.let {
+                            apiKeyStore.getModels(it)
+                        } ?: emptyList(),
                         currentModel = generationRequest?.model ?: "",
                         onChangeModel = { model ->
-                            generationRequest?.let { req ->
-                                apiKeyStore.saveModel(req.provider, model)
-                                val next = req.copy(model = model)
+                            generationRequest?.let { request ->
+                                apiKeyStore.saveModel(request.provider, model)
+                                val next = request.copy(
+                                    model = model,
+                                    isFallback = false,
+                                    fallbackFromModel = null,
+                                    fallbackCause = null,
+                                )
                                 generationRequest = next
-                                launchGeneration(next)
+                                val attemptId = beginDeckRetry(next.provider, next.model)
+                                launchGeneration(
+                                    req = next,
+                                    attemptId = attemptId,
+                                    cause = DeckLaunchCause.Retry,
+                                )
                             }
                         },
                     )
@@ -2733,6 +4578,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     Screen.Review -> ReviewAnswersScreen(
                         questions = questions,
                         userAnswers = userAnswers,
+                        contextLabel = ChallengePackCatalog.find(activeChallengePackId)?.let {
+                            "CURATED PACK • ${it.title}"
+                        },
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
                     )
@@ -2747,6 +4595,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         score = guessScore,
                         phase = guessPhase,
                         roundResult = guessRoundResult,
+                        timerAssist = timerAssist,
                         revealStyle = guessRevealStyle,
                         autoCrop = guessAutoCrop,
                         onRetryRound = { prepareGuessRound() },
@@ -2951,6 +4800,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 reduceMotion = reduceMotion,
             )
 
+            // Name the route being uncovered without putting per-frame gesture
+            // reads back into this large root composition. Like the avatar
+            // overlay, this leaf alone follows the seekable transition fraction.
+            PredictiveBackDestinationCueLayer(
+                target = predictiveBackTarget,
+                gestureInProgress = predictiveBackInProgress,
+                transitionState = screenTransitionState,
+            )
+
             // The bottom nav lives OUTSIDE AnimatedContent, for the same reason
             // AmbientBackground does: anything inside gets torn down and rebuilt
             // on every screen change, so its animation state is destroyed.
@@ -3038,9 +4896,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     topic = request.topic,
                     onChangeTopic = {
                         localTopicMiss = null
-                        generationToken++
-                        generationJob?.cancel()
-                        generationState = GenerationState.Idle
+                        cancelDeckLaunch()
                         goHome()
                     },
                     onUseAnyTopic = {
@@ -3050,6 +4906,42 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             startBlitz(topic = "", difficulty = request.difficulty)
                         } else {
                             runLocal(topic = "", difficulty = request.difficulty, count = request.count)
+                        }
+                    },
+                )
+            }
+
+            // Drawn after screens, navigation, media and launch-time dialogs:
+            // this is one cover over the one live app tree, never a second app
+            // composition. Home only requests it for known local-bank starts.
+            pendingQuizLaunch?.let { request ->
+                QuizLaunchPortal(
+                    requestId = request.id,
+                    origin = request.origin,
+                    sourceLabel = request.label,
+                    onCovered = {
+                        quizLaunchDestinationHiddenAt = SystemClock.elapsedRealtime()
+                        request.launch()
+                    },
+                    onFinished = {
+                        if (pendingQuizLaunch?.id == request.id) {
+                            val hiddenMillis = (
+                                SystemClock.elapsedRealtime() - quizLaunchDestinationHiddenAt
+                            ).coerceAtLeast(0L)
+                            // Local timers start when the destination is built
+                            // under the opaque portal. Give that hidden slice
+                            // back so every mode begins at its honest full time.
+                            if (hiddenMillis > 0L) {
+                                if (quizStartedAt > 0L && quizFinishedAt == 0L) {
+                                    quizStartedAt += hiddenMillis
+                                }
+                                if (questionDeadline > 0L) questionDeadline += hiddenMillis
+                                if (quizMode == "blitz" && blitzDeadline > 0L) {
+                                    blitzDeadline += hiddenMillis
+                                }
+                            }
+                            quizLaunchDestinationHiddenAt = 0L
+                            pendingQuizLaunch = null
                         }
                     },
                 )
@@ -3171,6 +5063,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             } else if (mode == "SURVIVAL") {
                                 homeMode = NazoMode.SURVIVAL.name
                                 startSurvival(topic, "Medium")
+                            } else if (mode == "SUDDEN_DEATH") {
+                                homeMode = NazoMode.SUDDEN_DEATH.name
+                                startSuddenDeath(topic, "Medium")
+                            } else if (mode == "CONFIDENCE") {
+                                homeMode = NazoMode.CONFIDENCE.name
+                                startConfidence(topic, "Medium", 5)
                             } else if (mode == "BLITZ") {
                                 homeMode = NazoMode.BLITZ.name
                                 startBlitz(topic, "Medium")
@@ -3209,6 +5107,53 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 style = introIcon?.introStyle ?: IntroStyle.WARP,
             )
         }
+    }
+}
+
+/**
+ * Small-scope reader for predictive-back progress. Keeping the cue in a leaf
+ * means each finger movement redraws only this pill, not the whole app root.
+ */
+@Composable
+private fun PredictiveBackDestinationCueLayer(
+    target: Screen?,
+    gestureInProgress: Boolean,
+    transitionState: SeekableTransitionState<Screen>,
+) {
+    val cue = predictiveBackDestinationCue(
+        target = target,
+        progress = transitionState.fraction,
+        gestureInProgress = gestureInProgress,
+    ) ?: return
+    val shape = RoundedCornerShape(50.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(top = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Text(
+            text = cue.label,
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = cue.alpha
+                    scaleX = cue.scale
+                    scaleY = cue.scale
+                }
+                .background(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    shape = shape,
+                )
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                    shape = shape,
+                )
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -3272,18 +5217,37 @@ private fun AvatarOverlayLayer(
     )
 }
 
+internal fun instantMistakeRematchQuestions(
+    questions: List<Question>,
+    answers: List<String?>,
+): List<Question> = questions.asSequence()
+    .zip(answers.asSequence())
+    .filter { (question, answer) -> answer != question.correctAnswer }
+    .map { (question, _) -> question }
+    .distinctBy(Question::identity)
+    .toList()
+
+internal fun quizElapsedMillis(
+    startedAt: Long,
+    finishedAt: Long,
+    elapsedBeforeStartMs: Long = 0L,
+): Long {
+    if (startedAt <= 0L || finishedAt <= 0L) return 0L
+    // The live span comes from elapsedRealtime(), not currentTimeMillis(). A
+    // restored process contributes its checkpointed prefix separately, so a
+    // reboot/process restart cannot make an AI quiz's result clock restart.
+    return elapsedBeforeStartMs.coerceAtLeast(0L) +
+        (finishedAt - startedAt).coerceAtLeast(0L)
+}
+
 internal fun formatQuizElapsed(
     startedAt: Long,
     finishedAt: Long,
     elapsedBeforeStartMs: Long = 0L,
 ): String {
-    if (startedAt <= 0L || finishedAt <= 0L) return "0m 0s"
-    // The live span comes from elapsedRealtime(), not currentTimeMillis(). A
-    // restored process contributes its checkpointed prefix separately, so a
-    // reboot/process restart cannot make an AI quiz's result clock restart.
-    val elapsed = elapsedBeforeStartMs.coerceAtLeast(0L) +
-        (finishedAt - startedAt).coerceAtLeast(0L)
-    val secs = (elapsed / 1000L).toInt()
+    val secs = (
+        quizElapsedMillis(startedAt, finishedAt, elapsedBeforeStartMs) / 1000L
+    ).toInt()
     return "${secs / 60}m ${secs % 60}s"
 }
 

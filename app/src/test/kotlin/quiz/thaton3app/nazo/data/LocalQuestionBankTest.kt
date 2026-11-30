@@ -1,6 +1,7 @@
 package quiz.thaton3app.nazo.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -158,6 +159,14 @@ class LocalQuestionBankTest {
     }
 
     @Test
+    fun localAvailabilityCheckMatchesBlankKnownPartialAndUnknownTopics() {
+        assertTrue(LocalQuestionBank.hasQuestionsFor(""))
+        assertTrue(LocalQuestionBank.hasQuestionsFor("Frieren"))
+        assertTrue(LocalQuestionBank.hasQuestionsFor("Jujutsu"))
+        assertFalse(LocalQuestionBank.hasQuestionsFor("Definitely Not A Nazo Franchise 987654"))
+    }
+
+    @Test
     fun blankTopicStillIntentionallyDrawsFromTheWholeBank() {
         val qs = LocalQuestionBank.getQuestions(count = 10, topic = "   ")
 
@@ -170,5 +179,31 @@ class LocalQuestionBankTest {
 
         assertTrue(qs.isNotEmpty())
         assertTrue(qs.all { it.anime.contains("Jujutsu", ignoreCase = true) })
+    }
+
+    @Test
+    fun adaptiveDrawBalancesAllAvailableDifficultyTiers() {
+        val qs = LocalQuestionBank.getAdaptiveQuestions(count = 12)
+
+        assertEquals(12, qs.size)
+        AdaptiveTier.entries.forEach { tier ->
+            assertEquals(3, qs.count { tier == AdaptiveTier.fromLabel(it.difficulty) })
+        }
+        assertEquals(qs.size, qs.map { it.identity }.toSet().size)
+        assertTrue(qs.all { it.correctAnswer in it.options })
+    }
+
+    @Test
+    fun adaptiveDrawKeepsTopicScopeAndExplicitMissBehavior() {
+        val naruto = LocalQuestionBank.getAdaptiveQuestions(count = 8, topic = "Naruto")
+        assertTrue(naruto.isNotEmpty())
+        assertTrue(naruto.all { it.anime.equals("Naruto", ignoreCase = true) })
+
+        assertTrue(
+            LocalQuestionBank.getAdaptiveQuestions(
+                count = 8,
+                topic = "Definitely Not A Nazo Franchise 987654",
+            ).isEmpty(),
+        )
     }
 }

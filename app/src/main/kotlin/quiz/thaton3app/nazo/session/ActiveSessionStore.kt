@@ -5,17 +5,33 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
+import quiz.thaton3app.nazo.data.AdaptiveDifficulty
+import quiz.thaton3app.nazo.data.AdaptiveQuizState
+import quiz.thaton3app.nazo.data.AdaptiveReason
+import quiz.thaton3app.nazo.data.AdaptiveTier
+import quiz.thaton3app.nazo.data.CategoryClimb
+import quiz.thaton3app.nazo.data.ConfidenceMode
+import quiz.thaton3app.nazo.data.ConfidenceRating
+import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.QuestionIdentity
+import quiz.thaton3app.nazo.data.ReverseQuiz
+import quiz.thaton3app.nazo.data.SuddenDeath
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
 import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
+import quiz.thaton3app.nazo.records.RivalGhostPolicy
+import quiz.thaton3app.nazo.records.RivalGhostSetup
 
 /** Persisted state for a game that has started but has not been quit or completed. */
 sealed interface ActiveSessionSnapshot {
     val savedAtEpochMs: Long
+    val sessionId: String
 }
 
 data class ActiveQuizSession(
     override val savedAtEpochMs: Long,
+    override val sessionId: String = "legacy-$savedAtEpochMs",
     val destination: Destination,
     val mode: String,
     val questions: List<Question>,
@@ -25,6 +41,8 @@ data class ActiveQuizSession(
     val difficulty: String,
     val aiGenerated: Boolean,
     val daily: Boolean,
+    /** Local calendar day that selected the Daily run; stable across midnight/restoration. */
+    val dailyEpochDay: Long? = null,
     val pendingAnswer: String?,
     val pendingTimeUp: Boolean,
     val questionRemainingMs: Long,
@@ -34,6 +52,25 @@ data class ActiveQuizSession(
     val versusStage: Int,
     val versusP1Score: Int,
     val versusP1Answers: List<String?>,
+    val adaptiveState: AdaptiveQuizState? = null,
+    /** True when the final question is the reserved, higher-value Boss Finale. */
+    val bossEnabled: Boolean = false,
+    /** Eligible finite-Quiz setup whose local ghost should survive process restore. */
+    val rivalSetup: RivalGhostSetup? = null,
+    /** Shipped curated-pack identity; questions are checked against that catalog entry. */
+    val challengePackId: String? = null,
+    /** Completed Confidence Mode self-assessments, parallel to [userAnswers]. */
+    val confidenceResponses: List<ConfidenceResponse> = emptyList(),
+    /** Remaining run-wide hints; -1 means the untouched supply can be derived from length. */
+    val confidenceHintsRemaining: Int = -1,
+    /** Whether the current question used its hint before answer/rating/reveal. */
+    val confidenceCurrentHintUsed: Boolean = false,
+    /** Answer locked before correctness is revealed; the question timer is paused. */
+    val confidencePendingAnswer: String? = null,
+    /** Whether that locked answer used a hint; survives restoration before rating. */
+    val confidencePendingAssisted: Boolean = false,
+    /** Rating for the currently revealed answer, persisted until Next is tapped. */
+    val confidencePendingResponse: ConfidenceResponse? = null,
 ) : ActiveSessionSnapshot {
     enum class Destination { QUIZ, VERSUS_HANDOFF }
 }
@@ -46,6 +83,7 @@ sealed interface SavedGuessPhase {
 
 data class ActiveGuessSession(
     override val savedAtEpochMs: Long,
+    override val sessionId: String = "legacy-$savedAtEpochMs",
     val topic: String,
     val difficulty: String,
     val totalRounds: Int,
@@ -124,7 +162,7 @@ class ActiveSessionStore internal constructor(
 }
 
 internal object ActiveSessionJson {
-    private const val VERSION = 1
+    private const val VERSION = 7
     private const val MAX_QUESTIONS = 200
     private const val MAX_TEXT = 20_000
     private const val MAX_TIMER_MS = ActiveSessionStore.MAX_AGE_MS
@@ -137,6 +175,7 @@ internal object ActiveSessionJson {
         return JSONObject().apply {
             put("version", VERSION)
             put("savedAt", snapshot.savedAtEpochMs)
+            put("sessionId", snapshot.sessionId)
             when (snapshot) {
                 is ActiveQuizSession -> {
                     put("kind", "quiz")
@@ -149,6 +188,7 @@ internal object ActiveSessionJson {
                     put("difficulty", snapshot.difficulty)
                     put("ai", snapshot.aiGenerated)
                     put("daily", snapshot.daily)
+                    put("dailyEpochDay", snapshot.dailyEpochDay ?: JSONObject.NULL)
                     put("pendingAnswer", snapshot.pendingAnswer ?: JSONObject.NULL)
                     put("pendingTimeUp", snapshot.pendingTimeUp)
                     put("questionRemainingMs", snapshot.questionRemainingMs)
@@ -158,6 +198,29 @@ internal object ActiveSessionJson {
                     put("versusStage", snapshot.versusStage)
                     put("versusP1Score", snapshot.versusP1Score)
                     put("versusP1Answers", nullableStrings(snapshot.versusP1Answers))
+                    put("adaptive", snapshot.adaptiveState?.let(::adaptiveJson) ?: JSONObject.NULL)
+                    put("bossEnabled", snapshot.bossEnabled)
+                    put("rivalSetup", snapshot.rivalSetup?.let(::rivalSetupJson) ?: JSONObject.NULL)
+                    put("challengePackId", snapshot.challengePackId ?: JSONObject.NULL)
+                    put(
+                        "confidenceResponses",
+                        JSONArray().apply {
+                            snapshot.confidenceResponses.forEach { put(confidenceResponseJson(it)) }
+                        },
+                    )
+                    put("confidenceHintsRemaining", snapshot.confidenceHintsRemaining)
+                    put("confidenceCurrentHintUsed", snapshot.confidenceCurrentHintUsed)
+                    put(
+                        "confidencePendingAnswer",
+                        snapshot.confidencePendingAnswer ?: JSONObject.NULL,
+                    )
+                    put("confidencePendingAssisted", snapshot.confidencePendingAssisted)
+                    put(
+                        "confidencePendingResponse",
+                        snapshot.confidencePendingResponse
+                            ?.let(::confidenceResponseJson)
+                            ?: JSONObject.NULL,
+                    )
                 }
                 is ActiveGuessSession -> {
                     put("kind", "guess")
@@ -178,27 +241,39 @@ internal object ActiveSessionJson {
 
     fun decode(raw: String): ActiveSessionSnapshot {
         val o = JSONObject(raw)
-        require(o.strictInt("version") == VERSION) { "Unsupported active-session version" }
+        val version = o.strictInt("version")
+        require(version in 1..VERSION) { "Unsupported active-session version" }
         val savedAt = o.strictLong("savedAt")
         require(savedAt > 0L) { "Invalid active-session timestamp" }
         return when (o.strictString("kind")) {
-            "quiz" -> decodeQuiz(o, savedAt).also(::validateQuiz)
-            "guess" -> decodeGuess(o, savedAt).also(::validateGuess)
+            "quiz" -> decodeQuiz(o, savedAt, version).also(::validateQuiz)
+            "guess" -> decodeGuess(o, savedAt, version).also(::validateGuess)
             else -> throw IllegalArgumentException("Unknown active-session kind")
         }
     }
 
-    private fun decodeQuiz(o: JSONObject, savedAt: Long) = ActiveQuizSession(
+    private fun decodeQuiz(o: JSONObject, savedAt: Long, version: Int) = ActiveQuizSession(
         savedAtEpochMs = savedAt,
+        sessionId = if (version >= 7) o.strictString("sessionId") else "legacy-quiz-$savedAt",
         destination = ActiveQuizSession.Destination.valueOf(o.strictString("destination")),
         mode = o.strictString("mode"),
-        questions = o.strictArray("questions").objects(::questionFromJson),
+        questions = restoreQuestionIdentities(
+            mode = o.strictString("mode"),
+            questions = o.strictArray("questions").objects(::questionFromJson),
+        ),
         userAnswers = nullableStringList(o.strictArray("answers")),
         currentQuestionIndex = o.strictInt("index"),
         score = o.strictInt("score"),
         difficulty = o.strictString("difficulty"),
         aiGenerated = o.strictBoolean("ai"),
         daily = o.strictBoolean("daily"),
+        dailyEpochDay = if (version >= 7 && !o.isNull("dailyEpochDay")) {
+            o.strictLong("dailyEpochDay")
+        } else if (version < 7 && o.strictBoolean("daily")) {
+            (savedAt + java.util.TimeZone.getDefault().getOffset(savedAt)) / 86_400_000L
+        } else {
+            null
+        },
         pendingAnswer = o.nullableString("pendingAnswer"),
         pendingTimeUp = o.strictBoolean("pendingTimeUp"),
         questionRemainingMs = o.strictLong("questionRemainingMs"),
@@ -208,10 +283,53 @@ internal object ActiveSessionJson {
         versusStage = o.strictInt("versusStage"),
         versusP1Score = o.strictInt("versusP1Score"),
         versusP1Answers = nullableStringList(o.strictArray("versusP1Answers")),
+        adaptiveState = if (version >= 2 && !o.isNull("adaptive")) {
+            adaptiveFromJson(o.strictObject("adaptive"))
+        } else {
+            null
+        },
+        bossEnabled = version >= 3 && o.strictBoolean("bossEnabled"),
+        rivalSetup = if (version >= 4 && !o.isNull("rivalSetup")) {
+            rivalSetupFromJson(o.strictObject("rivalSetup"))
+        } else {
+            null
+        },
+        challengePackId = if (version >= 5) o.nullableString("challengePackId") else null,
+        confidenceResponses = if (version >= 6) {
+            o.strictArray("confidenceResponses").objects(::confidenceResponseFromJson)
+        } else {
+            emptyList()
+        },
+        confidenceHintsRemaining = if (version >= 6) {
+            o.strictInt("confidenceHintsRemaining")
+        } else {
+            -1
+        },
+        confidenceCurrentHintUsed = if (version >= 6) {
+            o.strictBoolean("confidenceCurrentHintUsed")
+        } else {
+            false
+        },
+        confidencePendingAnswer = if (version >= 6) {
+            o.nullableString("confidencePendingAnswer")
+        } else {
+            null
+        },
+        confidencePendingAssisted = if (version >= 6) {
+            o.strictBoolean("confidencePendingAssisted")
+        } else {
+            false
+        },
+        confidencePendingResponse = if (version >= 6 && !o.isNull("confidencePendingResponse")) {
+            confidenceResponseFromJson(o.strictObject("confidencePendingResponse"))
+        } else {
+            null
+        },
     )
 
-    private fun decodeGuess(o: JSONObject, savedAt: Long) = ActiveGuessSession(
+    private fun decodeGuess(o: JSONObject, savedAt: Long, version: Int) = ActiveGuessSession(
         savedAtEpochMs = savedAt,
+        sessionId = if (version >= 7) o.strictString("sessionId") else "legacy-guess-$savedAt",
         topic = o.strictString("topic"),
         difficulty = o.strictString("difficulty"),
         totalRounds = o.strictInt("totalRounds"),
@@ -225,7 +343,19 @@ internal object ActiveSessionJson {
     )
 
     private fun validateQuiz(s: ActiveQuizSession) {
-        require(s.mode in setOf("normal", "survival", "blitz", "versus"))
+        require(s.sessionId.matches(Regex("[A-Za-z0-9_-]{8,100}")))
+        require(
+            s.mode in setOf(
+                "normal",
+                "survival",
+                SuddenDeath.MODE,
+                ConfidenceMode.MODE,
+                CategoryClimb.MODE,
+                ReverseQuiz.MODE,
+                "blitz",
+                "versus",
+            )
+        )
         require(s.questions.isNotEmpty() && s.questions.size <= MAX_QUESTIONS)
         require(s.currentQuestionIndex in s.questions.indices)
         require(s.userAnswers.size == s.currentQuestionIndex)
@@ -233,11 +363,98 @@ internal object ActiveSessionJson {
         require(s.score == correctCount(s.questions, s.userAnswers))
         require(s.score in 0..s.userAnswers.size)
         require(s.difficulty.isNotBlank() && s.difficulty.length <= 100)
+        require(s.daily == (s.dailyEpochDay != null))
+        require(s.dailyEpochDay == null || s.dailyEpochDay >= 0L)
+        if (AdaptiveDifficulty.isAdaptive(s.difficulty)) {
+            require(s.mode == "normal" && !s.daily && s.adaptiveState != null)
+        } else {
+            require(s.adaptiveState == null)
+        }
+        if (s.bossEnabled) require(s.mode == "normal" && !s.daily)
+        s.rivalSetup?.let { setup ->
+            require(s.mode == "normal" && !s.daily && s.challengePackId == null)
+            require(RivalGhostPolicy.normalize(setup) == setup)
+            require(setup.difficulty == s.difficulty)
+            require(setup.questionCount == s.questions.size)
+        }
+        s.challengePackId?.let { id ->
+            val pack = ChallengePackCatalog.find(id)
+                ?: throw IllegalArgumentException("Unknown challenge pack")
+            require(s.mode == "normal" && !s.daily && !s.aiGenerated)
+            require(s.adaptiveState == null && !s.bossEnabled && s.rivalSetup == null)
+            require(s.difficulty == pack.difficulty)
+            require(s.questions == pack.questions)
+        }
+        s.adaptiveState?.let { adaptive ->
+            require(adaptive.strongStreak in 0..1)
+            require(adaptive.recentMisses in 0..3)
+            require(adaptive.shiftCount in 0..s.questions.size)
+        }
+        if (s.mode == ReverseQuiz.MODE) {
+            require(!s.daily && !s.bossEnabled)
+            require(s.adaptiveState == null && s.rivalSetup == null && s.challengePackId == null)
+            require(s.questions.all { question ->
+                question.text.contains("Which question does it match?") &&
+                    ReverseQuiz.sourcePrompt(question) != null
+            })
+        }
+        if (s.mode == CategoryClimb.MODE) {
+            require(!s.daily && !s.bossEnabled)
+            require(s.difficulty == CategoryClimb.LABEL)
+            require(s.adaptiveState == null && s.rivalSetup == null && s.challengePackId == null)
+            require(s.questions.all { AdaptiveTier.fromLabel(it.difficulty) != null })
+        }
+        if (s.mode == ConfidenceMode.MODE) {
+            require(!s.daily && !s.bossEnabled)
+            require(s.adaptiveState == null && s.rivalSetup == null && s.challengePackId == null)
+            require(s.confidenceResponses.size == s.userAnswers.size)
+            s.confidenceResponses.forEachIndexed { index, response ->
+                require(response.rating != null || s.userAnswers[index] == null)
+            }
+            require(s.confidenceHintsRemaining in -1..3)
+            require(!s.confidenceCurrentHintUsed || s.confidenceHintsRemaining >= 0)
+            require(
+                s.confidencePendingAnswer == null ||
+                    s.confidencePendingAnswer in s.questions[s.currentQuestionIndex].options
+            )
+            require(
+                s.confidencePendingAnswer == null ||
+                    (s.pendingAnswer == null && !s.pendingTimeUp && s.confidencePendingResponse == null)
+            )
+            require(!s.confidencePendingAssisted || s.confidencePendingAnswer != null)
+            if (s.confidencePendingAnswer != null) {
+                require(s.confidencePendingAssisted == s.confidenceCurrentHintUsed)
+            }
+            require(s.confidencePendingAnswer == null || s.questionRemainingMs > 0L)
+            require(
+                s.confidencePendingResponse == null ||
+                    s.pendingAnswer != null || s.pendingTimeUp
+            )
+            require(
+                (s.pendingAnswer != null || s.pendingTimeUp) ==
+                    (s.confidencePendingResponse != null)
+            )
+            if (s.pendingTimeUp) {
+                require(s.confidencePendingResponse?.rating == null)
+                require(s.confidencePendingResponse?.assisted == s.confidenceCurrentHintUsed)
+            } else if (s.pendingAnswer != null) {
+                require(s.confidencePendingResponse?.rating != null)
+                require(s.confidencePendingResponse?.assisted == s.confidenceCurrentHintUsed)
+            }
+        } else {
+            require(s.confidenceResponses.isEmpty())
+            require(s.confidenceHintsRemaining == -1)
+            require(!s.confidenceCurrentHintUsed)
+            require(s.confidencePendingAnswer == null)
+            require(!s.confidencePendingAssisted)
+            require(s.confidencePendingResponse == null)
+        }
         require(s.pendingAnswer == null || s.pendingAnswer in s.questions[s.currentQuestionIndex].options)
         require(!(s.pendingTimeUp && s.pendingAnswer != null))
         require(s.questionRemainingMs in 0L..MAX_TIMER_MS)
         require(s.quizElapsedMs in 0L..MAX_TIMER_MS)
         require(s.survivalWrongs in 0..3)
+        if (s.mode == SuddenDeath.MODE) require(s.survivalWrongs in 0..1)
         require(s.blitzRemainingMs in 0L..MAX_TIMER_MS)
         require(s.versusStage in 1..2)
         require(s.versusP1Answers.size <= s.questions.size)
@@ -248,6 +465,7 @@ internal object ActiveSessionJson {
     }
 
     private fun validateGuess(s: ActiveGuessSession) {
+        require(s.sessionId.matches(Regex("[A-Za-z0-9_-]{8,100}")))
         require(s.totalRounds in 1..15)
         require(s.round in 1..s.totalRounds)
         require(s.results.size <= s.round)
@@ -273,6 +491,7 @@ internal object ActiveSessionJson {
         require(q.options.distinct().size == 4 && q.correctAnswer in q.options)
         require(q.anime.length <= MAX_TEXT && q.theme.length <= MAX_TEXT)
         require(q.difficulty.length <= 100 && q.explanation.length <= MAX_TEXT)
+        require(QuestionIdentity.isSupportedKey(q.identity))
     }
 
     private fun validatePayload(p: GuessPayload) {
@@ -289,18 +508,81 @@ internal object ActiveSessionJson {
         require(r.points >= 0 && r.remainingFraction in 0f..1f)
     }
 
+    private fun confidenceResponseJson(response: ConfidenceResponse) = JSONObject().apply {
+        put("rating", response.rating?.name ?: JSONObject.NULL)
+        put("assisted", response.assisted)
+    }
+
+    private fun confidenceResponseFromJson(o: JSONObject) = ConfidenceResponse(
+        rating = o.nullableString("rating")?.let(ConfidenceRating::valueOf),
+        assisted = o.strictBoolean("assisted"),
+    )
+
+    private fun rivalSetupJson(setup: RivalGhostSetup) = JSONObject().apply {
+        put("topic", setup.topic)
+        put("difficulty", setup.difficulty)
+        put("questionCount", setup.questionCount)
+    }
+
+    private fun rivalSetupFromJson(o: JSONObject) = RivalGhostPolicy.normalize(
+        RivalGhostSetup(
+            topic = o.strictString("topic"),
+            difficulty = o.strictString("difficulty"),
+            questionCount = o.strictInt("questionCount"),
+        )
+    )
+
+    private fun adaptiveJson(state: AdaptiveQuizState) = JSONObject().apply {
+        put("tier", state.tier.name)
+        put("strongStreak", state.strongStreak)
+        put("recentMisses", state.recentMisses)
+        put("shiftCount", state.shiftCount)
+        put("reason", state.reason.name)
+    }
+
+    private fun adaptiveFromJson(o: JSONObject) = AdaptiveQuizState(
+        tier = AdaptiveTier.valueOf(o.strictString("tier")),
+        strongStreak = o.strictInt("strongStreak"),
+        recentMisses = o.strictInt("recentMisses"),
+        shiftCount = o.strictInt("shiftCount"),
+        reason = AdaptiveReason.valueOf(o.strictString("reason")),
+    )
+
+    private fun restoreQuestionIdentities(
+        mode: String,
+        questions: List<Question>,
+    ): List<Question> = questions.map { question ->
+        val identityText = if (mode == ReverseQuiz.MODE) {
+            ReverseQuiz.sourcePrompt(question) ?: question.text
+        } else {
+            question.text
+        }
+        question.withStableIdentity(
+            QuestionIdentity.create(question.anime, identityText)
+        )
+    }
+
     private fun questionJson(q: Question) = JSONObject().apply {
-        put("id", q.id); put("anime", q.anime); put("theme", q.theme); put("difficulty", q.difficulty)
-        put("text", q.text); put("options", JSONArray(q.options)); put("correct", q.correctAnswer)
+        put("id", q.id); put("identity", q.identity); put("anime", q.anime)
+        put("theme", q.theme); put("difficulty", q.difficulty); put("text", q.text)
+        put("options", JSONArray(q.options)); put("correct", q.correctAnswer)
         put("explanation", q.explanation)
     }
 
-    private fun questionFromJson(o: JSONObject) = Question(
-        id = o.strictInt("id"), anime = o.strictString("anime"), theme = o.strictString("theme"),
-        difficulty = o.strictString("difficulty"), text = o.strictString("text"),
-        options = o.strictArray("options").strings(), correctAnswer = o.strictString("correct"),
-        explanation = o.strictString("explanation"),
-    )
+    private fun questionFromJson(o: JSONObject): Question {
+        val anime = o.strictString("anime")
+        val text = o.strictString("text")
+        return Question(
+            id = o.strictInt("id"),
+            anime = anime,
+            theme = o.strictString("theme"),
+            difficulty = o.strictString("difficulty"),
+            text = text,
+            options = o.strictArray("options").strings(),
+            correctAnswer = o.strictString("correct"),
+            explanation = o.strictString("explanation"),
+        )
+    }
 
     private fun payloadJson(p: GuessPayload) = JSONObject().apply {
         put("target", p.targetEntity); put("aliases", JSONArray(p.aliases)); put("query", p.imageQuery)

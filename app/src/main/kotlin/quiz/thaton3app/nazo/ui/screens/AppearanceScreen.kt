@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.DesktopMac
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ModeNight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
@@ -50,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,6 +73,8 @@ import kotlin.math.sin
 import quiz.thaton3app.nazo.AppIconOption
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.R
+import quiz.thaton3app.nazo.progression.LevelReward
+import quiz.thaton3app.nazo.progression.LevelRewardCatalog
 import quiz.thaton3app.nazo.ui.components.CELEBRATION_STYLES
 import quiz.thaton3app.nazo.ui.components.CelebrationStyle
 import quiz.thaton3app.nazo.ui.components.Haptics
@@ -83,6 +87,9 @@ import quiz.thaton3app.nazo.ui.components.NazoSheetHeader
 import quiz.thaton3app.nazo.ui.components.NazoTab
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.ui.components.SPARKLE_METEORS
 import quiz.thaton3app.nazo.ui.components.SPARKLE_STYLES
 import quiz.thaton3app.nazo.ui.components.SPARKLE_TWINKLE
@@ -133,19 +140,33 @@ fun AppearanceScreen(
     onGuessAutoCropChange: (Boolean) -> Unit = {},
     backgroundStyle: String = "shapes",
     onBackgroundStyleChange: (String) -> Unit = {},
+    playerLevel: Int = 1,
+    selectedTitleId: String? = null,
+    onSelectedTitleChange: (String?) -> Unit = {},
     celebrationStyle: String = "burst",
     onCelebrationStyleChange: (String) -> Unit = {},
     sparkleStyle: String = SPARKLE_TWINKLE,
     onSparkleStyleChange: (String) -> Unit = {},
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
+    spotlightRequest: SettingsSpotlightRequest? = null,
 ) {
     val context = LocalContext.current
-
-    val isDark = when (currentMode) {
-        "dark" -> true
-        "light" -> false
-        else -> isSystemInDarkTheme()
+    val reduceMotion = rememberSystemReduceMotion()
+    val visualTheme = LocalNazoThemeVisualState.current
+    // Theme preferences update immediately, but the selector previews must stay
+    // on the captured source frame until the reveal installs its target tree.
+    // The screenshot mask then makes each swatch/card update exactly when the
+    // corner wave reaches it instead of before PixelCopy runs.
+    val visualMode = if (visualTheme.isProvided) visualTheme.themeMode else currentMode
+    val isDark = if (visualTheme.isProvided) {
+        visualTheme.darkTheme
+    } else {
+        when (currentMode) {
+            "dark" -> true
+            "light" -> false
+            else -> isSystemInDarkTheme()
+        }
     }
 
     var iconFollowsOsThemeChecked by remember { mutableStateOf(iconFollowsOsTheme) }
@@ -159,8 +180,10 @@ fun AppearanceScreen(
     var showCelebrationSheet by rememberRetained("Appearance.showCelebrationSheet") { false }
     val celebrationSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showIconSheet by rememberRetained("Appearance.showIconSheet") { false }
+    var showTitleSheet by rememberRetained("Appearance.showTitleSheet") { false }
     var showSparkleSheet by rememberRetained("Appearance.showSparkleSheet") { false }
     val iconSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val titleSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sparkleSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // Icon awaiting the "the app will close" confirmation, or null.
     var pendingIcon by rememberRetained<AppIconOption?>("Appearance.pendingIcon") { null }
@@ -215,13 +238,24 @@ fun AppearanceScreen(
             
             // --- THEME MODE SECTION ---
             SectionHeader("THEME MODE")
-            
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.ThemeMode,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    ),
+            ) {
             ThemeModeRow(
                 icon = Icons.Outlined.DesktopMac,
                 title = "System Default",
                 subtitle = "Follow device setting",
-                isSelected = currentMode == ThemeMode.System.mode,
+                isSelected = visualMode == ThemeMode.System.mode,
                 celestial = "cycle",
+                reduceMotion = reduceMotion,
+                pauseCelestial = visualTheme.modeChangePending,
                 onClick = { Haptics.soft(context); onModeChange(ThemeMode.System.mode) }
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -229,8 +263,10 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.LightMode,
                 title = "Light",
                 subtitle = "Mint daylight surface",
-                isSelected = currentMode == ThemeMode.Light.mode,
+                isSelected = visualMode == ThemeMode.Light.mode,
                 celestial = "sun",
+                reduceMotion = reduceMotion,
+                pauseCelestial = visualTheme.modeChangePending,
                 onClick = { Haptics.soft(context); onModeChange(ThemeMode.Light.mode) }
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -238,10 +274,13 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.ModeNight,
                 title = "Dark",
                 subtitle = "Deep forest surface",
-                isSelected = currentMode == ThemeMode.Dark.mode,
+                isSelected = visualMode == ThemeMode.Dark.mode,
                 celestial = "moon",
+                reduceMotion = reduceMotion,
+                pauseCelestial = visualTheme.modeChangePending,
                 onClick = { Haptics.soft(context); onModeChange(ThemeMode.Dark.mode) }
             )
+            }
 
             Spacer(modifier = Modifier.height(32.dp))
 
@@ -250,6 +289,11 @@ fun AppearanceScreen(
             
             Column(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.AccentColor,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
                     .background(NazoSurface)
@@ -266,6 +310,7 @@ fun AppearanceScreen(
                     ColorAccentCircle(
                         previewColors = previewColors(defaultAccent.id, isDark),
                         isSelected = currentAccent == defaultAccent.id,
+                        reduceMotion = reduceMotion,
                         onClick = { Haptics.soft(context); onAccentChange(defaultAccent.id) }
                     )
                     VerticalDivider(
@@ -278,6 +323,7 @@ fun AppearanceScreen(
                         ColorAccentCircle(
                             previewColors = previewColors(accent.id, isDark),
                             isSelected = currentAccent == accent.id,
+                            reduceMotion = reduceMotion,
                             onClick = { Haptics.soft(context); onAccentChange(accent.id) }
                         )
                     }
@@ -300,6 +346,76 @@ fun AppearanceScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
 
+            // --- LEVEL-UNLOCKED PROFILE TITLES ---
+            SectionHeader("PROFILE TITLE")
+
+            val equippedTitle = LevelRewardCatalog.equipped(selectedTitleId, playerLevel)
+            val nextTitle = LevelRewardCatalog.next(playerLevel)
+            val titleInteraction = remember { MutableInteractionSource() }
+            val titleShape = rememberNazoRoundedCornerMorphShape(
+                interactionSource = titleInteraction,
+                restingCorner = 24.dp,
+                pressedCorner = 12.dp,
+            )
+            Row(
+                modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.ProfileTitle,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
+                    .fillMaxWidth()
+                    .clip(titleShape)
+                    .background(NazoSurface, titleShape)
+                    .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), titleShape)
+                    .clickable(
+                        interactionSource = titleInteraction,
+                        indication = LocalIndication.current,
+                    ) {
+                        Haptics.soft(context)
+                        showTitleSheet = true
+                    }
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(NazoPrimary.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = NazoPrimary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = equippedTitle?.title ?: "No title equipped",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = NazoTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = nextTitle?.let { "Next reward: Level ${it.level} · ${it.title}" }
+                            ?: "Every profile title is unlocked",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NazoTextSecondary,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = "Choose profile title",
+                    tint = NazoTextSecondary.copy(alpha = 0.5f),
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(32.dp))
+
             // --- APP ICON SECTION ---
             SectionHeader("APP ICON")
 
@@ -313,6 +429,10 @@ fun AppearanceScreen(
                 LayoutToggleRow(
                     title = "Match icon to system theme",
                     subtitle = "Switch the launcher icon between light and dark with your device theme",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.SystemAppIcon,
+                        spotlightRequest,
+                    ),
                     isChecked = iconFollowsOsThemeChecked,
                     onCheckedChange = {
                         iconFollowsOsThemeChecked = it
@@ -338,6 +458,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.AppIcon,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(iconPickerShape)
                     .background(NazoSurface, iconPickerShape)
@@ -398,6 +523,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.BackgroundEffects,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(effectsShape)
                     .background(NazoSurface, effectsShape)
@@ -455,6 +585,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.VictoryConfetti,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(celebrationShape)
                     .background(NazoSurface, celebrationShape)
@@ -507,6 +642,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.GenerateSpark,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(sparkleShape)
                     .background(NazoSurface, sparkleShape)
@@ -563,6 +703,10 @@ fun AppearanceScreen(
                 LayoutToggleRow(
                     title = "Floating navigation bar",
                     subtitle = "Elevated pill that lets the background show around it",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.FloatingNavigation,
+                        spotlightRequest,
+                    ),
                     isChecked = floatingNavBarChecked,
                     onCheckedChange = {
                         floatingNavBarChecked = it
@@ -576,11 +720,21 @@ fun AppearanceScreen(
             // --- GUESSING GAME SECTION ---
             SectionHeader("GUESSING GAME")
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.MysteryRevealStyle,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    ),
+            ) {
             ThemeModeRow(
                 icon = Icons.Outlined.BlurOn,
                 title = "Blur",
                 subtitle = "The mystery image starts foggy and sharpens as time runs out",
                 isSelected = revealStyle == "blur",
+                reduceMotion = reduceMotion,
                 onClick = { Haptics.soft(context); onRevealStyleChange("blur") }
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -589,8 +743,10 @@ fun AppearanceScreen(
                 title = "Pixelate",
                 subtitle = "Starts as a blocky mosaic and resolves into the image",
                 isSelected = revealStyle == "pixel",
+                reduceMotion = reduceMotion,
                 onClick = { Haptics.soft(context); onRevealStyleChange("pixel") }
             )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Column(
                 modifier = Modifier
@@ -602,6 +758,10 @@ fun AppearanceScreen(
                 LayoutToggleRow(
                     title = "Auto-crop mystery images",
                     subtitle = "Reframe each round's image on the character's face and upper body. Off shows the original",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.AutoCrop,
+                        spotlightRequest,
+                    ),
                     isChecked = guessAutoCropChecked,
                     onCheckedChange = {
                         guessAutoCropChecked = it
@@ -613,6 +773,51 @@ fun AppearanceScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             Spacer(modifier = Modifier.height(40.dp))
+        }
+    }
+
+    // --- PROFILE TITLE SHEET ---
+    if (showTitleSheet) {
+        NazoModalSheet(
+            onDismissRequest = { showTitleSheet = false },
+            sheetState = titleSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Outlined.AutoAwesome,
+                    title = "Profile title",
+                    subtitle = "Titles unlock automatically from your existing XP level. They never cost points or change gameplay.",
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                ProfileTitleOptionCard(
+                    reward = null,
+                    selected = LevelRewardCatalog.equipped(selectedTitleId, playerLevel) == null,
+                    unlocked = true,
+                    onClick = {
+                        Haptics.soft(context)
+                        onSelectedTitleChange(null)
+                    },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LevelRewardCatalog.rewards.forEach { reward ->
+                    val unlocked = reward.level <= playerLevel
+                    ProfileTitleOptionCard(
+                        reward = reward,
+                        selected = unlocked && selectedTitleId == reward.id,
+                        unlocked = unlocked,
+                        onClick = {
+                            if (unlocked) {
+                                Haptics.soft(context)
+                                onSelectedTitleChange(reward.id)
+                            }
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
         }
     }
 
@@ -848,13 +1053,98 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
+private fun ProfileTitleOptionCard(
+    reward: LevelReward?,
+    selected: Boolean,
+    unlocked: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = rememberNazoRoundedCornerMorphShape(
+        interactionSource = interactionSource,
+        restingCorner = 20.dp,
+        pressedCorner = 10.dp,
+        enabled = unlocked,
+    )
+    val borderColor = if (selected) NazoPrimary else NazoTextSecondary.copy(alpha = 0.10f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (selected) NazoPrimary.copy(alpha = 0.09f) else NazoSurface,
+                shape,
+            )
+            .border(if (selected) 2.dp else 1.dp, borderColor, shape)
+            .clickable(
+                enabled = unlocked,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(
+                    if (unlocked) NazoPrimary.copy(alpha = 0.12f)
+                    else NazoTextSecondary.copy(alpha = 0.08f),
+                    CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = when {
+                    !unlocked -> Icons.Outlined.Lock
+                    selected -> Icons.Outlined.Check
+                    else -> Icons.Outlined.AutoAwesome
+                },
+                contentDescription = null,
+                tint = if (unlocked) NazoPrimary else NazoTextSecondary.copy(alpha = 0.55f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = reward?.title ?: "No title",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (unlocked) NazoTextPrimary else NazoTextSecondary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = when {
+                    reward == null -> "Keep your profile name unadorned"
+                    !unlocked -> "Unlocks at Level ${reward.level}"
+                    else -> reward.description
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+        if (reward != null && unlocked) {
+            Text(
+                text = "LV ${reward.level}",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ThemeModeRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
     isSelected: Boolean,
+    reduceMotion: Boolean,
     onClick: () -> Unit,
     celestial: String = "", // "" | "sun" | "moon" | "cycle"
+    pauseCelestial: Boolean = false,
 ) {
     val backgroundColor = if (isSelected) NazoDarkCard else NazoSurface
     val contentColor = if (isSelected) Color.White else NazoTextPrimary
@@ -874,10 +1164,13 @@ private fun ThemeModeRow(
     // the masking), and progress is read only in the draw phase.
     val transit = remember { Animatable(0f) }
     var wasSelected by remember { mutableStateOf(isSelected) }
-    LaunchedEffect(isSelected) {
+    LaunchedEffect(isSelected, reduceMotion, pauseCelestial) {
         val becameSelected = isSelected && !wasSelected
         wasSelected = isSelected
-        if (celestial.isEmpty()) return@LaunchedEffect
+        if (celestial.isEmpty() || reduceMotion || pauseCelestial) {
+            transit.snapTo(0f)
+            return@LaunchedEffect
+        }
         // ALWAYS clear any leftover mid-flight value first: rapid theme
         // switching cancels the previous run mid-animateTo, which would
         // otherwise leave the sun/moon frozen inside the deselected row.
@@ -972,13 +1265,38 @@ private fun ThemeModeRow(
 private fun ColorAccentCircle(
     previewColors: List<Color>,
     isSelected: Boolean,
-    onClick: () -> Unit
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
     val shape = rememberNazoPillCornerMorphShape(interactionSource)
+    val selectionPulse = remember { Animatable(1f) }
+    var wasSelected by remember { mutableStateOf(isSelected) }
+    LaunchedEffect(isSelected, reduceMotion) {
+        val becameSelected = isSelected && !wasSelected
+        wasSelected = isSelected
+        selectionPulse.snapTo(1f)
+        if (becameSelected && !reduceMotion) {
+            selectionPulse.animateTo(
+                targetValue = 1f,
+                animationSpec = keyframes {
+                    durationMillis = 320
+                    1f at 0
+                    1.14f at 120
+                    1.06f at 220
+                    1f at 320
+                },
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = selectionPulse.value
+                scaleY = selectionPulse.value
+            }
             .size(48.dp)
             .clip(shape)
             .clickable(
@@ -1022,7 +1340,8 @@ private fun LayoutToggleRow(
     title: String,
     subtitle: String,
     isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val trigger: (Boolean) -> Unit = { value ->
@@ -1036,7 +1355,7 @@ private fun LayoutToggleRow(
         pressedCorner = 12.dp,
     )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .toggleable(

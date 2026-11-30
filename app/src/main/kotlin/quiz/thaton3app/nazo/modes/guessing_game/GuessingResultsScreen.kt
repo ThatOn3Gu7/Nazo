@@ -31,10 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material3.Icon
@@ -63,14 +61,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.progression.ProgressionReward
-import quiz.thaton3app.nazo.records.NewRecordBadge
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
-import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
-import quiz.thaton3app.nazo.ui.components.ProgressionRewardBanner
-import quiz.thaton3app.nazo.ui.components.ShareResultCard
+import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
+import quiz.thaton3app.nazo.ui.components.RewardConstellation
+import quiz.thaton3app.nazo.ui.components.ShareResultButton
+import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.theme.*
 
@@ -131,6 +129,12 @@ fun GuessingResultsScreen(
         showRounds = true
         delay(200)
         showButtons = true
+        if (isNewRecord) {
+            if (progressionReward?.unlockedAchievementTitles.isNullOrEmpty()) {
+                Haptics.light(context)
+            }
+            Sounds.record(context)
+        }
     }
 
     val heading = when {
@@ -223,29 +227,33 @@ fun GuessingResultsScreen(
                     )
                 }
 
-                // Personal best (Phase 4): bouncy record badge after the card lands,
-                // or a quiet caption with the standing best for this setup.
-                if (isNewRecord || bestPoints >= 0) {
+                // A standing best remains score context. Newly earned records
+                // gather with XP and achievement badges in one final reward.
+                if (!isNewRecord && bestPoints >= 0) {
                     Spacer(Modifier.height(14.dp))
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (isNewRecord) {
-                            NewRecordBadge()
-                        } else {
-                            Text(
-                                text = "Personal best on $difficulty: $bestPoints pts",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NazoTextSecondary
-                            )
-                        }
+                        Text(
+                            text = "Personal best on $difficulty: $bestPoints pts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NazoTextSecondary
+                        )
                     }
                 }
 
-                progressionReward?.let { reward ->
-                    Spacer(Modifier.height(12.dp))
-                    ProgressionRewardBanner(
-                        reward = reward,
-                        animateEntrance = true,
-                    )
+                if (isNewRecord || progressionReward != null) {
+                    AnimatedVisibility(
+                        visible = showRounds,
+                        enter = fadeIn(tween(180)),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(12.dp))
+                            RewardConstellation(
+                                reward = progressionReward,
+                                animateEntrance = true,
+                                isNewRecord = isNewRecord,
+                            )
+                        }
+                    }
                 }
 
                     },
@@ -345,60 +353,23 @@ fun GuessingResultsScreen(
                         }
 
                         Spacer(Modifier.height(12.dp))
-
-                        NazoSecondaryButton(
-                            onClick = {
-                                Haptics.light(context)
-                                onHomeClick()
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            // Solid bed: a control is an island the celebration
-                            // can never show through. Keep it on the animated
-                            // surface so fill and edge morph together.
-                            containerColor = NazoBackground,
-                            muted = true,
-                        ) {
-                            Icon(Icons.Filled.Home, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Home", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
+                        ResultUtilityActions(
+                            onReviewAnswers = null,
+                            onHomeClick = onHomeClick,
+                        )
 
                         Spacer(Modifier.height(12.dp))
 
-                        // Share the run as a themed image card (system share sheet).
-                        NazoSecondaryButton(
-                            onClick = {
-                                Haptics.light(context)
-                                ShareResultCard.share(
-                                    context = context,
-                                    heading = "Guessing Game",
-                                    headline = "$score",
-                                    headlineCaption = "points",
-                                    stats = listOf(
-                                        "Rounds solved" to "$solved / $total",
-                                        "Difficulty" to difficulty,
-                                        "Topic" to topic.ifBlank { "Any popular anime" },
-                                    ),
-                                    background = NazoBackground,
-                                    surface = NazoSurface,
-                                    primary = NazoPrimary,
-                                    onPrimary = NazoOnPrimary,
-                                    textPrimary = NazoTextPrimary,
-                                    textSecondary = NazoTextSecondary,
-                                )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            containerColor = NazoBackground,
-                            muted = true,
-                        ) {
-                            Icon(Icons.Filled.Share, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Share Result", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
+                        ShareResultButton(
+                            content = ShareResultCardContent.guessing(
+                                score = score,
+                                solvedRounds = solved,
+                                totalRounds = total,
+                                difficulty = difficulty,
+                                isNewRecord = isNewRecord,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 Spacer(Modifier.height(16.dp))

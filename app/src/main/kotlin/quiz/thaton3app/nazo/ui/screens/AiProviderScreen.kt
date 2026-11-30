@@ -75,6 +75,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +89,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
+import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
 import quiz.thaton3app.nazo.ui.components.NazoBottomNav
 import quiz.thaton3app.nazo.ui.components.NazoMessageAxis
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
@@ -95,6 +98,8 @@ import quiz.thaton3app.nazo.ui.components.NazoTab
 import quiz.thaton3app.nazo.ui.components.NazoTransientMessage
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.data.settings.ApiKeyStore
 import quiz.thaton3app.nazo.data.remote.ApiClient
 import quiz.thaton3app.nazo.data.remote.ModelInfo
@@ -180,6 +185,7 @@ fun AiProviderScreen(
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
     onSaved: () -> Unit = {},
+    spotlightRequest: SettingsSpotlightRequest? = null,
 ) {
     var providers by remember { mutableStateOf(initialProviders(apiKeyStore)) }
     var expandedId by remember { mutableStateOf<String?>(null) }
@@ -187,6 +193,21 @@ fun AiProviderScreen(
     var fetchingId by remember { mutableStateOf<String?>(null) }
     var fetchError by remember { mutableStateOf<String?>(null) }
     var fetchErrorId by remember { mutableStateOf<String?>(null) }
+    var providerSpotlightReadyToken by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(spotlightRequest) {
+        providerSpotlightReadyToken = null
+        val providerId = spotlightRequest?.targetId
+            ?.takeIf { it.startsWith("provider.") }
+            ?.removePrefix("provider.")
+        if (providerId != null && providers.any { it.id == providerId }) {
+            expandedId = providerId
+            // Let the card's animateContentSize expansion settle before the
+            // spotlight measures it and asks the parent list to reveal it.
+            delay(320L)
+            providerSpotlightReadyToken = spotlightRequest?.token
+        }
+    }
 
     fun fetchModelsFor(index: Int, provider: ProviderUiState) {
         val key = provider.apiKey
@@ -262,10 +283,23 @@ fun AiProviderScreen(
                 .padding(bottom = 12.dp)
         ) {
             Spacer(Modifier.height(20.dp))
+            if (providers.none { it.apiKey.isNotBlank() && it.model.isNotBlank() }) {
+                ContextualEmptyStateCard(
+                    state = ContextualEmptyState.ProviderMissing,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
             providers.forEachIndexed { index, provider ->
                 ProviderCard(
                     provider = provider,
                     expanded = expandedId == provider.id,
+                    modifier = Modifier.settingsSearchSpotlight(
+                        targetId = "provider.${provider.id}",
+                        request = spotlightRequest?.takeIf {
+                            providerSpotlightReadyToken == it.token
+                        },
+                        cornerRadius = 20.dp,
+                    ),
                     onToggleExpand = {
                         expandedId = if (expandedId == provider.id) null else provider.id
                     },
@@ -332,6 +366,7 @@ private fun ScreenHeader(
 private fun ProviderCard(
     provider: ProviderUiState,
     expanded: Boolean,
+    modifier: Modifier = Modifier,
     onToggleExpand: () -> Unit,
     onApiKeyChange: (String) -> Unit,
     onModelChange: (String) -> Unit,
@@ -362,8 +397,7 @@ private fun ProviderCard(
     )
     
     Box(
-        modifier = Modifier
-            .fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier

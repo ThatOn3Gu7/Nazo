@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -27,6 +28,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +39,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,7 +63,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -80,6 +82,8 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -102,18 +106,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import quiz.thaton3app.nazo.data.settings.AccessibilityPolicy
+import quiz.thaton3app.nazo.data.settings.TimerAssist
 import quiz.thaton3app.nazo.hints.HintEngine
 import quiz.thaton3app.nazo.hints.HintPill
 import quiz.thaton3app.nazo.hints.HintRevealPill
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.GuessProgressionTicket
+import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
+import quiz.thaton3app.nazo.ui.components.GameplayAtmosphereKind
+import quiz.thaton3app.nazo.ui.components.GameplayHeaderState
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoGameplayFrame
+import quiz.thaton3app.nazo.ui.components.NazoGameplayHeader
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.WavySpinner
+import quiz.thaton3app.nazo.ui.components.gameplayReadingSurfaceMaxWidth
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberGameplayQuitPauseState
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.mode.mysteryRevealStage
 import quiz.thaton3app.nazo.ui.theme.*
 import quiz.thaton3app.nazo.vision.PortraitCrop
@@ -147,6 +160,7 @@ internal fun GuessingPlayScreen(
     score: Int,
     phase: GuessPhase,
     roundResult: GuessRoundResult?,
+    timerAssist: TimerAssist = TimerAssist.STANDARD,
     revealStyle: String = "pixel",
     // Appearance → Guessing Game: retained for the future crop path.
     autoCrop: Boolean = true,
@@ -159,7 +173,12 @@ internal fun GuessingPlayScreen(
     onNextRound: (GuessProgressionTicket) -> Unit,
 ) {
     val context = LocalContext.current
-    val durationMs = GuessScoring.durationMsFor(difficultyLabel)
+    val reduceMotion = rememberSystemReduceMotion()
+    val landscape = isLandscape()
+    val durationMs = AccessibilityPolicy.millis(
+        GuessScoring.durationMsFor(difficultyLabel),
+        timerAssist,
+    )
     val startFraction = GuessScoring.specFor(difficultyLabel).startEffectFraction
 
     val payload: GuessPayload? = (phase as? GuessPhase.Playing)?.payload
@@ -333,7 +352,19 @@ internal fun GuessingPlayScreen(
             // passing under the question/answer text.
             .background(NazoBackground.copy(alpha = 0.9f))
     ) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+        GameplayAtmosphere(
+            kind = GameplayAtmosphereKind.Guessing,
+            motionAllowed = !reduceMotion &&
+                phase is GuessPhase.Playing &&
+                !quitPauseState.timerPaused,
+        )
+        NazoGameplayFrame(
+            landscape = landscape,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .statusBarsPadding(),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -341,59 +372,23 @@ internal fun GuessingPlayScreen(
             ) {
                 Spacer(Modifier.height(20.dp))
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val closeInteraction = remember { MutableInteractionSource() }
-                    val closeShape = rememberNazoPillCornerMorphShape(
-                        interactionSource = closeInteraction,
-                        pressedCornerPercent = 28f,
-                    )
-                    IconButton(
-                        onClick = {
-                            Haptics.light(context)
-                            quitPauseState.requestQuit()
-                        },
-                        interactionSource = closeInteraction,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(closeShape)
-                            .background(NazoSurface, closeShape)
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Close", tint = NazoTextSecondary)
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            // Orientation first, same hierarchy as the quiz:
-                            // which round am I on.
-                            text = "Round $round of $totalRounds",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = NazoTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Guessing Game • $difficultyLabel",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NazoTextSecondary
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(NazoBadge)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "$score pts",
-                            color = NazoPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (payload != null && !revealed) {
-                        Spacer(Modifier.width(12.dp))
-                        TimerCircle(seconds = displaySeconds)
-                    }
-                }
+                NazoGameplayHeader(
+                    state = GameplayHeaderState(
+                        modeLabel = "Guessing Game",
+                        progressLabel = "Round $round of $totalRounds",
+                        contextLabel = listOf(
+                            topic.ifBlank { "Mixed anime" },
+                            difficultyLabel,
+                        ).joinToString(" • "),
+                        scoreLabel = "$score pts",
+                        timerSeconds = displaySeconds.takeIf { payload != null && !revealed },
+                    ),
+                    onClose = {
+                        Haptics.light(context)
+                        quitPauseState.requestQuit()
+                    },
+                    closeContentDescription = "Close guessing game",
+                )
 
                 if (payload != null) {
                     Spacer(Modifier.height(16.dp))
@@ -453,6 +448,8 @@ internal fun GuessingPlayScreen(
                 is GuessPhase.Preparing, is GuessPhase.Error -> Box(
                     modifier = Modifier
                         .weight(1f)
+                        .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
+                        .align(Alignment.CenterHorizontally)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
                         .navigationBarsPadding(),
@@ -487,8 +484,11 @@ internal fun GuessingPlayScreen(
                 }
 
                 is GuessPhase.Playing -> GuessPlayBody(
+                    landscape = landscape,
                     modifier = Modifier
                         .weight(1f)
+                        .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
+                        .align(Alignment.CenterHorizontally)
                         .padding(horizontal = 20.dp)
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp),
@@ -504,6 +504,7 @@ internal fun GuessingPlayScreen(
                                 revealStyle = revealStyle,
                                 startFraction = startFraction,
                                 mysteryBitmap = mysteryBitmap,
+                                motionAllowed = !reduceMotion,
                             )
                         }
                     },
@@ -573,57 +574,13 @@ internal fun GuessingPlayScreen(
 }
 
 @Composable
-private fun TimerCircle(seconds: Int) {
-    val timerColor by animateColorAsState(
-        targetValue = if (seconds <= 5) NazoError else NazoPrimary,
-        animationSpec = tween(400),
-        label = "guessTimerColor"
-    )
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            // Same urgency treatment as the quiz timer: the tinted disc is
-            // what the eye finds in the badge row at a glance.
-            .background(
-                animateColorAsState(
-                    targetValue = if (seconds <= 5) NazoErrorBg else NazoSurface,
-                    animationSpec = tween(400),
-                    label = "guessTimerBg",
-                ).value
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        AnimatedContent(
-            targetState = seconds,
-            transitionSpec = {
-                if (targetState < initialState) {
-                    (slideInVertically { height -> height } + fadeIn()) togetherWith
-                        (slideOutVertically { height -> -height } + fadeOut())
-                } else {
-                    (slideInVertically { height -> -height } + fadeIn()) togetherWith
-                        (slideOutVertically { height -> height } + fadeOut())
-                }.using(SizeTransform(clip = false))
-            },
-            label = "guessTimerAnimation"
-        ) { sec ->
-            Text(
-                text = sec.toString(),
-                style = MaterialTheme.typography.titleMedium,
-                color = timerColor,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
 private fun GuessPlayBody(
+    landscape: Boolean,
     modifier: Modifier = Modifier,
     image: @Composable () -> Unit,
     answer: @Composable () -> Unit,
 ) {
-    if (!isLandscape()) {
+    if (!landscape) {
         Column(modifier = modifier.verticalScroll(rememberScrollState())) {
             image()
             Spacer(Modifier.height(20.dp))
@@ -652,9 +609,9 @@ private fun GuessPlayBody(
 }
 
 /**
- * Draws the mystery image. RAW MODE: Coil renders the URL directly and
- * pixelation now operate on exactly the same source pixels, removing the old
- * no reveal effect is applied — see the comment in the body.
+ * Draws the one software bitmap decoded by the round-level Coil request.
+ * Blur, pixelation, and the loading-to-image materialization are draw-only;
+ * none of them download, decode, re-encode, recycle, or mutate source pixels.
  */
 @Composable
 private fun MysteryImageCard(
@@ -667,7 +624,28 @@ private fun MysteryImageCard(
     revealStyle: String,
     startFraction: Float,
     mysteryBitmap: Bitmap?,
+    motionAllowed: Boolean,
 ) {
+    val materializationProgress = remember(imageUrl) { Animatable(0f) }
+    LaunchedEffect(imageUrl, imageReady, mysteryBitmap, motionAllowed, revealed) {
+        when {
+            !imageReady || mysteryBitmap == null -> materializationProgress.snapTo(0f)
+            !motionAllowed || revealed -> materializationProgress.snapTo(1f)
+            materializationProgress.value < 1f -> materializationProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = guessImageMaterializationDurationMillis(motionAllowed = true),
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+    }
+    val visibleMaterializationProgress = if (!motionAllowed || revealed) {
+        1f
+    } else {
+        materializationProgress.value
+    }
+
     val renderer = remember(revealStyle) {
         BlurRevealCompatibility.renderer(revealStyle, Build.VERSION.SDK_INT)
     }
@@ -768,6 +746,13 @@ private fun MysteryImageCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            // Keep the proven download, software decode, crop and blur/pixel
+            // draw path untouched. Materialization is only a temporary veil
+            // painted above the already-obscured bitmap; it never reads,
+            // rewrites, rescales, re-encodes or recycles source pixels.
+            GuessImageMaterializationOverlay(
+                progress = visibleMaterializationProgress,
+            )
         }
         // The round badge used to sit here (top-start); the header line now
         // carries the round, and the card's whole area belongs to the mystery
@@ -793,6 +778,47 @@ private fun MysteryImageCard(
                     style = MaterialTheme.typography.labelSmall,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun GuessImageMaterializationOverlay(progress: Float) {
+    val state = guessImageMaterializationState(progress)
+    if (state.progress >= 1f) return
+
+    Canvas(Modifier.fillMaxSize()) {
+        val bandHeight = size.height / GuessImageMaterializationBandCount
+        repeat(GuessImageMaterializationBandCount) { index ->
+            val bandAlpha = guessImageMaterializationBandAlpha(
+                progress = state.progress,
+                bandIndex = index,
+            )
+            if (bandAlpha > 0f) {
+                drawRect(
+                    color = NazoSurfaceVariant.copy(alpha = bandAlpha),
+                    topLeft = Offset(0f, index * bandHeight),
+                    size = Size(size.width, bandHeight + 1f),
+                )
+            }
+        }
+
+        if (state.sweepAlpha > 0f) {
+            val sweepCenter = size.height * state.sweepPositionFraction
+            val sweepHalfHeight = 26.dp.toPx()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        NazoPrimary.copy(alpha = state.sweepAlpha),
+                        Color.Transparent,
+                    ),
+                    startY = sweepCenter - sweepHalfHeight,
+                    endY = sweepCenter + sweepHalfHeight,
+                ),
+                topLeft = Offset(0f, sweepCenter - sweepHalfHeight),
+                size = Size(size.width, sweepHalfHeight * 2f),
+            )
         }
     }
 }

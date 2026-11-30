@@ -1,5 +1,8 @@
 package quiz.thaton3app.nazo.session
 
+import quiz.thaton3app.nazo.data.Question
+import quiz.thaton3app.nazo.data.QuestionIdentity
+
 /**
  * Per-launch memory of everything the player has already been asked, shared
  * by BOTH game modes (owner request: one system for quiz + guessing game).
@@ -16,42 +19,60 @@ package quiz.thaton3app.nazo.session
  *    this session is added to the AI's avoid list — previously that list
  *    only lasted one game.
  *
- * Matching is on normalized text (case/punctuation-insensitive) so cosmetic
- * rewording by the model ("Whats Luffy's dream?" vs "What's Luffy's dream?")
- * still counts as the same question. Avoid lists sent to providers are
- * capped to the most recent entries to keep prompts small.
+ * Quiz membership uses [Question.identity], the same franchise-aware,
+ * punctuation-insensitive identity as cache, local-bank, persistent-history,
+ * and missed-question logic. Avoid lists retain original display text and are
+ * capped to keep provider prompts small.
  */
 object SessionMemory {
 
     private const val MAX_PROMPT_QUESTIONS = 40
     private const val MAX_PROMPT_TARGETS = 40
 
-    /** Normalized question texts seen this session. */
+    /** Stable question identities seen this session. */
     private val seenQuestions = HashSet<String>()
 
-    /** Original question texts, insertion-ordered (for prompt avoid lists). */
-    private val questionHistory = LinkedHashSet<String>()
+    /** Original question texts, insertion-ordered by stable identity. */
+    private val questionHistory = LinkedHashMap<String, String>()
 
     /** Guessing-game targets + aliases played this session (original text). */
     private val guessTargets = LinkedHashSet<String>()
 
-    private fun normalize(text: String): String =
-        text.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-
     /** Marks a quiz question as asked-and-answered this session. */
     @Synchronized
-    fun recordQuestion(text: String) {
-        if (text.isBlank()) return
-        if (seenQuestions.add(normalize(text))) questionHistory.add(text.trim())
+    fun recordQuestion(question: Question) {
+        recordQuestion(question.identity, question.text)
     }
 
-    /** True when this question (modulo case/punctuation) was already played. */
+    /**
+     * Compatibility overload for callers without franchise metadata. New quiz
+     * paths should pass [Question] so generic prompts from different anime stay distinct.
+     */
     @Synchronized
-    fun isQuestionSeen(text: String): Boolean = normalize(text) in seenQuestions
+    fun recordQuestion(text: String) {
+        recordQuestion(QuestionIdentity.legacyTextKey(text), text)
+    }
+
+    private fun recordQuestion(identity: String, text: String) {
+        if (text.isBlank()) return
+        if (seenQuestions.add(identity)) questionHistory[identity] = text.trim()
+    }
+
+    /** True when this exact question or a text-only compatibility row was played. */
+    @Synchronized
+    fun isQuestionSeen(question: Question): Boolean =
+        question.identity in seenQuestions ||
+            QuestionIdentity.legacyTextKey(question.text) in seenQuestions
+
+    /** Compatibility check for a question whose franchise is unavailable. */
+    @Synchronized
+    fun isQuestionSeen(text: String): Boolean =
+        QuestionIdentity.legacyTextKey(text) in seenQuestions
 
     /** Most recent seen questions, for the provider prompt's avoid list. */
     @Synchronized
-    fun questionAvoidList(): List<String> = questionHistory.toList().takeLast(MAX_PROMPT_QUESTIONS)
+    fun questionAvoidList(): List<String> =
+        questionHistory.values.toList().takeLast(MAX_PROMPT_QUESTIONS)
 
     /** Marks a guessing-game target (or alias) as played this session. */
     @Synchronized
@@ -62,4 +83,12 @@ object SessionMemory {
     /** All targets/aliases played this session (capped, most recent last). */
     @Synchronized
     fun guessAvoidList(): List<String> = guessTargets.toList().takeLast(MAX_PROMPT_TARGETS)
+
+    /** Deterministic JVM-test isolation; production naturally resets on process start. */
+    @Synchronized
+    internal fun resetForTests() {
+        seenQuestions.clear()
+        questionHistory.clear()
+        guessTargets.clear()
+    }
 }

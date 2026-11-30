@@ -10,8 +10,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.challenge.ChallengePackCatalog
+import quiz.thaton3app.nazo.challenge.ChallengePackProgressStore
+import quiz.thaton3app.nazo.data.DailyLearningActivity
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.records.RecordsStore
+import quiz.thaton3app.nazo.records.RivalGhostSetup
+import quiz.thaton3app.nazo.records.RivalGhostStore
 
 /**
  * Backup/restore contract tests.
@@ -101,6 +107,197 @@ class BackupRestoreTest {
         val content = bundle(stores = BackupRepository.STORES.associateWith { emptyMap<String, JSONObject>() })
         val parsed = BackupRepository.parseAndValidate(content)
         assertEquals(BackupRepository.STORES.toSet(), parsed.stores.keys)
+    }
+
+    @Test
+    fun savedQuizCollectionsRoundTripThroughPortableBackupData() {
+        val source = FakeSharedPreferences()
+        val saved = QuizCollectionStore(source).save(
+            QuizCollectionSetup(
+                topic = "Naruto",
+                mode = "QUIZ",
+                difficulty = "Adaptive",
+                amount = 10,
+            ),
+        )
+        val raw = source.getString(QuizCollectionStore.KEY, null)!!
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    QuizCollectionStore.PREFS_NAME to mapOf(
+                        QuizCollectionStore.KEY to tag("string", raw),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        assertEquals(saved, QuizCollectionStore(target).get().single())
+    }
+
+    @Test
+    fun flexibleStreakRoutineRoundTripsThroughPortableBackupData() {
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    StreakRoutinePreferences.PREFS_NAME to mapOf(
+                        StreakRoutinePreferences.KEY_ROUTINE to tag("string", "weekends"),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        assertEquals(
+            "weekends",
+            target.getString(StreakRoutinePreferences.KEY_ROUTINE, null),
+        )
+    }
+
+    @Test
+    fun specialModeRecordsRoundTripWithoutTouchingOrdinaryQuizBest() {
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    "nazo_records" to mapOf(
+                        "quiz_best_Hard" to tag("int", 80),
+                        "confidence_best_Hard" to tag("int", 60),
+                        "category_climb_best" to tag("int", 70),
+                        "reverse_quiz_best_Hard" to tag("int", 75),
+                        "personal_best_timeline_v1" to tag(
+                            "string",
+                            """[{"kind":"Accuracy","title":"Quiz accuracy record","detail":"Hard","value":"80%","achievedAt":1234}]""",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        val records = RecordsStore(target)
+        assertEquals(80, records.quizBestPercent("Hard"))
+        assertEquals(60, records.confidenceBestPercent("Hard"))
+        assertEquals(70, records.categoryClimbBestPercent())
+        assertEquals(75, records.reverseQuizBestPercent("Hard"))
+        assertEquals("Quiz accuracy record", records.personalBestTimeline().single().title)
+        assertEquals("80%", records.personalBestTimeline().single().valueLabel)
+    }
+
+    @Test
+    fun challengePackProgressRoundTripsThroughPortableBackupData() {
+        val source = FakeSharedPreferences()
+        val pack = ChallengePackCatalog.all.first()
+        val saved = ChallengePackProgressStore(source) { 123_456L }.submit(pack.id, 6).progress
+        val raw = source.getString(ChallengePackProgressStore.KEY, null)!!
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    ChallengePackProgressStore.PREFS_NAME to mapOf(
+                        ChallengePackProgressStore.KEY to tag("string", raw),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        assertEquals(saved, ChallengePackProgressStore(target).get().single())
+    }
+
+    @Test
+    fun malformedChallengePackProgressIsRejectedBeforeRestore() {
+        val malformed = "{\"version\":1,\"packs\":[{\"id\":\"not-shipped\"}]}"
+
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupRepository.parseAndValidate(
+                bundle(
+                    stores = mapOf(
+                        ChallengePackProgressStore.PREFS_NAME to mapOf(
+                            ChallengePackProgressStore.KEY to tag("string", malformed),
+                        ),
+                    ),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun accessibilityAssistsRoundTripThroughPortableBackupData() {
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    AccessibilityPreferences.PREFS_NAME to mapOf(
+                        AccessibilityPreferences.KEY_REDUCE_MOTION to tag("bool", true),
+                        AccessibilityPreferences.KEY_HIGH_CONTRAST to tag("bool", true),
+                        AccessibilityPreferences.KEY_TEXT_SCALE to tag("string", "extra_large"),
+                        AccessibilityPreferences.KEY_TIMER_ASSIST to tag("string", "relaxed"),
+                        AccessibilityPreferences.KEY_HAPTICS to tag("bool", false),
+                        AccessibilityPreferences.KEY_CLASSIC_HOME_LAYOUT to tag("bool", true),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        val restored = AccessibilityPreferences(target)
+        assertTrue(restored.reduceMotion)
+        assertTrue(restored.highContrast)
+        assertEquals(AccessibilityTextScale.EXTRA_LARGE, restored.textScale)
+        assertEquals(TimerAssist.RELAXED, restored.timerAssist)
+        assertFalse(restored.hapticsEnabled)
+        assertTrue(restored.classicHomeLayout)
+    }
+
+    @Test
+    fun friendlyRivalsRoundTripThroughPortableBackupData() {
+        val source = FakeSharedPreferences()
+        val saved = RivalGhostStore(source) { 1_000L }.submit(
+            setup = RivalGhostSetup("Naruto", "Hard", 5),
+            correct = 4,
+            totalQuestions = 5,
+            elapsedMillis = 72_000L,
+        ).current
+        val raw = source.getString(RivalGhostStore.KEY, null)!!
+        val parsed = BackupRepository.parseAndValidate(
+            bundle(
+                stores = mapOf(
+                    RivalGhostStore.PREFS_NAME to mapOf(
+                        RivalGhostStore.KEY to tag("string", raw),
+                    ),
+                ),
+            ),
+        )
+        val target = FakeSharedPreferences()
+
+        BackupRepository.applyValidated({ target }, parsed.stores)
+
+        assertEquals(saved, RivalGhostStore(target).get().single())
+    }
+
+    @Test
+    fun malformedFriendlyRivalPayloadIsRejectedBeforeRestore() {
+        val malformed = """{"version":1,"profiles":[{"topic":"Naruto"}]}"""
+
+        assertThrows(IllegalArgumentException::class.java) {
+            BackupRepository.parseAndValidate(
+                bundle(
+                    stores = mapOf(
+                        RivalGhostStore.PREFS_NAME to mapOf(
+                            RivalGhostStore.KEY to tag("string", malformed),
+                        ),
+                    ),
+                ),
+            )
+        }
     }
 
     @Test
@@ -270,6 +467,7 @@ class BackupRestoreTest {
                         "guess_reveal_style" to tag("string", "pixel"),
                         "guess_auto_crop" to tag("bool", true),
                         "background_style" to tag("string", "sakura_petals"),
+                        "selected_profile_title" to tag("string", "quiz_pathfinder"),
                         "celebration_style" to tag("string", "confetti"),
                         "sparkle_style" to tag("string", "stars"),
                         "nav_bar_floating" to tag("bool", true),
@@ -287,6 +485,7 @@ class BackupRestoreTest {
         assertEquals("emoji:cherry_blossom", profile.getString("profile_picture_uri", null))
         assertEquals("dark", theme.getString("mode", null))
         assertEquals("sakura", theme.getString("accent", null))
+        assertEquals("quiz_pathfinder", theme.getString("selected_profile_title", null))
         assertEquals(true, theme.getBoolean("guess_auto_crop", false))
         assertEquals(true, theme.getBoolean("nav_bar_floating", false))
         // Restore is a replace, not a merge: keys that only existed before the
@@ -311,6 +510,12 @@ class BackupRestoreTest {
         assertEquals(4, restored.totalQuizzes)
         assertEquals(12, restored.totalCorrect)
         assertEquals(0, restored.bestCorrectCombo)
+        assertEquals(0, restored.streakProtectionTokens)
+        assertEquals(0, restored.streakProtectionProgress)
+        assertTrue(restored.animeRecentOutcomes.isEmpty())
+        assertTrue(restored.animeConfidenceEvidence.isEmpty())
+        assertTrue(restored.recentTopics.isEmpty())
+        assertTrue(restored.learningDays.isEmpty())
     }
 
     @Test
@@ -323,6 +528,15 @@ class BackupRestoreTest {
             """{"totalQuizzes":1,"currentStreakDays":1,"bestStreakDays":1,"lastQuizEpochDay":-4}""",
             """{"difficultyAnswered":{"Easy":"many"}}""",
             """{"animeAnswered":{"Naruto":1.5}}""",
+            """{"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeRecentOutcomes":{"Naruto":"12"}}""",
+            """{"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeConfidenceEvidence":{"Naruto":"X"}}""",
+            """{"learningDays":{}}""",
+            """{"totalQuizzes":1,"totalQuestionsAnswered":2,"totalCorrect":1,"learningDays":[{"epochDay":1,"games":1,"answered":2,"correct":2,"topicAnswered":{"Naruto":2},"topicCorrect":{"Naruto":2}}]}""",
+            """{"recentTopics":["Naruto","naruto"]}""",
+            """{"recentTopics":"Naruto"}""",
+            """{"streakProtectionTokens":3}""",
+            """{"streakProtectionProgress":5}""",
+            """{"protectedStreakEpochDay":200}""",
         )
 
         corruptValues.forEach { corrupt ->
@@ -348,6 +562,9 @@ class BackupRestoreTest {
             """{"totalQuizzes":1,"currentStreakDays":1,"bestStreakDays":1,"lastQuizEpochDay":"today"}""",
             """{"totalQuizzes":1,"difficultyPlays":{"Easy":-1}}""",
             """{"totalQuizzes":1,"totalQuestionsAnswered":1,"animeAnswered":{"Naruto":1},"animeCorrect":{"Naruto":2}}""",
+            """{"totalQuestionsAnswered":2,"totalCorrect":1,"animeAnswered":{"Naruto":2},"animeCorrect":{"Naruto":1},"animeRecentOutcomes":{"Naruto":"11"}}""",
+            """{"totalQuestionsAnswered":2,"totalCorrect":1,"animeAnswered":{"Naruto":2},"animeCorrect":{"Naruto":1},"animeConfidenceEvidence":{"Naruto":"KQ"}}""",
+            """{"totalQuizzes":1,"totalQuestionsAnswered":1,"totalCorrect":1,"learningDays":[{"epochDay":2,"games":1,"answered":1,"correct":1,"topicAnswered":{"Naruto":1},"topicCorrect":{"Naruto":1}},{"epochDay":2,"games":1,"answered":1,"correct":1,"topicAnswered":{"Naruto":1},"topicCorrect":{"Naruto":1}}]}""",
         )
 
         invalidValues.forEach { statsJson ->
@@ -383,12 +600,30 @@ class BackupRestoreTest {
             totalQuizzes = 12,
             totalQuestionsAnswered = 90,
             totalCorrect = 70,
+            bonusXp = 40,
             bestCorrectCombo = 11,
             currentStreakDays = 5,
             bestStreakDays = 9,
-            lastQuizEpochDay = QuizStats.localEpochDay(),
+            lastQuizEpochDay = QuizStats.localEpochDay() - 2,
+            streakProtectionTokens = 1,
+            streakProtectionProgress = 3,
+            protectedStreakEpochDay = QuizStats.localEpochDay() - 1,
             difficultyPlays = mapOf("Easy" to 3),
             animeAnswered = mapOf("Naruto" to 4),
+            animeCorrect = mapOf("Naruto" to 3),
+            animeRecentOutcomes = mapOf("Naruto" to "1011"),
+            animeConfidenceEvidence = mapOf("Naruto" to "KLGm"),
+            recentTopics = listOf("Naruto", "Bleach"),
+            learningDays = listOf(
+                DailyLearningActivity(
+                    epochDay = QuizStats.localEpochDay() - 2,
+                    games = 1,
+                    answered = 4,
+                    correct = 3,
+                    topicAnswered = mapOf("Naruto" to 4),
+                    topicCorrect = mapOf("Naruto" to 3),
+                ),
+            ),
         )
         QuizStatsStore(source).save(fixture)
         val statsJson = source.getString("quiz_stats_v1", null)!!

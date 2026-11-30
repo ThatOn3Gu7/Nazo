@@ -96,10 +96,9 @@ class ApiKeyStore(context: Context) {
         PROVIDER_ORDER.filter { !getKey(it).isNullOrBlank() && !getModel(it).isNullOrBlank() }
 
     /**
-     * The provider the generation path would ACTUALLY use, or null when none is
-     * usable. This mirrors the resolution order in `NazoApp`
-     * (`getSelectedProvider() ?: getActiveProvider()`) and then applies the same
-     * key-and-model requirement the request builder enforces.
+     * The provider the generation path will ACTUALLY use, or null when none is
+     * usable. `NazoApp` consumes this directly; the selected-provider-first
+     * resolution and key/model requirement therefore stay authoritative here.
      *
      * Single source of truth on purpose: the Home status pill previously used
      * `hasAnyActiveKey()`, which is true as soon as ANY key is stored — even

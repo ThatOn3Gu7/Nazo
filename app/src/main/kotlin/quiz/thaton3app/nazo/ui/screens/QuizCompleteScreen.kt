@@ -13,8 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,22 +29,165 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import quiz.thaton3app.nazo.daily.DailyBonusChip
+import quiz.thaton3app.nazo.challenge.ChallengePackResult
+import quiz.thaton3app.nazo.daily.DailyLadderClearCard
+import quiz.thaton3app.nazo.data.ConfidenceRunSummary
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.progression.ProgressionReward
-import quiz.thaton3app.nazo.records.NewRecordBadge
+import quiz.thaton3app.nazo.records.RivalGhostResult
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
+import quiz.thaton3app.nazo.ui.components.ChallengePackResultCard
+import quiz.thaton3app.nazo.ui.components.FriendlyRivalResultCard
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
-import quiz.thaton3app.nazo.ui.components.ProgressionRewardBanner
-import quiz.thaton3app.nazo.ui.components.ShareResultCard
+import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
+import quiz.thaton3app.nazo.ui.components.RewardConstellation
+import quiz.thaton3app.nazo.ui.components.ShareResultButton
+import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.isLandscape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.*
+
+internal enum class QuizResultStoryStage {
+    Arriving,
+    Heading,
+    Score,
+    Breakdown,
+    Rewards,
+    Actions,
+}
+
+internal data class QuizResultStoryTimeline(
+    val headingAtMillis: Long,
+    val scoreAtMillis: Long,
+    val breakdownAtMillis: Long,
+    val rewardsAtMillis: Long,
+    val actionsAtMillis: Long,
+)
+
+internal fun quizResultStoryTimeline(hasRewards: Boolean): QuizResultStoryTimeline =
+    QuizResultStoryTimeline(
+        headingAtMillis = 80L,
+        scoreAtMillis = 200L,
+        breakdownAtMillis = 700L,
+        rewardsAtMillis = 980L,
+        actionsAtMillis = if (hasRewards) 1_280L else 1_060L,
+    )
+
+internal fun quizResultStoryShows(
+    current: QuizResultStoryStage,
+    target: QuizResultStoryStage,
+): Boolean = current.ordinal >= target.ordinal
+
+internal fun quizResultStoryInitialStage(
+    playEntranceSequence: Boolean,
+    reduceMotion: Boolean,
+): QuizResultStoryStage =
+    if (playEntranceSequence && !reduceMotion) QuizResultStoryStage.Arriving
+    else QuizResultStoryStage.Actions
+
+internal fun quizResultStatDelayMillis(index: Int, motionAllowed: Boolean): Int =
+    if (motionAllowed) index.coerceIn(0, 2) * 80 else 0
+
+internal fun quizResultPaceLabel(elapsedMillis: Long, answered: Int): String {
+    if (elapsedMillis <= 0L || answered <= 0) return "—"
+    val averageTenths = (elapsedMillis + answered.toLong() * 50L) /
+        (answered.toLong() * 100L)
+    return "${averageTenths / 10}.${averageTenths % 10}s/q"
+}
+
+internal fun mistakePracticeLabel(mistakeCount: Int): String =
+    if (mistakeCount == 1) "Practice 1 Miss" else "Practice $mistakeCount Misses"
+
+internal enum class QuizResultPrimaryAction { PracticeMisses, ReplayOrHome }
+
+internal data class QuizResultActionHierarchy(
+    val primary: QuizResultPrimaryAction,
+    val showReplayOrHomeAlternative: Boolean,
+    val showSeparateHomeUtility: Boolean,
+)
+
+/** One accent action, one outlined alternative, then quiet Review/Home utilities. */
+internal fun quizResultActionHierarchy(
+    mistakeCount: Int,
+    daily: Boolean,
+    modeLabel: String?,
+): QuizResultActionHierarchy = QuizResultActionHierarchy(
+    primary = if (mistakeCount > 0) {
+        QuizResultPrimaryAction.PracticeMisses
+    } else {
+        QuizResultPrimaryAction.ReplayOrHome
+    },
+    showReplayOrHomeAlternative = mistakeCount > 0,
+    showSeparateHomeUtility = quizResultShowsSeparateHomeAction(daily, modeLabel),
+)
+
+internal fun quizResultEyebrow(daily: Boolean, modeLabel: String?): String = when {
+    daily -> "DAILY LADDER"
+    modeLabel == "Survival" -> "SURVIVAL REPORT"
+    modeLabel == "Sudden Death" -> "SUDDEN DEATH REPORT"
+    modeLabel == "Confidence" -> "CONFIDENCE REPORT"
+    modeLabel == "Category Climb" -> "CATEGORY CLIMB"
+    modeLabel == "Reverse Quiz" -> "REVERSE QUIZ REPORT"
+    modeLabel == "Blitz" -> "60-SECOND REPORT"
+    modeLabel == "Challenge Pack" -> "CURATED PACK REPORT"
+    else -> "FOCUSED QUIZ"
+}
+
+internal fun quizResultHeading(
+    daily: Boolean,
+    modeLabel: String?,
+    difficulty: String,
+    score: Int,
+): String = when {
+    daily -> "Daily Ladder Cleared"
+    modeLabel == "Survival" -> "Run over — you survived $score!"
+    modeLabel == "Sudden Death" -> "One strike. $score cleared."
+    modeLabel == "Confidence" -> "What you knew, revealed"
+    modeLabel == "Category Climb" -> "Specialist tier reached"
+    modeLabel == "Reverse Quiz" -> "You found the questions"
+    modeLabel == "Blitz" -> "Time's up!"
+    modeLabel == "Challenge Pack" -> "Challenge Pack Complete"
+    difficulty == "Practice" -> "Practice Complete"
+    difficulty == "Adaptive" -> "Adaptive Quiz Complete"
+    else -> "Quiz Complete"
+}
+
+internal fun quizResultReturnsHome(daily: Boolean, modeLabel: String?): Boolean =
+    daily || modeLabel !in setOf(
+        "Survival",
+        "Sudden Death",
+        "Confidence",
+        "Category Climb",
+        "Reverse Quiz",
+        "Blitz",
+        "Challenge Pack",
+    )
+
+internal fun quizResultUsesCountHero(modeLabel: String?): Boolean =
+    modeLabel in setOf("Survival", "Sudden Death", "Blitz")
+
+/** Replay-first Results also expose an explicit Home action; gestures are never required. */
+internal fun quizResultShowsSeparateHomeAction(daily: Boolean, modeLabel: String?): Boolean =
+    !quizResultReturnsHome(daily, modeLabel)
+
+internal fun quizResultReturnLabel(daily: Boolean, modeLabel: String?): String = when {
+    quizResultReturnsHome(daily, modeLabel) -> "Back to Home"
+    modeLabel == "Survival" -> "Try Survival Again"
+    modeLabel == "Sudden Death" -> "Risk Another Run"
+    modeLabel == "Confidence" -> "Try Confidence Again"
+    modeLabel == "Category Climb" -> "Climb Again"
+    modeLabel == "Reverse Quiz" -> "Reverse Another Quiz"
+    modeLabel == "Blitz" -> "Run Another Blitz"
+    modeLabel == "Challenge Pack" -> "Replay This Pack"
+    else -> "Back to Home"
+}
 
 @Composable
 fun QuizCompleteScreen(
@@ -52,19 +195,30 @@ fun QuizCompleteScreen(
     totalQuestions: Int,
     timeSpent: String,
     difficulty: String,
+    elapsedMillis: Long = 0L,
     bestPercent: Int = -1,
     isNewRecord: Boolean = false,
+    daily: Boolean = false,
     dailyBonusXp: Int = 0,
+    bossBonusXp: Int = 0,
+    suddenDeathBonusXp: Int = 0,
+    adaptiveFinalDifficulty: String? = null,
+    adaptiveAdjustmentCount: Int = 0,
+    confidenceSummary: ConfidenceRunSummary? = null,
     progressionReward: ProgressionReward? = null,
-    // "Survival" | "Blitz" | null (normal quiz). Adjusts the heading and the
-    // personal-best caption: those modes track a COUNT (longest run / most
-    // correct in 60s) in bestPercent's slot, not a percentage.
+    rivalGhostResult: RivalGhostResult? = null,
+    challengePackResult: ChallengePackResult? = null,
+    mistakeCount: Int = 0,
+    // Special-mode label used by replayable finite, timed, endless, and pack modes.
+    // Only timed/endless modes replace accuracy with a count.
     modeLabel: String? = null,
     /** True only for the first presentation immediately after gameplay ends. */
     playEntranceSequence: Boolean = true,
     /** Consumes the owner-level one-shot before any sound or delay can run. */
     onEntranceSequenceStarted: () -> Unit = {},
     onPlayAnother: () -> Unit,
+    onHomeClick: () -> Unit,
+    onPracticeMistakes: () -> Unit,
     onReviewAnswers: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
@@ -72,62 +226,90 @@ fun QuizCompleteScreen(
     val accuracy = if (totalQuestions > 0) ((score.toFloat() / totalQuestions) * 100).toInt() else 0
     val isSuccess = accuracy >= 50
 
+    val reduceMotion = rememberSystemReduceMotion()
     // Capture this composition's role. The owner consumes the gate as soon as
     // the first effect starts; later recompositions of this same screen must
-    // continue that choreography, while a reconstructed back target starts in
-    // its settled static state.
-    val runEntranceSequence = remember { playEntranceSequence }
-
-    // Staggered visibility states. Review -> Results reconstructs this screen,
-    // so a non-entrance presentation must be complete on its very first frame.
-    var showHeader by remember { mutableStateOf(!runEntranceSequence) }
-    var showCard by remember { mutableStateOf(!runEntranceSequence) }
-    var showStats by remember { mutableStateOf(!runEntranceSequence) }
-    var showButtons by remember { mutableStateOf(!runEntranceSequence) }
+    // continue that story, while a reconstructed back target starts settled.
+    val ownsEntranceSequence = remember { playEntranceSequence }
+    val initialStoryStage = remember {
+        quizResultStoryInitialStage(ownsEntranceSequence, reduceMotion)
+    }
+    val runEntranceSequence = initialStoryStage == QuizResultStoryStage.Arriving
+    val hasRewards = isNewRecord || dailyBonusXp > 0 || bossBonusXp > 0 ||
+        suddenDeathBonusXp > 0 || progressionReward != null
+    val hasAchievementStamp = progressionReward?.unlockedAchievementTitles?.isNotEmpty() == true
+    val timeline = remember(hasRewards) { quizResultStoryTimeline(hasRewards) }
+    var storyStage by remember { mutableStateOf(initialStoryStage) }
     var triggerConfetti by remember { mutableStateOf(false) }
 
-    // Number roll states
+    val showHeader = quizResultStoryShows(storyStage, QuizResultStoryStage.Heading)
+    val showCard = quizResultStoryShows(storyStage, QuizResultStoryStage.Score)
+    val showStats = quizResultStoryShows(storyStage, QuizResultStoryStage.Breakdown)
+    val showRewards = quizResultStoryShows(storyStage, QuizResultStoryStage.Rewards)
+    val showButtons = quizResultStoryShows(storyStage, QuizResultStoryStage.Actions)
+
+    // Score and ring finish their count-up around the time the reward chapter
+    // arrives. A reconstructed or reduced-motion result starts at its real value.
+    val valueAnimationMillis = if (runEntranceSequence) 900 else 0
     val animatedAccuracy by animateIntAsState(
         targetValue = if (showCard) accuracy else 0,
-        animationSpec = tween(1500, easing = FastOutSlowInEasing),
+        animationSpec = tween(valueAnimationMillis, easing = FastOutSlowInEasing),
         label = "accuracy"
     )
-    
     val animatedScore by animateIntAsState(
         targetValue = if (showCard) score else 0,
-        animationSpec = tween(1500, easing = FastOutSlowInEasing),
+        animationSpec = tween(valueAnimationMillis, easing = FastOutSlowInEasing),
         label = "score"
     )
-
-    // Circular progress animation
     val progressAnim by animateFloatAsState(
         targetValue = if (showCard) accuracy.toFloat() / 100f else 0f,
-        animationSpec = tween(1500, easing = FastOutSlowInEasing, delayMillis = 200),
+        animationSpec = tween(
+            durationMillis = valueAnimationMillis,
+            easing = FastOutSlowInEasing,
+            delayMillis = if (runEntranceSequence) 100 else 0,
+        ),
         label = "progress"
     )
 
-    // Orchestrate entrances
     val context = LocalContext.current
     val celebrationStyle = remember { ThemePreferences(context).celebrationStyle }
     LaunchedEffect(Unit) {
-        if (!runEntranceSequence) return@LaunchedEffect
+        if (!ownsEntranceSequence) return@LaunchedEffect
         // Consume first: Results can now be rebuilt for an ordinary or
-        // predictive back preview without replaying any part of this sequence.
+        // predictive back preview without replaying any part of this story.
         onEntranceSequenceStarted()
         Sounds.complete(context) // opt-in, no-op when sounds are disabled
-        delay(100)
-        showHeader = true
-        delay(150)
-        showCard = true
+
+        if (!runEntranceSequence) {
+            // Remove animations makes the complete result available on frame
+            // one, while the user's enabled completion cues remain intact.
+            if (isSuccess) Sounds.celebration(context, celebrationStyle)
+            if (isNewRecord) {
+                if (!hasAchievementStamp) Haptics.light(context)
+                Sounds.record(context)
+            }
+            return@LaunchedEffect
+        }
+
+        delay(timeline.headingAtMillis)
+        storyStage = QuizResultStoryStage.Heading
+        delay(timeline.scoreAtMillis - timeline.headingAtMillis)
+        storyStage = QuizResultStoryStage.Score
         if (isSuccess) {
             triggerConfetti = true
             // Per-variant cue queued after the completion arpeggio (opt-in).
             Sounds.celebration(context, celebrationStyle)
         }
-        delay(200)
-        showStats = true
-        delay(200)
-        showButtons = true
+        delay(timeline.breakdownAtMillis - timeline.scoreAtMillis)
+        storyStage = QuizResultStoryStage.Breakdown
+        delay(timeline.rewardsAtMillis - timeline.breakdownAtMillis)
+        storyStage = QuizResultStoryStage.Rewards
+        if (isNewRecord) {
+            if (!hasAchievementStamp) Haptics.light(context)
+            Sounds.record(context)
+        }
+        delay(timeline.actionsAtMillis - timeline.rewardsAtMillis)
+        storyStage = QuizResultStoryStage.Actions
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -167,11 +349,7 @@ fun QuizCompleteScreen(
                 ) {
                     Column {
                         Text(
-                            text = when (modeLabel) {
-                                "Survival" -> "SURVIVAL REPORT"
-                                "Blitz" -> "60-SECOND REPORT"
-                                else -> "FOCUSED QUIZ"
-                            },
+                            text = quizResultEyebrow(daily = daily, modeLabel = modeLabel),
                             style = MaterialTheme.typography.labelSmall,
                             color = NazoPrimary,
                             fontWeight = FontWeight.Bold,
@@ -179,11 +357,12 @@ fun QuizCompleteScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = when (modeLabel) {
-                                "Survival" -> "Run over — you survived $score!"
-                                "Blitz" -> "Time's up!"
-                                else -> if (difficulty == "Practice") "Practice Complete" else "Quiz Complete"
-                            },
+                            text = quizResultHeading(
+                                daily = daily,
+                                modeLabel = modeLabel,
+                                difficulty = difficulty,
+                                score = score,
+                            ),
                             style = MaterialTheme.typography.headlineMedium,
                             color = NazoTextPrimary,
                             fontWeight = FontWeight.Bold
@@ -210,79 +389,125 @@ fun QuizCompleteScreen(
                         progressAnim = progressAnim,
                         isSuccess = isSuccess,
                         modeLabel = modeLabel,
+                        confidenceSummary = confidenceSummary,
+                        motionAllowed = !reduceMotion,
                     )
                 }
 
-                // Personal best (Phase 4): the record badge pops in with a bouncy
-                // scale once the card has landed; otherwise a quiet caption shows
-                // the standing best for this difficulty.
-                if (isNewRecord || bestPercent >= 0) {
-                    Spacer(Modifier.height(14.dp))
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        if (isNewRecord) {
-                            NewRecordBadge(animateEntrance = runEntranceSequence)
-                        } else {
-                            Text(
-                                text = when (modeLabel) {
-                                    "Survival" -> "Longest run: $bestPercent correct"
-                                    "Blitz" -> "Best blitz: $bestPercent correct"
-                                    else -> "Personal best on $difficulty: $bestPercent%"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = NazoTextSecondary
-                            )
+                // A standing best is context for the score chapter. A newly
+                // earned record joins XP and bonuses in the later reward chapter.
+                if (!isNewRecord && bestPercent >= 0) {
+                    AnimatedVisibility(
+                        visible = showCard,
+                        enter = fadeIn(tween(180)),
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(14.dp))
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = when {
+                                        daily -> "Best Daily ladder: $bestPercent%"
+                                        modeLabel == "Survival" -> "Longest run: $bestPercent correct"
+                                        modeLabel == "Sudden Death" ->
+                                            "Best clean streak: $bestPercent correct"
+                                        modeLabel == "Confidence" ->
+                                            "Best Confidence accuracy: $bestPercent%"
+                                        modeLabel == "Category Climb" ->
+                                            "Best Category Climb accuracy: $bestPercent%"
+                                        modeLabel == "Reverse Quiz" ->
+                                            "Best Reverse Quiz accuracy: $bestPercent%"
+                                        modeLabel == "Blitz" -> "Best blitz: $bestPercent correct"
+                                        modeLabel == "Challenge Pack" -> "Previous pack best: $bestPercent%"
+                                        else -> "Personal best on $difficulty: $bestPercent%"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NazoTextSecondary
+                                )
+                            }
                         }
                     }
-                }
-
-                // Daily-challenge bonus (Phase 5): pops in a beat after the
-                // record badge so the celebrations read as a sequence.
-                if (dailyBonusXp > 0) {
-                    Spacer(Modifier.height(10.dp))
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        DailyBonusChip(
-                            bonusXp = dailyBonusXp,
-                            animateEntrance = runEntranceSequence,
-                        )
-                    }
-                }
-
-                progressionReward?.let { reward ->
-                    Spacer(Modifier.height(12.dp))
-                    ProgressionRewardBanner(
-                        reward = reward,
-                        animateEntrance = runEntranceSequence,
-                    )
                 }
 
                     },
                     stats = {
-                // Stats Row
-                AnimatedVisibility(
+                ResultBreakdownChapter(
                     visible = showStats,
-                    enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)) { 100 } + fadeIn()
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    motionAllowed = runEntranceSequence,
+                    modeLabel = modeLabel,
+                    totalQuestions = totalQuestions,
+                    score = score,
+                    timeSpent = timeSpent,
+                    elapsedMillis = elapsedMillis,
+                    accuracy = accuracy,
+                    difficulty = difficulty,
+                    daily = daily,
+                )
+
+                if (daily) {
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedVisibility(
+                        visible = showStats,
+                        enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
                     ) {
-                        when (modeLabel) {
-                            "Blitz" -> {
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.Timer, title = "Window", value = "60 sec")
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.Bolt, title = "Correct", value = "$score")
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.Speed, title = "Answered", value = "$totalQuestions")
-                            }
-                            "Survival" -> {
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.Timer, title = "Run time", value = timeSpent)
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.LocalFireDepartment, title = "Survived", value = "$score")
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.TrackChanges, title = "Accuracy", value = "$accuracy%")
-                            }
-                            else -> {
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.Timer, title = "Time", value = timeSpent)
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.TrackChanges, title = "Accuracy", value = "$accuracy%")
-                                StatCard(modifier = Modifier.weight(1f), icon = Icons.Outlined.Speed, title = "Difficulty", value = difficulty)
-                            }
-                        }
+                        DailyLadderClearCard()
+                    }
+                } else if (adaptiveFinalDifficulty != null) {
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedVisibility(
+                        visible = showStats,
+                        enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
+                    ) {
+                        AdaptiveResultCard(
+                            finalDifficulty = adaptiveFinalDifficulty,
+                            adjustmentCount = adaptiveAdjustmentCount,
+                        )
+                    }
+                } else if (confidenceSummary != null) {
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedVisibility(
+                        visible = showStats,
+                        enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
+                    ) {
+                        ConfidenceResultCard(summary = confidenceSummary)
+                    }
+                }
+
+                challengePackResult?.let { result ->
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedVisibility(
+                        visible = showStats,
+                        enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
+                    ) {
+                        ChallengePackResultCard(result = result)
+                    }
+                }
+
+                rivalGhostResult?.let { result ->
+                    Spacer(Modifier.height(16.dp))
+                    AnimatedVisibility(
+                        visible = showStats,
+                        enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
+                    ) {
+                        FriendlyRivalResultCard(result = result)
+                    }
+                }
+
+                if (hasRewards) {
+                    Spacer(Modifier.height(20.dp))
+                    AnimatedVisibility(
+                        visible = showRewards,
+                        enter = slideInVertically(
+                            animationSpec = tween(240, easing = FastOutSlowInEasing),
+                        ) { height -> height / 4 } + fadeIn(tween(180)),
+                    ) {
+                        ResultRewardsChapter(
+                            isNewRecord = isNewRecord,
+                            dailyBonusXp = dailyBonusXp,
+                            bossBonusXp = bossBonusXp,
+                            suddenDeathBonusXp = suddenDeathBonusXp,
+                            progressionReward = progressionReward,
+                            animateEntrance = ownsEntranceSequence,
+                        )
                     }
                 }
 
@@ -294,81 +519,128 @@ fun QuizCompleteScreen(
                     enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)) { 100 } + fadeIn()
                 ) {
                     Column {
-                        NazoPrimaryButton(
-                            onClick = onPlayAnother,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                        ) {
-                            Icon(Icons.Filled.Replay, contentDescription = null, tint = NazoOnPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = when (modeLabel) {
-                                    "Survival" -> "Try Survival Again"
-                                    "Blitz" -> "Run Another Blitz"
-                                    else -> "Play Another Quiz"
+                        val actionHierarchy = quizResultActionHierarchy(
+                            mistakeCount = mistakeCount,
+                            daily = daily,
+                            modeLabel = modeLabel,
+                        )
+                        val returnsHome = quizResultReturnsHome(daily, modeLabel)
+                        val playAgainLabel = quizResultReturnLabel(
+                            daily = daily,
+                            modeLabel = modeLabel,
+                        )
+                        val playAgainIcon = if (returnsHome) {
+                            Icons.Outlined.Home
+                        } else {
+                            Icons.Filled.Replay
+                        }
+                        if (actionHierarchy.primary == QuizResultPrimaryAction.PracticeMisses) {
+                            // Practice the exact misses first. A true replay stays
+                            // visibly stronger than quiet navigation utilities.
+                            NazoPrimaryButton(
+                                onClick = {
+                                    Haptics.light(context)
+                                    onPracticeMistakes()
                                 },
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        NazoSecondaryButton(
-                            onClick = onReviewAnswers,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            // Solid bed: a control is an island the celebration
-                            // can never show through. Keep it on the animated
-                            // surface so fill and edge morph together.
-                            containerColor = NazoBackground,
-                            muted = true,
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.FactCheck, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Review Answers & Explanations", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        // Share the run as a themed image card (system share sheet).
-                        NazoSecondaryButton(
-                            onClick = {
-                                Haptics.light(context)
-                                ShareResultCard.share(
-                                    context = context,
-                                    heading = when (modeLabel) {
-                                        "Survival" -> "Survival Run"
-                                        "Blitz" -> "60-Second Blitz"
-                                        else -> "Quiz Complete"
-                                    },
-                                    headline = if (modeLabel != null) "$score" else "$accuracy%",
-                                    headlineCaption = if (modeLabel != null) "correct" else "accuracy",
-                                    stats = listOf(
-                                        "Score" to "$score / $totalQuestions",
-                                        "Difficulty" to difficulty,
-                                        "Time" to timeSpent,
-                                    ),
-                                    background = NazoBackground,
-                                    surface = NazoSurface,
-                                    primary = NazoPrimary,
-                                    onPrimary = NazoOnPrimary,
-                                    textPrimary = NazoTextPrimary,
-                                    textSecondary = NazoTextSecondary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.School,
+                                    contentDescription = null,
+                                    tint = NazoOnPrimary,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            containerColor = NazoBackground,
-                            muted = true,
-                        ) {
-                            Icon(Icons.Outlined.Share, contentDescription = null, tint = NazoTextPrimary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Share Result", color = NazoTextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = mistakePracticeLabel(mistakeCount),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        } else {
+                            NazoPrimaryButton(
+                                onClick = {
+                                    Haptics.light(context)
+                                    onPlayAnother()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                            ) {
+                                Icon(
+                                    playAgainIcon,
+                                    contentDescription = null,
+                                    tint = NazoOnPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = playAgainLabel,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
+
+                        if (actionHierarchy.showReplayOrHomeAlternative) {
+                            val alternativeColor = if (returnsHome) NazoTextPrimary else NazoPrimary
+                            Spacer(Modifier.height(12.dp))
+                            NazoSecondaryButton(
+                                onClick = {
+                                    Haptics.light(context)
+                                    onPlayAnother()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                                containerColor = NazoBackground,
+                                // Replay is an accent outline; Home stays quiet.
+                                muted = returnsHome,
+                            ) {
+                                Icon(
+                                    playAgainIcon,
+                                    contentDescription = null,
+                                    tint = alternativeColor,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = playAgainLabel,
+                                    color = alternativeColor,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        ResultUtilityActions(
+                            onReviewAnswers = onReviewAnswers,
+                            onHomeClick = if (actionHierarchy.showSeparateHomeUtility) {
+                                onHomeClick
+                            } else {
+                                null
+                            },
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        ShareResultButton(
+                            content = ShareResultCardContent.quiz(
+                                score = score,
+                                totalQuestions = totalQuestions,
+                                elapsedMillis = elapsedMillis,
+                                difficulty = difficulty,
+                                daily = daily,
+                                modeLabel = modeLabel,
+                                adaptiveFinalDifficulty = adaptiveFinalDifficulty,
+                                confidenceSummary = confidenceSummary,
+                                isNewRecord = isNewRecord,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                     },
@@ -379,15 +651,295 @@ fun QuizCompleteScreen(
     }
 }
 
+private data class ResultStat(
+    val icon: ImageVector,
+    val title: String,
+    val value: String,
+)
+
+@Composable
+private fun ResultBreakdownChapter(
+    visible: Boolean,
+    motionAllowed: Boolean,
+    modeLabel: String?,
+    totalQuestions: Int,
+    score: Int,
+    timeSpent: String,
+    elapsedMillis: Long,
+    accuracy: Int,
+    difficulty: String,
+    daily: Boolean,
+) {
+    val pace = quizResultPaceLabel(elapsedMillis, totalQuestions)
+    val stats = when (modeLabel) {
+        "Blitz" -> listOf(
+            ResultStat(Icons.Outlined.Timer, "Window", "60 sec"),
+            ResultStat(Icons.Outlined.TrackChanges, "Accuracy", "$accuracy%"),
+            ResultStat(Icons.Outlined.Speed, "Avg pace", pace),
+        )
+        "Survival" -> listOf(
+            ResultStat(Icons.Outlined.Timer, "Run time", timeSpent),
+            ResultStat(Icons.Outlined.TrackChanges, "Accuracy", "$accuracy%"),
+            ResultStat(Icons.Outlined.Speed, "Avg pace", pace),
+        )
+        "Sudden Death" -> listOf(
+            ResultStat(Icons.Outlined.Timer, "Run time", timeSpent),
+            ResultStat(Icons.Outlined.Whatshot, "Clean streak", "$score"),
+            ResultStat(Icons.Outlined.Speed, "Avg pace", pace),
+        )
+        else -> listOf(
+            ResultStat(Icons.Outlined.Timer, "Time", timeSpent),
+            ResultStat(Icons.Outlined.TrackChanges, "Accuracy", "$accuracy%"),
+            ResultStat(Icons.Outlined.Speed, "Avg pace", pace),
+        )
+    }
+
+    Column {
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(tween(if (motionAllowed) 180 else 1)),
+        ) {
+            Text(
+                text = when {
+                    daily -> "LADDER BREAKDOWN • 3 STAGES"
+                    modeLabel == "Category Climb" -> "CLIMB BREAKDOWN • 4 TIERS"
+                    modeLabel == "Reverse Quiz" -> "ANSWER-FIRST BREAKDOWN • ${difficulty.uppercase()}"
+                    else -> "RUN BREAKDOWN • ${difficulty.uppercase()}"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoTextSecondary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            stats.forEachIndexed { index, stat ->
+                Box(modifier = Modifier.weight(1f)) {
+                    val revealDelay = quizResultStatDelayMillis(index, motionAllowed)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = visible,
+                        enter = fadeIn(
+                            tween(
+                                durationMillis = if (motionAllowed) 200 else 1,
+                                delayMillis = revealDelay,
+                            )
+                        ) + slideInVertically(
+                            animationSpec = tween(
+                                durationMillis = if (motionAllowed) 240 else 1,
+                                delayMillis = revealDelay,
+                                easing = FastOutSlowInEasing,
+                            )
+                        ) { height -> height / 4 },
+                    ) {
+                        StatCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            icon = stat.icon,
+                            title = stat.title,
+                            value = stat.value,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdaptiveResultCard(
+    finalDifficulty: String,
+    adjustmentCount: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(NazoPrimary.copy(alpha = 0.09f))
+            .border(1.dp, NazoPrimary.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(NazoPrimary.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "ADAPTIVE CALIBRATION",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+            )
+            Text(
+                text = "Final target: $finalDifficulty · $adjustmentCount " +
+                    if (adjustmentCount == 1) "adjustment" else "adjustments",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Accuracy, pace, hints, and misses shaped the route.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfidenceResultCard(summary: ConfidenceRunSummary) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(NazoPrimary.copy(alpha = 0.09f))
+            .border(1.dp, NazoPrimary.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Outlined.PsychologyAlt,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "KNOWLEDGE SIGNAL",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                )
+                Text(
+                    text = summary.calibration.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.knownAnswers,
+                label = "KNOWN",
+            )
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.uncertainCorrect,
+                label = "UNCERTAIN CORRECT",
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.acknowledgedGaps,
+                label = "ACKNOWLEDGED GAPS",
+            )
+            ConfidenceSummaryMetric(
+                modifier = Modifier.weight(1f),
+                value = summary.misconceptions,
+                label = "MISCONCEPTIONS",
+            )
+        }
+        if (summary.assistedAnswers > 0) {
+            Spacer(Modifier.height(9.dp))
+            Text(
+                text = "${summary.assistedAnswers} assisted " +
+                    (if (summary.assistedAnswers == 1) {
+                        "rating carried less mastery weight."
+                    } else {
+                        "ratings carried less mastery weight."
+                    }),
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConfidenceSummaryMetric(
+    modifier: Modifier,
+    value: Int,
+    label: String,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(13.dp))
+            .background(NazoSurface)
+            .padding(horizontal = 7.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = "$value",
+            style = MaterialTheme.typography.titleMedium,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ResultRewardsChapter(
+    isNewRecord: Boolean,
+    dailyBonusXp: Int,
+    bossBonusXp: Int,
+    suddenDeathBonusXp: Int,
+    progressionReward: ProgressionReward?,
+    animateEntrance: Boolean,
+) {
+    RewardConstellation(
+        reward = progressionReward,
+        animateEntrance = animateEntrance,
+        isNewRecord = isNewRecord,
+        dailyBonusXp = dailyBonusXp,
+        bossBonusXp = bossBonusXp,
+        suddenDeathBonusXp = suddenDeathBonusXp,
+    )
+}
+
 /**
  * Results layout.
  *
- * Portrait is the original stack: ring, record badge, stats row, buttons.
+ * Portrait tells the story top-to-bottom: score, breakdown, rewards, actions.
  *
- * Landscape puts the score ring (with the record badge and daily bonus beneath
- * it, inside the same pane) on the left, and the three stat cards plus the
- * action buttons on the right — so nothing is stretched and the whole result is
- * visible without scrolling on most devices.
+ * Landscape keeps the score chapter on the left and the breakdown, rewards,
+ * and actions on the right, so nothing is stretched and the full sequence
+ * remains readable without one extra-wide card.
  */
 @Composable
 private fun TwoPaneResults(
@@ -436,24 +988,56 @@ private fun ScoreCardContent(
     progressAnim: Float,
     isSuccess: Boolean,
     modeLabel: String?,
+    confidenceSummary: ConfidenceRunSummary?,
+    motionAllowed: Boolean,
 ) {
-    // Continuous floating animation for trophy (scoped here so it doesn't recompose the whole screen)
-    val floatInfinite = rememberInfiniteTransition(label = "float")
-    val floatOffset by floatInfinite.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "float"
-    )
+    // Keep the trophy alive after the story settles, but do not start an
+    // infinite animation clock when Android Remove animations is enabled.
+    val floatOffset = if (motionAllowed) {
+        val floatInfinite = rememberInfiniteTransition(label = "float")
+        val animatedOffset by floatInfinite.animateFloat(
+            initialValue = -6f,
+            targetValue = 6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "float"
+        )
+        animatedOffset
+    } else {
+        0f
+    }
 
     val message = when (modeLabel) {
         "Survival" -> when {
             score >= 15 -> "A formidable endurance run — you kept the pressure under control."
             score >= 7 -> "You held the line. One more run could push the record further."
             else -> "Three lives go quickly — steady reads will carry the next run farther."
+        }
+        "Sudden Death" -> when {
+            score >= 10 -> "Untouchable. Ten clean clears under one-strike pressure."
+            score >= 5 -> "You walked the edge and kept a disciplined streak alive."
+            else -> "One miss ends everything. Read cleanly and risk another run."
+        }
+        "Confidence" -> when {
+            (confidenceSummary?.misconceptions ?: 0) > 0 ->
+                "A confident miss is useful evidence — review the explanation and recalibrate."
+            (confidenceSummary?.uncertainCorrect ?: 0) > 0 ->
+                "You knew more than it felt like. Those uncertain clears are worth reinforcing."
+            (confidenceSummary?.acknowledgedGaps ?: 0) > 0 ->
+                "You spotted a real gap before the reveal. Use the explanation to close it."
+            else -> "Your confidence and correctness moved together cleanly."
+        }
+        "Category Climb" -> when {
+            accuracy >= 90 -> "You owned the theme from familiar ground to its deepest specialist tier."
+            accuracy >= 70 -> "Strong climb — the specialist tier exposed only a few gaps."
+            else -> "You reached the summit. Review the deep cuts, then climb this theme again."
+        }
+        "Reverse Quiz" -> when {
+            accuracy >= 90 -> "You recognized the question hiding behind nearly every answer."
+            accuracy >= 70 -> "Strong reversal — the answers still led you back to the right prompts."
+            else -> "A new angle changes familiar facts. Review the pairings and reverse it again."
         }
         "Blitz" -> when {
             score >= 12 -> "Fast and accurate — you found a strong rhythm against the clock."
@@ -470,6 +1054,10 @@ private fun ScoreCardContent(
 
     val icon = when (modeLabel) {
         "Survival" -> Icons.Outlined.LocalFireDepartment
+        "Sudden Death" -> Icons.Outlined.HeartBroken
+        "Confidence" -> Icons.Outlined.PsychologyAlt
+        "Category Climb" -> Icons.Outlined.TrendingUp
+        "Reverse Quiz" -> Icons.Outlined.SwapHoriz
         "Blitz" -> Icons.Outlined.Bolt
         else -> if (isSuccess) Icons.Outlined.EmojiEvents else Icons.Outlined.FitnessCenter
     }
@@ -554,7 +1142,7 @@ private fun ScoreCardContent(
         // COUNT for Survival/Blitz, matching their heading, record captions
         // and share card.
         Text(
-            text = if (modeLabel != null) "$animatedScore" else "$animatedAccuracy%",
+            text = if (quizResultUsesCountHero(modeLabel)) "$animatedScore" else "$animatedAccuracy%",
             style = MaterialTheme.typography.displayMedium.copy(fontSize = 56.sp),
             color = NazoPrimary,
             fontWeight = FontWeight.ExtraBold
@@ -562,6 +1150,7 @@ private fun ScoreCardContent(
         Text(
             text = when (modeLabel) {
                 "Survival" -> "QUESTIONS SURVIVED"
+                "Sudden Death" -> "CLEAN ANSWERS"
                 "Blitz" -> "CORRECT IN 60 SECONDS"
                 else -> "ACCURACY"
             },
@@ -579,6 +1168,7 @@ private fun ScoreCardContent(
             Text(
                 text = when (modeLabel) {
                     "Survival" -> "$animatedAccuracy% accuracy • $totalQuestions faced"
+                    "Sudden Death" -> "$score streak • 2× answer XP"
                     "Blitz" -> "$totalQuestions answered • $animatedAccuracy% accuracy"
                     else -> "$animatedScore / $totalQuestions Correct"
                 },

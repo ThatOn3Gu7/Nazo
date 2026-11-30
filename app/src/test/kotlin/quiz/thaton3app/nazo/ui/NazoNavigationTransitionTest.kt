@@ -105,6 +105,72 @@ class NazoNavigationTransitionTest {
     }
 
     @Test
+    fun predictiveBackCueNamesTheDestinationBeingRevealed() {
+        assertEquals("Home", Screen.Home.predictiveBackTitle())
+        assertEquals("Play Library", Screen.PlayLibrary.predictiveBackTitle())
+        assertEquals("Settings", Screen.Settings.predictiveBackTitle())
+        assertEquals("Results", Screen.Results.predictiveBackTitle())
+        assertEquals("Answer Review", Screen.Review.predictiveBackTitle())
+
+        val cue = predictiveBackDestinationCue(
+            target = Screen.Home,
+            progress = 1f,
+            gestureInProgress = true,
+        )
+        requireNotNull(cue)
+        assertEquals("Back to Home", cue.label)
+        assertEquals(1f, cue.alpha, 0f)
+        assertEquals(1f, cue.scale, 0f)
+    }
+
+    @Test
+    fun predictiveBackCueOnlyMaterializesDuringAnActivePreview() {
+        assertEquals(
+            null,
+            predictiveBackDestinationCue(
+                target = null,
+                progress = 0.5f,
+                gestureInProgress = true,
+            ),
+        )
+        assertEquals(
+            null,
+            predictiveBackDestinationCue(
+                target = Screen.Home,
+                progress = 0.5f,
+                gestureInProgress = false,
+            ),
+        )
+
+        val starting = requireNotNull(
+            predictiveBackDestinationCue(
+                target = Screen.Home,
+                progress = 0f,
+                gestureInProgress = true,
+            )
+        )
+        val revealed = requireNotNull(
+            predictiveBackDestinationCue(
+                target = Screen.Home,
+                progress = 0.22f,
+                gestureInProgress = true,
+            )
+        )
+        val clamped = requireNotNull(
+            predictiveBackDestinationCue(
+                target = Screen.Home,
+                progress = 2f,
+                gestureInProgress = true,
+            )
+        )
+        assertEquals(0f, starting.alpha, 0f)
+        assertEquals(0.96f, starting.scale, 0f)
+        assertEquals(1f, revealed.alpha, 0f)
+        assertEquals(1f, revealed.scale, 0f)
+        assertEquals(revealed, clamped)
+    }
+
+    @Test
     fun settingsRotationTransfersOnlyAReachableScrollOffset() {
         assertEquals(640, settingsScrollTransferOffset(outgoingValue = 640, incomingMaxValue = 900))
         assertEquals(420, settingsScrollTransferOffset(outgoingValue = 640, incomingMaxValue = 420))
@@ -134,6 +200,7 @@ class NazoNavigationTransitionTest {
         val startedAt = 10_000L
         val finishedAt = 75_999L
 
+        assertEquals(65_999L, quizElapsedMillis(startedAt, finishedAt))
         assertEquals("1m 5s", formatQuizElapsed(startedAt, finishedAt))
         // Predictive-back progress may recompose Results long after this point,
         // but there is deliberately no current-clock input to advance the label.
@@ -143,6 +210,7 @@ class NazoNavigationTransitionTest {
         assertEquals("0m 0s", formatQuizElapsed(finishedAt, startedAt))
         // A process-restored run contributes its checkpointed prefix exactly
         // once, then continues on the new monotonic span.
+        assertEquals(95_999L, quizElapsedMillis(startedAt, finishedAt, 30_000L))
         assertEquals("1m 35s", formatQuizElapsed(startedAt, finishedAt, 30_000L))
     }
 }

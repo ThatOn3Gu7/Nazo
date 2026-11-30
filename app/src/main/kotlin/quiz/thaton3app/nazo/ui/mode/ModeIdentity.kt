@@ -1,12 +1,55 @@
 package quiz.thaton3app.nazo.ui.mode
 
-/** The five play experiences exposed from Home. */
-enum class NazoMode(val label: String) {
-    QUIZ("Quiz"),
-    GUESSING("Guessing Game"),
-    SURVIVAL("Survival"),
-    BLITZ("Blitz"),
-    VERSUS("Versus"),
+/** The play experiences exposed from Home, each with one launch-capability contract. */
+enum class NazoMode(
+    val label: String,
+    val offlineCapability: OfflineCapability,
+) {
+    QUIZ(
+        "Quiz",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    CATEGORY_CLIMB(
+        "Category Climb",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    REVERSE_QUIZ(
+        "Reverse Quiz",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    GUESSING(
+        "Guessing Game",
+        OfflineCapability(null, OnlineProviderPolicy.Required),
+    ),
+    SURVIVAL(
+        "Survival",
+        OfflineCapability(
+            LocalPlaySource.BuiltInQuestionBank,
+            OnlineProviderPolicy.PreferAiWithLocalFallback,
+        ),
+    ),
+    SUDDEN_DEATH(
+        "Sudden Death",
+        OfflineCapability(
+            LocalPlaySource.BuiltInQuestionBank,
+            OnlineProviderPolicy.PreferAiWithLocalFallback,
+        ),
+    ),
+    CONFIDENCE(
+        "Confidence",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.Required),
+    ),
+    BLITZ(
+        "Blitz",
+        OfflineCapability(LocalPlaySource.BuiltInQuestionBank, OnlineProviderPolicy.AlwaysLocal),
+    ),
+    VERSUS(
+        "Versus",
+        OfflineCapability(
+            LocalPlaySource.BuiltInQuestionBank,
+            OnlineProviderPolicy.PreferAiWithLocalFallback,
+        ),
+    ),
 }
 
 /**
@@ -30,6 +73,18 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
         description = "Polished questions, clear progress, and time to think.",
         cues = listOf("Clear progress", "Explanations"),
     )
+    NazoMode.CATEGORY_CLIMB -> ModeIdentitySpec(
+        eyebrow = "BROAD TO SPECIALIST",
+        headline = "Climb four tiers of one theme",
+        description = "Start with familiar facts, then rise into deep specialist knowledge.",
+        cues = listOf("4 themed tiers", "Rising depth"),
+    )
+    NazoMode.REVERSE_QUIZ -> ModeIdentitySpec(
+        eyebrow = "ANSWER FIRST",
+        headline = "Find the question behind the clue",
+        description = "See a known answer, then choose the question it correctly solves.",
+        cues = listOf("Answer → question", "New perspective"),
+    )
     NazoMode.GUESSING -> ModeIdentitySpec(
         eyebrow = "MYSTERY REVEAL",
         headline = "Watch the clue come into focus",
@@ -41,6 +96,18 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
         headline = "Protect three lives and keep going",
         description = "The pressure rises with every life you lose.",
         cues = listOf("3 lives", "Endless run"),
+    )
+    NazoMode.SUDDEN_DEATH -> ModeIdentitySpec(
+        eyebrow = "NO SECOND CHANCES",
+        headline = "One mistake ends everything",
+        description = "Build the longest clean streak with no hints and earn double answer XP.",
+        cues = listOf("1 life", "2× answer XP"),
+    )
+    NazoMode.CONFIDENCE -> ModeIdentitySpec(
+        eyebrow = "KNOW WHAT YOU KNOW",
+        headline = "Answer, rate, then reveal",
+        description = "Separate solid knowledge from lucky guesses and confident misconceptions.",
+        cues = listOf("3 confidence levels", "Smarter mastery"),
     )
     NazoMode.BLITZ -> ModeIdentitySpec(
         eyebrow = "60-SECOND SPRINT",
@@ -59,6 +126,8 @@ fun modeIdentitySpec(mode: NazoMode): ModeIdentitySpec = when (mode) {
 enum class GameplayPresentation {
     QUIZ,
     SURVIVAL,
+    SUDDEN_DEATH,
+    CONFIDENCE,
     BLITZ,
     VERSUS,
 }
@@ -68,8 +137,12 @@ fun gameplayPresentation(
     endless: Boolean,
     blitz: Boolean,
     playerLabel: String?,
+    suddenDeath: Boolean = false,
+    confidence: Boolean = false,
 ): GameplayPresentation = when {
     blitz -> GameplayPresentation.BLITZ
+    suddenDeath -> GameplayPresentation.SUDDEN_DEATH
+    confidence -> GameplayPresentation.CONFIDENCE
     endless -> GameplayPresentation.SURVIVAL
     playerLabel != null -> GameplayPresentation.VERSUS
     else -> GameplayPresentation.QUIZ
@@ -130,12 +203,18 @@ fun mysteryRevealStage(remainingFraction: Float, revealed: Boolean = false): Mys
     }
 }
 
-fun questionTransitionDurationMs(presentation: GameplayPresentation): Int =
-    if (presentation == GameplayPresentation.BLITZ) 180 else 300
+fun questionTransitionDurationMs(presentation: GameplayPresentation): Int = when (presentation) {
+    GameplayPresentation.BLITZ -> 180
+    GameplayPresentation.SUDDEN_DEATH -> 220
+    GameplayPresentation.CONFIDENCE -> 280
+    else -> 300
+}
 
 fun questionTransitionSlideFraction(presentation: GameplayPresentation): Float = when (presentation) {
     GameplayPresentation.QUIZ -> 0.08f
     GameplayPresentation.SURVIVAL -> 0.08f
+    GameplayPresentation.SUDDEN_DEATH -> 0.11f
+    GameplayPresentation.CONFIDENCE -> 0.07f
     GameplayPresentation.BLITZ -> 0.14f
     GameplayPresentation.VERSUS -> 0.06f
 }

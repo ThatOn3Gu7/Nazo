@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MilitaryTech
@@ -81,7 +82,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
  * personal-best records, and Daily completion counts. The combo tiers use the
  * single best-combo field folded into QuizStats when a quiz is recorded; badge
  * unlocks themselves are still never persisted separately. Locked badges
- * expose progress toward unlocking.
+ * expose exact progress only when [Achievement.progressPreviewSafe] permits it.
  */
 data class Achievement(
     val id: String,
@@ -91,7 +92,29 @@ data class Achievement(
     val unlocked: Boolean,
     val progress: Float,
     val progressText: String,
+    /** False only when an exact locked count would reveal a deliberately hidden condition. */
+    val progressPreviewSafe: Boolean = true,
 )
+
+/**
+ * Picks the nearest locked, non-spoiler badge while keeping catalog order as
+ * the deterministic tie-breaker. Unlocked and deliberately hidden goals never
+ * occupy the preview slot.
+ */
+internal fun nextAchievementProgressPreview(achievements: List<Achievement>): Achievement? {
+    var closest: Achievement? = null
+    achievements.forEach { achievement ->
+        if (
+            !achievement.unlocked &&
+            achievement.progressPreviewSafe &&
+            achievement.progress.coerceIn(0f, 1f) >
+            (closest?.progress?.coerceIn(0f, 1f) ?: -1f)
+        ) {
+            closest = achievement
+        }
+    }
+    return closest
+}
 
 object AchievementEngine {
 
@@ -99,6 +122,7 @@ object AchievementEngine {
         stats: QuizStats,
         hasPerfectQuiz: Boolean,
         dailiesCompleted: Int,
+        suddenDeathBest: Int = -1,
     ): List<Achievement> {
         fun frac(cur: Int, target: Int) = (cur.toFloat() / target).coerceIn(0f, 1f)
         val games = stats.totalQuizzes
@@ -110,10 +134,17 @@ object AchievementEngine {
         val sharpReady = answered >= 20
         val best = stats.bestStreakDays
         val bestCombo = stats.bestCorrectCombo
+        val suddenStreak = suddenDeathBest.coerceAtLeast(0)
         return listOf(
             Achievement(
                 "first_game", "First Steps", "Finish your first game in any mode.",
                 Icons.Filled.TaskAlt, games >= 1, frac(games, 1), "$games / 1 game",
+            ),
+            Achievement(
+                "sudden_first", "No Second Chances", "Finish your first Sudden Death run.",
+                Icons.Filled.HeartBroken, suddenDeathBest >= 0,
+                if (suddenDeathBest >= 0) 1f else 0f,
+                if (suddenDeathBest >= 0) "Run completed" else "No run yet",
             ),
             Achievement(
                 "combo_3", "Combo Spark", "Get 3 correct answers in a row in one quiz run.",
@@ -151,6 +182,11 @@ object AchievementEngine {
                 Icons.Filled.Star, bestCombo >= 5, frac(bestCombo, 5), "$bestCombo / 5 combo",
             ),
             Achievement(
+                "sudden_5", "Walking the Edge", "Reach a 5-answer Sudden Death streak.",
+                Icons.Filled.Whatshot, suddenStreak >= 5,
+                frac(suddenStreak, 5), "$suddenStreak / 5 streak",
+            ),
+            Achievement(
                 "elite", "Elite Challenger", "Finish a game on Hard or Otaku Master.",
                 Icons.Filled.School, elitePlays >= 1, frac(elitePlays, 1), "$elitePlays / 1 game",
             ),
@@ -176,6 +212,11 @@ object AchievementEngine {
             Achievement(
                 "combo_10", "Unbroken Ten", "Get 10 correct answers in a row in one quiz run.",
                 Icons.Filled.Bolt, bestCombo >= 10, frac(bestCombo, 10), "$bestCombo / 10 combo",
+            ),
+            Achievement(
+                "sudden_10", "Untouchable", "Reach a 10-answer Sudden Death streak.",
+                Icons.Filled.WorkspacePremium, suddenStreak >= 10,
+                frac(suddenStreak, 10), "$suddenStreak / 10 streak",
             ),
             Achievement(
                 "hundred_games", "Nazo Veteran", "Finish 100 games across Nazo's solo modes.",
@@ -221,6 +262,7 @@ fun AchievementsCard(
     val context = LocalContext.current
     var selectedId by remember { mutableStateOf<String?>(null) }
     val unlockedCount = achievements.count { it.unlocked }
+    val nextProgressPreview = nextAchievementProgressPreview(achievements)
     val badgeScroll = rememberScrollState()
 
     Column(
@@ -264,6 +306,17 @@ fun AchievementsCard(
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
+        }
+
+        nextProgressPreview?.let { achievement ->
+            Spacer(Modifier.height(14.dp))
+            AchievementProgressPreviewCard(
+                achievement = achievement,
+                onClick = {
+                    Haptics.light(context)
+                    selectedId = achievement.id
+                },
+            )
         }
         Spacer(Modifier.height(16.dp))
 
@@ -348,35 +401,132 @@ fun AchievementsCard(
                             color = NazoTextSecondary,
                         )
                         Spacer(Modifier.height(10.dp))
-                        val barProgress by animateFloatAsState(
-                            targetValue = if (a.unlocked) 1f else a.progress,
-                            animationSpec = tween(500),
-                            label = "achievementProgress",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(NazoSurface),
-                        ) {
+                        if (a.unlocked || a.progressPreviewSafe) {
+                            val barProgress by animateFloatAsState(
+                                targetValue = if (a.unlocked) 1f else a.progress,
+                                animationSpec = tween(500),
+                                label = "achievementProgress",
+                            )
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(barProgress)
-                                    .fillMaxHeight()
+                                    .fillMaxWidth()
+                                    .height(6.dp)
                                     .clip(RoundedCornerShape(50))
-                                    .background(if (a.unlocked) NazoSuccess else NazoPrimary),
+                                    .background(NazoSurface),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(barProgress)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (a.unlocked) NazoSuccess else NazoPrimary),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = a.progressText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (a.unlocked) NazoSuccess else NazoTextSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        } else {
+                            Text(
+                                text = "Keep playing to discover this badge’s hidden condition.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NazoTextSecondary,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = a.progressText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (a.unlocked) NazoSuccess else NazoTextSecondary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AchievementProgressPreviewCard(
+    achievement: Achievement,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val indication = LocalIndication.current
+    val shape = rememberNazoRoundedCornerMorphShape(
+        interactionSource = interactionSource,
+        restingCorner = 16.dp,
+        pressedCorner = 8.dp,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(NazoPrimary.copy(alpha = 0.08f), shape)
+            .border(1.dp, NazoPrimary.copy(alpha = 0.22f), shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = indication,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(NazoPrimary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = achievement.icon,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "CLOSEST BADGE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = achievement.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = achievement.progressText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(NazoSurface),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(achievement.progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(NazoPrimary),
+                )
             }
         }
     }
@@ -448,7 +598,12 @@ private fun AchievementBadge(
             ) {
                 Icon(
                     imageVector = achievement.icon,
-                    contentDescription = "${achievement.title}, ${if (achievement.unlocked) "collected" else "locked"}",
+                    contentDescription = when {
+                        achievement.unlocked -> "${achievement.title}, collected"
+                        achievement.progressPreviewSafe ->
+                            "${achievement.title}, locked, ${achievement.progressText}"
+                        else -> "${achievement.title}, locked, hidden condition"
+                    },
                     tint = if (achievement.unlocked) NazoPrimary
                     else NazoTextSecondary.copy(alpha = 0.34f),
                     modifier = Modifier.size(25.dp),

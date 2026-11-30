@@ -1,6 +1,7 @@
 package quiz.thaton3app.nazo.data.remote
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,14 +35,28 @@ class QuizResponseParserTest {
         question: String = "Who is the Fifth Hokage?",
         options: String = opts("Tsunade", "Jiraiya", "Orochimaru", "Danzo"),
         correct: String? = "Tsunade",
+        difficulty: String? = null,
+        explanation: String = "Tsunade served as the Fifth Hokage of the Hidden Leaf Village.",
     ): String {
         val correctJson = if (correct == null) "" else ",\"correctAnswer\":${enc(correct)}"
+        val difficultyJson = difficulty?.let { ",\"difficulty\":${enc(it)}" }.orEmpty()
         return "{\"question\":${enc(question)},\"options\":$options," +
-            "\"theme\":\"CHARACTERS\",\"explanation\":\"e\"$correctJson}"
+            "\"theme\":\"CHARACTERS\",\"explanation\":${enc(explanation)}" +
+            "$difficultyJson$correctJson}"
     }
 
-    private fun parse(json: String, expectedCount: Int = 0) =
-        ApiClient.parseQuestions(json, topic, expectedCount)
+    private fun parse(
+        json: String,
+        expectedCount: Int = 0,
+        requestedDifficulty: String = "Medium",
+        finaleDifficulty: String? = null,
+    ) = ApiClient.parseQuestions(
+        raw = json,
+        topic = topic,
+        expectedCount = expectedCount,
+        requestedDifficulty = requestedDifficulty,
+        finaleDifficulty = finaleDifficulty,
+    )
 
     // ---------------------------------------------------------------- valid
 
@@ -65,6 +80,93 @@ class QuizResponseParserTest {
     }
 
     @Test
+    fun fixedDifficultyTagsGeneratedQuestionsWithTheRequestedTier() {
+        val qs = parse("[" + q(difficulty = "Easy") + "]", 1, requestedDifficulty = "Hard")
+        assertEquals("Hard", qs.single().difficulty)
+    }
+
+    @Test
+    fun finaleDeckUsesADistinctCacheIdentity() {
+        val ordinary = QuizCache.key("provider", "model", topic, "Medium", 10)
+        val finale = QuizCache.key(
+            "provider",
+            "model",
+            topic,
+            "Medium",
+            10,
+            finaleDifficulty = "Hard",
+        )
+
+        assertNotEquals(ordinary, finale)
+    }
+
+    @Test
+    fun categoryClimbUsesADistinctCacheIdentity() {
+        val ordinary = QuizCache.key("provider", "model", topic, "Adaptive", 10)
+        val climb = QuizCache.key(
+            "provider",
+            "model",
+            topic,
+            "Adaptive",
+            10,
+            categoryClimb = true,
+        )
+
+        assertNotEquals(ordinary, climb)
+    }
+
+    @Test
+    fun reverseQuizUsesADistinctCacheIdentity() {
+        val ordinary = QuizCache.key("provider", "model", topic, "Medium", 10)
+        val reversed = QuizCache.key(
+            "provider",
+            "model",
+            topic,
+            "Medium",
+            10,
+            reverseQuiz = true,
+        )
+
+        assertNotEquals(ordinary, reversed)
+    }
+
+    @Test
+    fun finaleDifficultyOnlyElevatesTheLastGeneratedQuestion() {
+        val raw = "[" +
+            q(question = "Regular one?", difficulty = "Medium") + "," +
+            q(question = "Final one?", difficulty = "Medium") +
+            "]"
+        val qs = parse(
+            raw,
+            expectedCount = 2,
+            requestedDifficulty = "Medium",
+            finaleDifficulty = "Hard",
+        )
+
+        assertEquals(listOf("Medium", "Hard"), qs.map { it.difficulty })
+    }
+
+    @Test
+    fun adaptiveGenerationPreservesEachDeclaredTier() {
+        val raw = "[" +
+            q(question = "Easy one?", difficulty = "Easy") + "," +
+            q(question = "Hard one?", difficulty = "Hard") +
+            "]"
+        val qs = parse(raw, 2, requestedDifficulty = "Adaptive")
+        assertEquals(listOf("Easy", "Hard"), qs.map { it.difficulty })
+    }
+
+    @Test
+    fun adaptiveGenerationRejectsMissingOrUnknownTierLabels() {
+        assertThrows(Exception::class.java) {
+            parse("[" + q(difficulty = null) + "]", 1, requestedDifficulty = "Adaptive")
+        }
+        assertThrows(Exception::class.java) {
+            parse("[" + q(difficulty = "Impossible") + "]", 1, requestedDifficulty = "Adaptive")
+        }
+    }
+
+    @Test
     fun answersMatchIgnoringCaseAndWhitespace() {
         // The model's declared answer may differ cosmetically from the option
         // text. That is a MATCH, and the option's own text becomes the answer.
@@ -77,8 +179,9 @@ class QuizResponseParserTest {
     @Test
     fun numberOptionsCoerceToStringsConsistently() {
         // "How many tailed beasts?"-style options arrive as JSON numbers.
-        val raw = "[{\"question\":\"How many?\",\"options\":[1,\"2\",3,4]," +
-            "\"correctAnswer\":\"3\",\"theme\":\"T\"}]"
+        val raw = "[{\"question\":\"How many tailed beasts exist?\",\"options\":[1,\"2\",3,4]," +
+            "\"correctAnswer\":\"3\",\"theme\":\"T\"," +
+            "\"explanation\":\"The fixture uses a complete explanatory sentence.\"}]"
         val qs = parse(raw, 1)
         assertEquals(listOf("1", "2", "3", "4"), qs[0].options)
         assertEquals("3", qs[0].correctAnswer)
@@ -180,6 +283,16 @@ class QuizResponseParserTest {
     }
 
     @Test
+    fun cosmeticDuplicateQuestionsDoNotSatisfyTheRequestedCount() {
+        val duplicate = q(question = " WHO IS THE FIFTH HOKAGE!!! ")
+        val err = assertThrows(Exception::class.java) {
+            parse("[" + q() + "," + duplicate + "]", expectedCount = 2)
+        }
+
+        assertTrue(err.message!!.contains("1 of 2 unique valid questions"))
+    }
+
+    @Test
     fun allInvalidPayloadThrows() {
         val err = assertThrows(Exception::class.java) {
             parse(
@@ -192,14 +305,54 @@ class QuizResponseParserTest {
 
     @Test
     fun extrasAreTruncatedToTheRequestedCount() {
-        val three = "[" + q() + "," + q(question = "Q2?") + "," + q(question = "Q3?") + "]"
+        val three = "[" + q() + "," +
+            q(question = "Who trained Naruto during the time skip?") + "," +
+            q(question = "Which village does Gaara lead?") + "]"
         assertEquals(2, parse(three, 2).size)
         assertEquals(3, parse(three, 3).size)
     }
 
     @Test
+    fun qualityGateUsesSurplusCandidatesAfterRejectingAGiveaway() {
+        val raw = "[" +
+            q(question = "Which option is Tsunade?") + "," +
+            q() + "," +
+            q(
+                question = "Who trained Naruto during the time skip?",
+                correct = "Jiraiya",
+                explanation = "Jiraiya trained Naruto away from the village during that period.",
+            ) + "]"
+
+        val questions = parse(raw, expectedCount = 2)
+
+        assertEquals(2, questions.size)
+        assertTrue(questions.none { it.text == "Which option is Tsunade?" })
+    }
+
+    @Test
+    fun qualityGateExplainsAnIncompleteApprovedBatch() {
+        val error = assertThrows(Exception::class.java) {
+            parse(
+                "[" + q(question = "Which option is Tsunade?") + "," + q() + "]",
+                expectedCount = 2,
+            )
+        }
+
+        assertTrue(error.message!!.contains("after quality scoring"))
+        assertTrue(error.message!!.contains("qualityRejected=1"))
+    }
+
+    @Test
     fun everyAcceptedQuestionAlwaysHasItsAnswerAmongOptions() {
-        val qs = parse("[" + q() + "," + q(question = "Q2?", correct = "  jiraiya ") + "]", 2)
+        val qs = parse(
+            "[" + q() + "," +
+                q(
+                    question = "Who trained Naruto during the time skip?",
+                    correct = "  jiraiya ",
+                    explanation = "Jiraiya trained Naruto away from the village during that period.",
+                ) + "]",
+            2,
+        )
         qs.forEach { assertTrue(it.correctAnswer in it.options) }
         assertEquals("Jiraiya", qs[1].correctAnswer)
     }

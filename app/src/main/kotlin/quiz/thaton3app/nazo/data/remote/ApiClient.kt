@@ -6,6 +6,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import quiz.thaton3app.nazo.data.AdaptiveDifficulty
+import quiz.thaton3app.nazo.data.AdaptiveTier
 import quiz.thaton3app.nazo.data.Question
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -66,6 +68,7 @@ Hard rules:
 - Produce exactly the number of questions requested.
 - Each question object has exactly these keys:
   "theme"    : a short UPPERCASE sub-category tag (e.g. CHARACTERS, POWERS, STORY, WORLD, UNRESOLVED).
+  "difficulty": exactly Easy, Medium, Hard, or Otaku Master.
   "question" : the question text, clear and unambiguous.
   "options"  : an array of exactly 4 distinct, plausible strings.
   "correctAnswer" : the EXACT text of one of the 4 options (never "A"/"B"/an index).
@@ -88,12 +91,26 @@ Hard rules:
         difficulty: String,
         count: Int,
         avoidQuestions: List<String> = emptyList(),
+        finaleDifficulty: String? = null,
+        categoryClimb: Boolean = false,
     ): Result<List<Question>> = withContext(Dispatchers.IO) {
         runCatching {
             val endpoint = providerById(providerId)
                 ?: throw IllegalArgumentException("Unknown provider: $providerId")
 
-            val prompt = buildUserPrompt(topic, difficulty, count, avoidQuestions = avoidQuestions)
+            // Ask for a small bounded surplus. The deterministic quality gate
+            // below can then reject one weak/duplicate candidate without
+            // shortening the player's requested deck or making another API call.
+            val candidateCount = count + (count / 3).coerceIn(2, 4)
+            val prompt = buildUserPrompt(
+                topic = topic,
+                difficulty = difficulty,
+                count = candidateCount,
+                requiredCount = count,
+                avoidQuestions = avoidQuestions,
+                finaleDifficulty = finaleDifficulty,
+                categoryClimb = categoryClimb,
+            )
             val url = endpoint.buildUrl(model, apiKey)
 
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -123,7 +140,14 @@ Hard rules:
 
                 try {
                     val content = extractContent(endpoint.kind, raw)
-                    val questions = parseQuestions(content, topic, count)
+                    val questions = parseQuestions(
+                        raw = content,
+                        topic = topic,
+                        expectedCount = count,
+                        requestedDifficulty = if (categoryClimb) "Adaptive" else difficulty,
+                        finaleDifficulty = finaleDifficulty,
+                        avoidQuestions = avoidQuestions,
+                    )
                     if (questions.isEmpty()) {
                         throw IllegalStateException("Provider returned no questions")
                     }
@@ -523,7 +547,14 @@ Hard rules:
      * error card with "Use local quiz" — instead of silently serving a short or
      * mis-scored quiz. No extra API requests are made here.
      */
-    internal fun parseQuestions(raw: String, topic: String, expectedCount: Int = 0): List<Question> {
+    internal fun parseQuestions(
+        raw: String,
+        topic: String,
+        expectedCount: Int = 0,
+        requestedDifficulty: String = "Medium",
+        finaleDifficulty: String? = null,
+        avoidQuestions: List<String> = emptyList(),
+    ): List<Question> {
         val arr = extractQuestionArray(raw)
         val list = mutableListOf<Question>()
         for (i in 0 until arr.length()) {
@@ -544,6 +575,18 @@ Hard rules:
             // case/whitespace matching — NEVER guess. No match rejects the
             // question instead of promoting options.first() to "correct".
             val correctAnswer = options.firstOrNull { canon(it) == canon(rawCorrect) } ?: continue
+            val declaredDifficulty = AdaptiveTier.fromLabel(o.optString("difficulty", ""))
+            val questionDifficulty = when {
+                AdaptiveDifficulty.isAdaptive(requestedDifficulty) -> {
+                    // Adaptive generation is only useful when every candidate says
+                    // which tier it actually belongs to. Missing/unknown labels are
+                    // rejected instead of silently pretending a question is Medium.
+                    declaredDifficulty?.label ?: continue
+                }
+                else -> AdaptiveTier.fromLabel(requestedDifficulty)?.label
+                    ?: declaredDifficulty?.label
+                    ?: AdaptiveTier.MEDIUM.label
+            }
 
             list += Question(
                 id = list.size + 1,
@@ -551,34 +594,137 @@ Hard rules:
                     o.optString("anime", o.optString("theme", "Anime"))
                 },
                 theme = o.optString("theme", "ANIME QUIZ").uppercase(),
+                difficulty = questionDifficulty,
                 text = questionText,
                 options = options,
                 correctAnswer = correctAnswer,
                 explanation = o.optString("explanation", ""),
             )
         }
-        if (expectedCount > 0 && list.size < expectedCount) {
+        // Structural validity is necessary but not sufficient. Score semantic
+        // quality and near-duplicate facts before anything reaches cache or play.
+        val quality = QuestionQualityScorer.filterBatch(
+            questions = list,
+            avoidQuestions = avoidQuestions,
+        )
+        if (expectedCount > 0 && quality.accepted.size < expectedCount) {
+            val issueSummary = quality.rejectedIssues.entries
+                .sortedByDescending { it.value }
+                .take(3)
+                .joinToString { (issue, occurrences) ->
+                    "${issue.summary}=$occurrences"
+                }
+                .ifBlank { "none" }
+            val structuralRejected = (arr.length() - list.size).coerceAtLeast(0)
             throw IllegalStateException(
-                "Provider returned only ${list.size} of $expectedCount valid questions"
+                "Provider returned only ${quality.accepted.size} of $expectedCount unique valid questions " +
+                    "after quality scoring (malformed=$structuralRejected, " +
+                    "qualityRejected=${quality.rejectedCount}, " +
+                    "duplicates=${quality.duplicateCount}, issues=$issueSummary)"
             )
         }
-        return if (expectedCount > 0) list.take(expectedCount) else list
+
+        val selected = if (expectedCount > 0) {
+            selectQualityDeck(
+                candidates = quality.accepted,
+                count = expectedCount,
+                adaptive = AdaptiveDifficulty.isAdaptive(requestedDifficulty),
+                finaleDifficulty = finaleDifficulty,
+            )
+        } else {
+            quality.accepted
+        }
+        return selected.mapIndexed { index, question -> question.copy(id = index + 1) }
+    }
+
+    /** Keeps adaptive/climb tiers balanced while preserving provider order. */
+    private fun selectQualityDeck(
+        candidates: List<Question>,
+        count: Int,
+        adaptive: Boolean,
+        finaleDifficulty: String?,
+    ): List<Question> {
+        if (count <= 0) return emptyList()
+        val finale = finaleDifficulty?.let { candidates.lastOrNull() }
+        val regularCount = (count - if (finale != null) 1 else 0).coerceAtLeast(0)
+        val regularPool = if (finale != null) candidates.dropLast(1) else candidates
+        val regular = if (!adaptive) {
+            regularPool.take(regularCount)
+        } else {
+            val tiers = AdaptiveTier.entries
+            val baseQuota = regularCount / tiers.size
+            val remainder = regularCount % tiers.size
+            val quota = tiers.mapIndexed { index, tier ->
+                tier to (baseQuota + if (index < remainder) 1 else 0)
+            }.toMap().toMutableMap()
+            val chosen = mutableListOf<Question>()
+            regularPool.forEach { question ->
+                val tier = AdaptiveTier.fromLabel(question.difficulty) ?: return@forEach
+                if ((quota[tier] ?: 0) > 0) {
+                    chosen += question
+                    quota[tier] = (quota[tier] ?: 0) - 1
+                }
+            }
+            if (chosen.size < regularCount) {
+                val chosenIds = chosen.map(Question::identity).toSet()
+                chosen += regularPool
+                    .filterNot { it.identity in chosenIds }
+                    .take(regularCount - chosen.size)
+            }
+            // Selection above follows tier quotas; restore the provider's broad
+            // to specialist order for Category Climb and stable cache behavior.
+            val selectedIds = chosen.map(Question::identity).toSet()
+            regularPool.filter { it.identity in selectedIds }.take(regularCount)
+        }
+        val withFinale = if (finale != null) {
+            val finaleTier = AdaptiveTier.fromLabel(finaleDifficulty)?.label
+                ?: finale.difficulty
+            regular + finale.copy(difficulty = finaleTier)
+        } else {
+            regular
+        }
+        return withFinale.take(count)
     }
 
     private fun buildUserPrompt(
         topic: String,
         difficulty: String,
         count: Int,
+        requiredCount: Int = count,
         language: String = "English",
         avoidQuestions: List<String> = emptyList(),
+        finaleDifficulty: String? = null,
+        categoryClimb: Boolean = false,
     ): String {
         val topicLine = if (topic.isNotBlank()) " about \"$topic\"" else " about any popular anime"
-        val diffLine = if (difficulty.isNotBlank()) " at \"$difficulty\" difficulty" else ""
+        val adaptive = AdaptiveDifficulty.isAdaptive(difficulty)
+        val diffLine = if (!adaptive && difficulty.isNotBlank()) " at \"$difficulty\" difficulty" else ""
         return buildString {
-            append("Generate $count anime trivia questions$topicLine$diffLine. ")
+            append("Generate exactly $count candidate anime trivia questions$topicLine$diffLine. ")
+            append("The app will quality-check them and needs at least $requiredCount clearly distinct, playable questions. ")
+            append("Do not use placeholders, subjective/debatable wording, overlapping options, answer clues, ")
+            append("'all/none of the above', or trivial rephrasings of the same fact. ")
+            if (categoryClimb) {
+                append("This is a four-tier CATEGORY CLIMB. Order the array from broad knowledge to specialist knowledge. ")
+                if (topic.isBlank()) {
+                    append("Choose ONE coherent popular anime or category and keep every question inside that same theme. ")
+                }
+                append("Use roughly equal consecutive sections: Easy BROAD KNOWLEDGE (popular characters, worlds, headline facts), ")
+                append("Medium CORE THEME (central cast, setting, powers, major arcs), Hard DEEP CUTS ")
+                append("(supporting details and specific moments), then Otaku Master SPECIALIST ")
+                append("(obscure lore, chronology, and production knowledge). ")
+                append("Label every item with its real difficulty and keep all questions tied to the requested theme. ")
+            } else if (adaptive) {
+                append("Build a balanced adaptive candidate set across Easy, Medium, Hard, and Otaku Master. ")
+                append("Label every item with its real difficulty so the app can choose the next tier live. ")
+            }
+            if (finaleDifficulty != null) {
+                append("Make the FINAL question a distinct $finaleDifficulty difficulty finale; ")
+                append("it should test a deeper fact than the earlier questions while remaining fair and unambiguous. ")
+            }
             append("Use exactly 4 answer options per question. ")
             append("Respond ONLY with the JSON array described in your instructions ")
-            append("(keys: theme, question, options, correctAnswer, explanation). ")
+            append("(keys: theme, difficulty, question, options, correctAnswer, explanation). ")
             append("Do not include any text outside the JSON array.")
             if (language != "English") append(" Write all question text and explanations in $language.")
             // Session anti-repeat (session/SessionMemory): the player already
@@ -658,27 +804,5 @@ Hard rules:
         429 -> "Rate limit / quota reached. Try again later or use a local quiz."
         in 500..599 -> "The provider is temporarily unavailable. Try again."
         else -> "Provider returned HTTP $code."
-    }
-}
-
-/** In-memory cache of generated quizzes for the current app session (keyed by request params). */
-object QuizCache {
-    // Guarded by [lock]: generateQuiz runs on Dispatchers.IO and several
-    // requests can be in flight at once (a quiz build plus a prefetch), so an
-    // unsynchronised LinkedHashMap could interleave a put() resize with a
-    // read and corrupt the map or throw ConcurrentModificationException.
-    private val lock = Any()
-    private val map = LinkedHashMap<String, List<Question>>()
-    private const val MAX = 20
-
-    fun key(provider: String, model: String, topic: String, difficulty: String, count: Int): String =
-        "$provider:$model:$topic:$difficulty:$count"
-
-    fun get(key: String): List<Question>? = synchronized(lock) { map[key] }
-
-    fun put(key: String, value: List<Question>) = synchronized(lock) {
-        map.remove(key)
-        map[key] = value
-        while (map.size > MAX) map.remove(map.keys.first())
     }
 }
