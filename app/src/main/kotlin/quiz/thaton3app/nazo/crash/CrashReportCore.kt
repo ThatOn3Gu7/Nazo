@@ -126,8 +126,9 @@ internal object CrashArchiveWriter {
                 textFile.inputStream().use { input -> input.copyTo(zip) }
                 zip.closeEntry()
                 zip.finish()
+                zip.flush()
+                fileOutput.fd.sync()
             }
-            fileOutput.fd.sync()
         }
         check(temporaryZip.renameTo(zipFile) || temporaryZip.copyTo(zipFile, overwrite = true).let {
             temporaryZip.delete()
