@@ -88,6 +88,8 @@ import quiz.thaton3app.nazo.ui.components.NazoTab
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.ui.components.SPARKLE_METEORS
 import quiz.thaton3app.nazo.ui.components.SPARKLE_STYLES
 import quiz.thaton3app.nazo.ui.components.SPARKLE_TWINKLE
@@ -147,6 +149,7 @@ fun AppearanceScreen(
     onSparkleStyleChange: (String) -> Unit = {},
     onBackClick: () -> Unit = {},
     onHomeClick: () -> Unit = {},
+    spotlightRequest: SettingsSpotlightRequest? = null,
 ) {
     val context = LocalContext.current
     val reduceMotion = rememberSystemReduceMotion()
@@ -235,7 +238,16 @@ fun AppearanceScreen(
             
             // --- THEME MODE SECTION ---
             SectionHeader("THEME MODE")
-            
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.ThemeMode,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    ),
+            ) {
             ThemeModeRow(
                 icon = Icons.Outlined.DesktopMac,
                 title = "System Default",
@@ -268,6 +280,7 @@ fun AppearanceScreen(
                 pauseCelestial = visualTheme.modeChangePending,
                 onClick = { Haptics.soft(context); onModeChange(ThemeMode.Dark.mode) }
             )
+            }
 
             Spacer(modifier = Modifier.height(32.dp))
 
@@ -276,6 +289,11 @@ fun AppearanceScreen(
             
             Column(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.AccentColor,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
                     .background(NazoSurface)
@@ -341,6 +359,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.ProfileTitle,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(titleShape)
                     .background(NazoSurface, titleShape)
@@ -406,6 +429,10 @@ fun AppearanceScreen(
                 LayoutToggleRow(
                     title = "Match icon to system theme",
                     subtitle = "Switch the launcher icon between light and dark with your device theme",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.SystemAppIcon,
+                        spotlightRequest,
+                    ),
                     isChecked = iconFollowsOsThemeChecked,
                     onCheckedChange = {
                         iconFollowsOsThemeChecked = it
@@ -431,6 +458,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.AppIcon,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(iconPickerShape)
                     .background(NazoSurface, iconPickerShape)
@@ -491,6 +523,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.BackgroundEffects,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(effectsShape)
                     .background(NazoSurface, effectsShape)
@@ -548,6 +585,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.VictoryConfetti,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(celebrationShape)
                     .background(NazoSurface, celebrationShape)
@@ -600,6 +642,11 @@ fun AppearanceScreen(
             )
             Row(
                 modifier = Modifier
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.GenerateSpark,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    )
                     .fillMaxWidth()
                     .clip(sparkleShape)
                     .background(NazoSurface, sparkleShape)
@@ -656,6 +703,10 @@ fun AppearanceScreen(
                 LayoutToggleRow(
                     title = "Floating navigation bar",
                     subtitle = "Elevated pill that lets the background show around it",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.FloatingNavigation,
+                        spotlightRequest,
+                    ),
                     isChecked = floatingNavBarChecked,
                     onCheckedChange = {
                         floatingNavBarChecked = it
@@ -669,6 +720,15 @@ fun AppearanceScreen(
             // --- GUESSING GAME SECTION ---
             SectionHeader("GUESSING GAME")
 
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.MysteryRevealStyle,
+                        spotlightRequest,
+                        cornerRadius = 24.dp,
+                    ),
+            ) {
             ThemeModeRow(
                 icon = Icons.Outlined.BlurOn,
                 title = "Blur",
@@ -686,6 +746,7 @@ fun AppearanceScreen(
                 reduceMotion = reduceMotion,
                 onClick = { Haptics.soft(context); onRevealStyleChange("pixel") }
             )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             Column(
                 modifier = Modifier
@@ -697,6 +758,10 @@ fun AppearanceScreen(
                 LayoutToggleRow(
                     title = "Auto-crop mystery images",
                     subtitle = "Reframe each round's image on the character's face and upper body. Off shows the original",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.AutoCrop,
+                        spotlightRequest,
+                    ),
                     isChecked = guessAutoCropChecked,
                     onCheckedChange = {
                         guessAutoCropChecked = it
@@ -1275,7 +1340,8 @@ private fun LayoutToggleRow(
     title: String,
     subtitle: String,
     isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val trigger: (Boolean) -> Unit = { value ->
@@ -1289,7 +1355,7 @@ private fun LayoutToggleRow(
         pressedCorner = 12.dp,
     )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .toggleable(

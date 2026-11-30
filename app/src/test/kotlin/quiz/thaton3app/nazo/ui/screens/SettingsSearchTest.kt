@@ -6,44 +6,77 @@ import org.junit.Test
 
 class SettingsSearchTest {
     @Test
-    fun appearanceCanBeFoundByThemeAndAccentLanguage() {
+    fun searchReturnsTheActualHapticControlAndItsBreadcrumb() {
+        val result = settingsSearchResults("haptic feedback").single()
+
+        assertEquals(SettingsSearchIds.HapticFeedback, result.id)
+        assertEquals("Haptic feedback", result.title)
         assertEquals(
-            listOf(SettingsSearchTarget.Appearance),
-            settingsSearchResults("theme accent").map(SettingsSearchEntry::target),
+            "Settings › Accessibility studio › Feedback",
+            result.breadcrumb,
         )
     }
 
     @Test
-    fun soundAndLargeTextRouteToAccessibilityStudio() {
+    fun commonAppearanceLanguageResolvesToTheSpecificSettingGroup() {
         assertEquals(
-            listOf(SettingsSearchTarget.Accessibility),
-            settingsSearchResults("sound").map(SettingsSearchEntry::target),
+            listOf(SettingsSearchIds.ThemeMode),
+            settingsSearchResults("dark mode").map(SettingsSearchEntry::id),
         )
         assertEquals(
-            listOf(SettingsSearchTarget.Accessibility),
-            settingsSearchResults("large text").map(SettingsSearchEntry::target),
-        )
-    }
-
-    @Test
-    fun providerAndBackupAcceptTheWordsPlayersActuallyUse() {
-        assertEquals(
-            listOf(SettingsSearchTarget.AiProvider),
-            settingsSearchResults("api model").map(SettingsSearchEntry::target),
+            listOf(SettingsSearchIds.AccentColor),
+            settingsSearchResults("accent colour").map(SettingsSearchEntry::id),
         )
         assertEquals(
-            listOf(SettingsSearchTarget.BackupRestore),
-            settingsSearchResults("export history").map(SettingsSearchEntry::target),
+            listOf(SettingsSearchIds.SystemAppIcon),
+            settingsSearchResults("system icon").map(SettingsSearchEntry::id),
         )
     }
 
     @Test
-    fun matchingIsCaseInsensitiveTokenizedAndDeterministic() {
+    fun providerSearchCanBeBroadOrProviderSpecific() {
         assertEquals(
-            listOf(SettingsSearchTarget.AiProvider),
-            settingsSearchResults("  OPENROUTER   KEY ").map(SettingsSearchEntry::target),
+            listOf(
+                SettingsSearchIds.GeminiProvider,
+                SettingsSearchIds.OpenRouterProvider,
+                SettingsSearchIds.OpenCodeProvider,
+            ),
+            settingsSearchResults("api model").map(SettingsSearchEntry::id),
+        )
+        assertTrue(
+            settingsSearchResults("api").none {
+                it.id == SettingsSearchIds.HapticFeedback
+            },
+        )
+        assertEquals(
+            listOf(SettingsSearchIds.OpenRouterProvider),
+            settingsSearchResults("openrouter key").map(SettingsSearchEntry::id),
+        )
+    }
+
+    @Test
+    fun backupSearchNamesTheExactActionInsteadOfOnlyItsScreen() {
+        assertEquals(
+            listOf(SettingsSearchIds.CreateBackup),
+            settingsSearchResults("backup export").map(SettingsSearchEntry::id),
+        )
+        assertEquals(
+            listOf(SettingsSearchIds.AutoBackupFrequency),
+            settingsSearchResults("backup frequency").map(SettingsSearchEntry::id),
+        )
+    }
+
+    @Test
+    fun matchingIsCaseInsensitiveTokenizedAndCatalogIdsAreUnique() {
+        assertEquals(
+            listOf(SettingsSearchIds.OpenRouterProvider),
+            settingsSearchResults("  OPENROUTER   KEY ").map(SettingsSearchEntry::id),
         )
         assertTrue(settingsSearchResults("setting that does not exist").isEmpty())
         assertTrue(settingsSearchResults("   ").isEmpty())
+        assertEquals(
+            settingsSearchCatalog.size,
+            settingsSearchCatalog.map(SettingsSearchEntry::id).distinct().size,
+        )
     }
 }

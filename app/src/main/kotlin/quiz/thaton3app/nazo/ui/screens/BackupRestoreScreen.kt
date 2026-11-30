@@ -61,6 +61,8 @@ import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.ui.components.rememberHapticBack
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,6 +97,7 @@ fun BackupRestoreScreen(
      * reflects the restored backup without an app restart.
      */
     onRestored: () -> Unit = {},
+    spotlightRequest: SettingsSpotlightRequest? = null,
 ) {
     val context = LocalContext.current
     val backupPrefs = remember { BackupPrefs(context) }
@@ -264,6 +267,10 @@ fun BackupRestoreScreen(
                     AnimatedActionRow(
                         icon = Icons.Filled.Upload,
                         title = "Create Local Backup",
+                        modifier = Modifier.settingsSearchSpotlight(
+                            SettingsSearchIds.CreateBackup,
+                            spotlightRequest,
+                        ),
                         subtitle = "Export your data as a JSON file",
                         enabled = opStatus !is OpStatus.Busy,
                         onClick = {
@@ -287,6 +294,10 @@ fun BackupRestoreScreen(
                     AnimatedActionRow(
                         icon = Icons.Filled.Folder,
                         title = "Restore Data",
+                        modifier = Modifier.settingsSearchSpotlight(
+                            SettingsSearchIds.RestoreData,
+                            spotlightRequest,
+                        ),
                         subtitle = "Import a backup file from this device",
                         enabled = opStatus !is OpStatus.Busy,
                         onClick = { openLauncher.launch(arrayOf("application/json", "*/*")) }
@@ -295,6 +306,10 @@ fun BackupRestoreScreen(
                     AnimatedActionRow(
                         icon = Icons.Filled.SettingsBackupRestore,
                         title = "Restore from Auto-Backup",
+                        modifier = Modifier.settingsSearchSpotlight(
+                            SettingsSearchIds.RestoreAutoBackup,
+                            spotlightRequest,
+                        ),
                         subtitle = "Use the last automatic backup on this device",
                         enabled = opStatus !is OpStatus.Busy,
                         onClick = {
@@ -338,6 +353,10 @@ fun BackupRestoreScreen(
                     AnimatedActionRow(
                         icon = Icons.Filled.Event,
                         title = "Auto-Backup Frequency",
+                        modifier = Modifier.settingsSearchSpotlight(
+                            SettingsSearchIds.AutoBackupFrequency,
+                            spotlightRequest,
+                        ),
                         subtitle = "How often backups are generated",
                         trailingText = freqLabel(backupPrefs.autoBackupFrequency),
                         onClick = { showFreqDialog = true }
@@ -346,6 +365,10 @@ fun BackupRestoreScreen(
                     AnimatedActionRow(
                         icon = Icons.Filled.CloudDone,
                         title = "Backup Location",
+                        modifier = Modifier.settingsSearchSpotlight(
+                            SettingsSearchIds.BackupLocation,
+                            spotlightRequest,
+                        ),
                         subtitle = autoBackupPath,
                         onClick = {
                             opStatus = OpStatus.Done("Auto-backups are saved in the folder shown above")
@@ -590,6 +613,7 @@ private fun AnimatedActionRow(
     trailingText: String? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val shape = rememberNazoRoundedCornerMorphShape(
@@ -604,7 +628,7 @@ private fun AnimatedActionRow(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .alpha(contentAlpha)

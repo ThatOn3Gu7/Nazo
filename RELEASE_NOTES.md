@@ -9,7 +9,7 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
-- **New** — Settings now has one searchable catalog for provider/API/model configuration, offline mode, reminders, statistics, appearance/themes, sound and accessibility controls, backup/restore, and app information. Multi-word and everyday aliases route to the existing destination, while matching switches remain directly operable and unmatched searches show useful examples.
+- **New** — Settings now opens search from a top-right magnifying glass that animates into a focused field and reverses on close or Back. Live multi-word and everyday aliases return the actual matching control—with its Settings path—across offline mode, reminders, provider/API/model configuration, Appearance, Accessibility Studio, and Backup & Restore. Selecting a result navigates in phone or landscape list-detail layouts, scrolls directly to that control, and briefly outlines its edges; provider results expand first and Remove animations remains respected.
 
 - **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
 

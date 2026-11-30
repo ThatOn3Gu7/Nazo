@@ -168,6 +168,7 @@ import quiz.thaton3app.nazo.ui.components.NazoRailWidth
 import quiz.thaton3app.nazo.ui.components.NazoTab
 import quiz.thaton3app.nazo.ui.components.OfflineWarningDialog
 import quiz.thaton3app.nazo.ui.components.StartupMode
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
 import quiz.thaton3app.nazo.ui.components.WhatsNewSheet
 import quiz.thaton3app.nazo.ui.components.WhatsNewStore
 import quiz.thaton3app.nazo.ui.components.isLandscape
@@ -874,6 +875,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
     val currentScreen = navigationStack.last()
+    var settingsSpotlightToken by remember { mutableIntStateOf(0) }
+    var settingsSpotlightRequest by remember {
+        mutableStateOf<SettingsSpotlightRequest?>(null)
+    }
     // +1 pushes toward deeper content (new screen enters from the right), -1
     // returns toward Home (target enters from the left). Predictive back keeps
     // using the gesture edge and ignores this ordinary-navigation direction.
@@ -3377,27 +3382,60 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         scrollState = LocalSettingsScrollState.current,
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
-                        onOpenAiProvider = { navigate(Screen.AiProvider) },
-                        onOpenStatistics = { navigate(Screen.Statistics) },
-                        onOpenAppearance = { navigate(Screen.Appearance) },
-                        onOpenAccessibility = { navigate(Screen.Accessibility) },
-                        onOpenBackupRestore = { navigate(Screen.BackupRestore) },
-                        onOpenAbout = { navigate(Screen.About) },
-                    forceOffline = offlineMode,
-                    onForceOfflineChange = { v ->
-                        // The user's choice always wins, even with no network.
-                        // Going online while disconnected is allowed on
-                        // purpose: the app simply explains itself when an
-                        // online action is actually attempted.
-                        offlineMode = v
-                        if (!v) connectivityProbe++
-                    },
-                    remindersEnabled = remindersEnabled,
-                    onRemindersEnabledChange = { v ->
-                        remindersEnabled = v
-                        ReminderScheduler.setEnabled(context.applicationContext, v)
-                    },
-                )
+                        onOpenAiProvider = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.AiProvider)
+                        },
+                        onOpenStatistics = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.Statistics)
+                        },
+                        onOpenAppearance = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.Appearance)
+                        },
+                        onOpenAccessibility = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.Accessibility)
+                        },
+                        onOpenBackupRestore = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.BackupRestore)
+                        },
+                        onOpenAbout = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.About)
+                        },
+                        forceOffline = offlineMode,
+                        onForceOfflineChange = { v ->
+                            // The user's choice always wins, even with no network.
+                            // Going online while disconnected is allowed on
+                            // purpose: the app simply explains itself when an
+                            // online action is actually attempted.
+                            offlineMode = v
+                            if (!v) connectivityProbe++
+                        },
+                        remindersEnabled = remindersEnabled,
+                        onRemindersEnabledChange = { v ->
+                            remindersEnabled = v
+                            ReminderScheduler.setEnabled(context.applicationContext, v)
+                        },
+                        spotlightRequest = settingsSpotlightRequest,
+                        onOpenSearchResult = { result ->
+                            settingsSpotlightToken += 1
+                            settingsSpotlightRequest = SettingsSpotlightRequest(
+                                targetId = result.id,
+                                token = settingsSpotlightToken,
+                            )
+                            when (result.route) {
+                                SettingsSearchRoute.Settings -> Unit
+                                SettingsSearchRoute.AiProvider -> navigate(Screen.AiProvider)
+                                SettingsSearchRoute.Appearance -> navigate(Screen.Appearance)
+                                SettingsSearchRoute.Accessibility -> navigate(Screen.Accessibility)
+                                SettingsSearchRoute.BackupRestore -> navigate(Screen.BackupRestore)
+                            }
+                        },
+                    )
 
                     Screen.Profile -> {
                         val dailiesCompleted = dailyStore.completedCount()
@@ -3462,6 +3500,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
                         onSaved = { goBack() },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.Statistics -> {
@@ -3602,6 +3641,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onBackClick = { goBack() },
                         onHomeClick = { goHome() },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.Accessibility -> AccessibilityScreen(
@@ -3647,6 +3687,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             Sounds.setTheme(context, theme)
                         },
                         onBackClick = { goBack() },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.BackupRestore -> BackupRestoreScreen(
@@ -3701,6 +3742,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 ReminderScheduler.isEnabled(context.applicationContext),
                             )
                         },
+                        spotlightRequest = settingsSpotlightRequest,
                     )
 
                     Screen.About -> AboutScreen(

@@ -6,13 +6,26 @@ import quiz.thaton3app.nazo.ui.components.rememberHapticBack
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.*
 
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,116 +47,270 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import kotlinx.coroutines.delay
 
-internal enum class SettingsSearchTarget {
+enum class SettingsSearchRoute {
+    Settings,
     AiProvider,
-    OfflineMode,
-    DailyReminder,
-    Statistics,
     Appearance,
     Accessibility,
     BackupRestore,
-    About,
 }
 
-internal data class SettingsSearchEntry(
-    val target: SettingsSearchTarget,
-    val section: String,
+internal object SettingsSearchIds {
+    const val OfflineMode = "settings.offline"
+    const val DailyReminder = "settings.reminder"
+    const val GeminiProvider = "provider.gemini"
+    const val OpenRouterProvider = "provider.openrouter"
+    const val OpenCodeProvider = "provider.opencode"
+    const val ThemeMode = "appearance.theme"
+    const val AccentColor = "appearance.accent"
+    const val ProfileTitle = "appearance.profile_title"
+    const val SystemAppIcon = "appearance.app_icon_system"
+    const val AppIcon = "appearance.app_icon"
+    const val BackgroundEffects = "appearance.background"
+    const val VictoryConfetti = "appearance.confetti"
+    const val GenerateSpark = "appearance.spark"
+    const val FloatingNavigation = "appearance.floating_nav"
+    const val MysteryRevealStyle = "appearance.reveal_style"
+    const val AutoCrop = "appearance.auto_crop"
+    const val ClassicHome = "accessibility.classic_home"
+    const val HighContrast = "accessibility.high_contrast"
+    const val TextSize = "accessibility.text_size"
+    const val ReduceMotion = "accessibility.reduce_motion"
+    const val TimerAssist = "accessibility.timer_assist"
+    const val HapticFeedback = "accessibility.haptics"
+    const val SoundEffects = "accessibility.sound_effects"
+    const val SoundStyle = "accessibility.sound_style"
+    const val CreateBackup = "backup.create"
+    const val RestoreData = "backup.restore"
+    const val RestoreAutoBackup = "backup.restore_auto"
+    const val AutoBackupFrequency = "backup.frequency"
+    const val BackupLocation = "backup.location"
+}
+
+data class SettingsSearchEntry(
+    val id: String,
+    val route: SettingsSearchRoute,
     val title: String,
+    val breadcrumb: String,
     val subtitle: String,
     val aliases: Set<String> = emptySet(),
 ) {
-    internal val searchableText: String = buildString {
-        append(section)
-        append(' ')
+    internal val searchableTokens: Set<String> = buildString {
         append(title)
+        append(' ')
+        append(breadcrumb)
         append(' ')
         append(subtitle)
         aliases.forEach {
             append(' ')
             append(it)
         }
-    }.lowercase(Locale.ROOT)
+    }
+        .lowercase(Locale.ROOT)
+        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .filter(String::isNotBlank)
+        .toSet()
 }
 
+private fun searchEntry(
+    id: String,
+    route: SettingsSearchRoute,
+    title: String,
+    section: String,
+    subtitle: String,
+    vararg aliases: String,
+): SettingsSearchEntry = SettingsSearchEntry(
+    id = id,
+    route = route,
+    title = title,
+    breadcrumb = "Settings › ${when (route) {
+        SettingsSearchRoute.Settings -> section
+        SettingsSearchRoute.AiProvider -> "AI & Model Configuration › $section"
+        SettingsSearchRoute.Appearance -> "Appearance › $section"
+        SettingsSearchRoute.Accessibility -> "Accessibility studio › $section"
+        SettingsSearchRoute.BackupRestore -> "Backup & Restore › $section"
+    }}",
+    subtitle = subtitle,
+    aliases = aliases.toSet(),
+)
+
 internal val settingsSearchCatalog: List<SettingsSearchEntry> = listOf(
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.AiProvider,
-        section = "AI & Engine",
-        title = "AI Provider & API Keys",
-        subtitle = "Gemini, OpenRouter, OpenCode, provider keys, and model settings",
-        aliases = setOf("api", "model", "generation", "online provider"),
+    searchEntry(
+        SettingsSearchIds.OfflineMode, SettingsSearchRoute.Settings,
+        "Offline mode", "Mode", "Use the local question library without API calls.",
+        "local questions", "no network", "connection",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.OfflineMode,
-        section = "Mode",
-        title = "Offline mode",
-        subtitle = "Use the local question library without API calls",
-        aliases = setOf("local questions", "no network", "connection"),
+    searchEntry(
+        SettingsSearchIds.DailyReminder, SettingsSearchRoute.Settings,
+        "Daily reminder", "Reminders", "An evening notification for an unplayed Daily Challenge.",
+        "notification", "nudge", "daily challenge",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.DailyReminder,
-        section = "Reminders",
-        title = "Daily reminder",
-        subtitle = "Evening notification for an unplayed Daily Challenge",
-        aliases = setOf("notification", "nudge", "daily challenge"),
+    searchEntry(
+        SettingsSearchIds.GeminiProvider, SettingsSearchRoute.AiProvider,
+        "Google Gemini API key & model", "Google Gemini",
+        "Configure the key, choose a model, or fetch the available model list.",
+        "provider", "api", "gemini", "generation", "online model",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.Statistics,
-        section = "General",
-        title = "Statistics",
-        subtitle = "Questions answered, accuracy, streaks, and learning insights",
-        aliases = setOf("stats", "history", "mastery", "weekly recap"),
+    searchEntry(
+        SettingsSearchIds.OpenRouterProvider, SettingsSearchRoute.AiProvider,
+        "OpenRouter API key & model", "OpenRouter",
+        "Configure the key, choose a model, or fetch the available model list.",
+        "provider", "api", "open router", "generation", "online model",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.Appearance,
-        section = "General",
-        title = "Appearance",
-        subtitle = "Theme, light and dark mode, accent colors, and visual style",
-        aliases = setOf("green", "palette", "colour", "system theme"),
+    searchEntry(
+        SettingsSearchIds.OpenCodeProvider, SettingsSearchRoute.AiProvider,
+        "OpenCode Zen API key & model", "OpenCode Zen",
+        "Configure the key, choose a model, or fetch the available model list.",
+        "provider", "api", "opencode", "open code", "generation", "online model",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.Accessibility,
-        section = "General",
-        title = "Accessibility studio",
-        subtitle = "Sound, haptics, motion, contrast, text size, timers, and controls",
-        aliases = setOf(
-            "audio", "sound effects", "sound style", "vibration", "reduce motion",
-            "large text", "talkback", "timer assist", "classic home",
-        ),
+    searchEntry(
+        SettingsSearchIds.ThemeMode, SettingsSearchRoute.Appearance,
+        "Theme mode", "Theme mode", "Follow the system or choose Light or Dark.",
+        "theme", "light mode", "dark mode", "system default",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.BackupRestore,
-        section = "General",
-        title = "Backup & Restore",
-        subtitle = "Export or import quiz history and custom settings",
-        aliases = setOf("backup", "restore", "transfer", "file", "save data"),
+    searchEntry(
+        SettingsSearchIds.AccentColor, SettingsSearchRoute.Appearance,
+        "Accent color", "Color accents", "Choose the color used across surfaces, controls, and text.",
+        "accent", "palette", "colour", "green", "mint",
     ),
-    SettingsSearchEntry(
-        target = SettingsSearchTarget.About,
-        section = "Info",
-        title = "About",
-        subtitle = "App version, changelog, licenses, and credits",
-        aliases = setOf("information", "open source", "privacy"),
+    searchEntry(
+        SettingsSearchIds.ProfileTitle, SettingsSearchRoute.Appearance,
+        "Profile title", "Profile title", "Equip a title unlocked by your player level.",
+        "level title", "equipped title",
+    ),
+    searchEntry(
+        SettingsSearchIds.SystemAppIcon, SettingsSearchRoute.Appearance,
+        "Match icon to system theme", "App icon", "Switch between the light and dark launcher icon automatically.",
+        "automatic icon", "follow device theme", "system icon",
+    ),
+    searchEntry(
+        SettingsSearchIds.AppIcon, SettingsSearchRoute.Appearance,
+        "Custom app icon", "App icon", "Choose Nazo's launcher icon from the available variants.",
+        "launcher icon", "home screen icon", "app icon",
+    ),
+    searchEntry(
+        SettingsSearchIds.BackgroundEffects, SettingsSearchRoute.Appearance,
+        "Background effects", "Ambient background", "Choose animated shapes, stars, rain, or a still background.",
+        "particles", "ambient", "constellation", "digital rain", "orbs",
+    ),
+    searchEntry(
+        SettingsSearchIds.VictoryConfetti, SettingsSearchRoute.Appearance,
+        "Victory confetti", "Celebrations", "Choose the end-of-game celebration style.",
+        "celebration", "results animation", "confetti",
+    ),
+    searchEntry(
+        SettingsSearchIds.GenerateSpark, SettingsSearchRoute.Appearance,
+        "Generate button spark", "Celebrations", "Choose the effect played when Generate is tapped.",
+        "sparkle", "twinkle", "generate animation",
+    ),
+    searchEntry(
+        SettingsSearchIds.FloatingNavigation, SettingsSearchRoute.Appearance,
+        "Floating navigation bar", "Layout", "Let the background show around the elevated navigation pill.",
+        "bottom navigation", "nav bar", "navigation layout",
+    ),
+    searchEntry(
+        SettingsSearchIds.MysteryRevealStyle, SettingsSearchRoute.Appearance,
+        "Mystery image reveal style", "Guessing game", "Choose Blur or Pixelate for mystery images.",
+        "blur", "pixelate", "guess reveal",
+    ),
+    searchEntry(
+        SettingsSearchIds.AutoCrop, SettingsSearchRoute.Appearance,
+        "Auto-crop mystery images", "Guessing game", "Reframe mystery images around the character.",
+        "crop", "face", "guessing image",
+    ),
+    searchEntry(
+        SettingsSearchIds.ClassicHome, SettingsSearchRoute.Accessibility,
+        "Classic Home layout", "Layout", "Restore the familiar scrolling Home layout.",
+        "old home", "home screen layout",
+    ),
+    searchEntry(
+        SettingsSearchIds.HighContrast, SettingsSearchRoute.Accessibility,
+        "High contrast", "Vision", "Raise text and control contrast where the palette allows.",
+        "contrast", "visibility", "readability",
+    ),
+    searchEntry(
+        SettingsSearchIds.TextSize, SettingsSearchRoute.Accessibility,
+        "Text size", "Vision", "Add a Nazo text-size adjustment on top of Android's font size.",
+        "large text", "font size", "extra large",
+    ),
+    searchEntry(
+        SettingsSearchIds.ReduceMotion, SettingsSearchRoute.Accessibility,
+        "Reduce motion", "Motion", "Remove decorative movement and shorten animated navigation.",
+        "remove animations", "animation", "motion sensitivity",
+    ),
+    searchEntry(
+        SettingsSearchIds.TimerAssist, SettingsSearchRoute.Accessibility,
+        "Timer assist", "Timing", "Give timed question modes and Guessing more answer time.",
+        "timer", "more time", "relaxed timer",
+    ),
+    searchEntry(
+        SettingsSearchIds.HapticFeedback, SettingsSearchRoute.Accessibility,
+        "Haptic feedback", "Feedback", "Vibration for taps, answers, and countdown warnings.",
+        "haptic", "vibration", "vibrate", "touch feedback",
+    ),
+    searchEntry(
+        SettingsSearchIds.SoundEffects, SettingsSearchRoute.Accessibility,
+        "Sound effects", "Feedback", "Audio cues for answers, results, and new records.",
+        "sound", "audio", "mute", "answer sounds",
+    ),
+    searchEntry(
+        SettingsSearchIds.SoundStyle, SettingsSearchRoute.Accessibility,
+        "Sound style", "Feedback", "Choose and preview the sound-effect theme.",
+        "sound theme", "audio style", "preview sounds",
+    ),
+    searchEntry(
+        SettingsSearchIds.CreateBackup, SettingsSearchRoute.BackupRestore,
+        "Create local backup", "Manual backup", "Export Nazo data as a JSON file.",
+        "backup", "export", "save data", "transfer",
+    ),
+    searchEntry(
+        SettingsSearchIds.RestoreData, SettingsSearchRoute.BackupRestore,
+        "Restore data", "Manual backup", "Import a Nazo backup file from this device.",
+        "restore", "import", "backup file", "history",
+    ),
+    searchEntry(
+        SettingsSearchIds.RestoreAutoBackup, SettingsSearchRoute.BackupRestore,
+        "Restore from auto-backup", "Manual backup", "Use the last automatic backup on this device.",
+        "automatic restore", "recovery",
+    ),
+    searchEntry(
+        SettingsSearchIds.AutoBackupFrequency, SettingsSearchRoute.BackupRestore,
+        "Auto-backup frequency", "Automation", "Choose how often automatic backups are generated.",
+        "backup schedule", "daily backup", "weekly backup",
+    ),
+    searchEntry(
+        SettingsSearchIds.BackupLocation, SettingsSearchRoute.BackupRestore,
+        "Backup location", "Automation", "Show where automatic backups are saved.",
+        "backup folder", "file location", "path",
     ),
 )
 
 internal fun settingsSearchResults(query: String): List<SettingsSearchEntry> {
     val terms = query.trim()
         .lowercase(Locale.ROOT)
-        .split(Regex("\\s+"))
+        .split(Regex("[^\\p{L}\\p{N}]+"))
         .filter(String::isNotBlank)
     if (terms.isEmpty()) return emptyList()
     return settingsSearchCatalog.filter { entry ->
-        terms.all { term -> entry.searchableText.contains(term) }
+        terms.all { term ->
+            entry.searchableTokens.any { searchableToken ->
+                searchableToken.startsWith(term)
+            }
+        }
     }
 }
 
@@ -162,10 +329,15 @@ fun SettingsScreen(
     onForceOfflineChange: (Boolean) -> Unit = {},
     remindersEnabled: Boolean = false,
     onRemindersEnabledChange: (Boolean) -> Unit = {},
+    spotlightRequest: SettingsSpotlightRequest? = null,
+    onOpenSearchResult: (SettingsSearchEntry) -> Unit = {},
 ) {
+    var searchActive by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val searchResults = remember(searchQuery) { settingsSearchResults(searchQuery) }
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val notifPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* The worker independently checks permission before posting. */ }
@@ -181,18 +353,13 @@ fun SettingsScreen(
         }
         onRemindersEnabledChange(enabled)
     }
-    val openSearchTarget: (SettingsSearchTarget) -> Unit = { target ->
-        when (target) {
-            SettingsSearchTarget.AiProvider -> onOpenAiProvider()
-            SettingsSearchTarget.Statistics -> onOpenStatistics()
-            SettingsSearchTarget.Appearance -> onOpenAppearance()
-            SettingsSearchTarget.Accessibility -> onOpenAccessibility()
-            SettingsSearchTarget.BackupRestore -> onOpenBackupRestore()
-            SettingsSearchTarget.About -> onOpenAbout()
-            SettingsSearchTarget.OfflineMode,
-            SettingsSearchTarget.DailyReminder -> Unit
-        }
+    fun closeSearch() {
+        focusManager.clearFocus(force = true)
+        keyboard?.hide()
+        searchActive = false
+        searchQuery = ""
     }
+    BackHandler(enabled = searchActive) { closeSearch() }
 
     // Box (not Column) so the content can scroll UNDER the bottom nav, which is
     // drawn by NazoApp on top of this screen. The bottom padding below reserves
@@ -218,26 +385,23 @@ fun SettingsScreen(
             Spacer(Modifier.height(24.dp))
             
             SettingsHeader(
+                searchActive = searchActive,
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onOpenSearch = { searchActive = true },
+                onCloseSearch = ::closeSearch,
                 onBackClick = onBackClick,
             )
 
-            Spacer(Modifier.height(18.dp))
-            SettingsSearchField(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onClear = { searchQuery = "" },
-            )
-
             Spacer(Modifier.height(24.dp))
-            if (searchQuery.isNotBlank()) {
+            if (searchActive && searchQuery.isNotBlank()) {
                 SettingsSearchResults(
                     query = searchQuery,
                     results = searchResults,
-                    forceOffline = forceOffline,
-                    onForceOfflineChange = onForceOfflineChange,
-                    remindersEnabled = remindersEnabled,
-                    onRemindersEnabledChange = changeReminderSetting,
-                    onOpenTarget = openSearchTarget,
+                    onResultClick = { result ->
+                        closeSearch()
+                        onOpenSearchResult(result)
+                    },
                 )
                 Spacer(Modifier.height(32.dp))
                 return@Column
@@ -262,6 +426,10 @@ fun SettingsScreen(
                 SettingsSwitchRow(
                     icon = Icons.Filled.SignalWifiOff,
                     title = "Offline mode",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.OfflineMode,
+                        spotlightRequest,
+                    ),
                     subtitle = "Use the local question library only — no API calls",
                     checked = forceOffline,
                     onCheckedChange = onForceOfflineChange,
@@ -279,6 +447,10 @@ fun SettingsScreen(
                 SettingsSwitchRow(
                     icon = Icons.Filled.Notifications,
                     title = "Daily reminder",
+                    modifier = Modifier.settingsSearchSpotlight(
+                        SettingsSearchIds.DailyReminder,
+                        spotlightRequest,
+                    ),
                     subtitle = "One evening nudge when today's challenge is unplayed",
                     checked = remindersEnabled,
                     onCheckedChange = changeReminderSetting,
@@ -342,12 +514,21 @@ fun SettingsScreen(
 private fun SettingsSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
-    onClear: () -> Unit,
+    onClose: () -> Unit,
 ) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        delay(140L)
+        focusRequester.requestFocus()
+        keyboard?.show()
+    }
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester),
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyLarge.copy(
             color = NazoTextPrimary,
@@ -363,21 +544,17 @@ private fun SettingsSearchField(
             Icon(
                 imageVector = Icons.Filled.Search,
                 contentDescription = null,
-                tint = NazoTextSecondary,
+                tint = NazoPrimary,
             )
         },
-        trailingIcon = if (query.isNotEmpty()) {
-            {
-                IconButton(onClick = onClear) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Clear settings search",
-                        tint = NazoTextSecondary,
-                    )
-                }
+        trailingIcon = {
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close settings search",
+                    tint = NazoTextSecondary,
+                )
             }
-        } else {
-            null
         },
         shape = RoundedCornerShape(18.dp),
         colors = OutlinedTextFieldDefaults.colors(
@@ -394,11 +571,7 @@ private fun SettingsSearchField(
 private fun SettingsSearchResults(
     query: String,
     results: List<SettingsSearchEntry>,
-    forceOffline: Boolean,
-    onForceOfflineChange: (Boolean) -> Unit,
-    remindersEnabled: Boolean,
-    onRemindersEnabledChange: (Boolean) -> Unit,
-    onOpenTarget: (SettingsSearchTarget) -> Unit,
+    onResultClick: (SettingsSearchEntry) -> Unit,
 ) {
     SectionLabel(
         if (results.isEmpty()) "NO MATCHES" else {
@@ -435,7 +608,7 @@ private fun SettingsSearchResults(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Try theme, sound, provider, backup, or accessibility.",
+                text = "Try haptic feedback, dark mode, API key, or backup frequency.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = NazoTextSecondary,
             )
@@ -446,81 +619,193 @@ private fun SettingsSearchResults(
     SettingsCard {
         results.forEachIndexed { index, entry ->
             if (index > 0) RowDivider()
-            val subtitle = "${entry.section} · ${entry.subtitle}"
-            when (entry.target) {
-                SettingsSearchTarget.OfflineMode -> SettingsSwitchRow(
-                    icon = Icons.Filled.SignalWifiOff,
-                    title = entry.title,
-                    subtitle = subtitle,
-                    checked = forceOffline,
-                    onCheckedChange = onForceOfflineChange,
-                )
-                SettingsSearchTarget.DailyReminder -> SettingsSwitchRow(
-                    icon = Icons.Filled.Notifications,
-                    title = entry.title,
-                    subtitle = subtitle,
-                    checked = remindersEnabled,
-                    onCheckedChange = onRemindersEnabledChange,
-                )
-                else -> SettingsRow(
-                    icon = settingsSearchIcon(entry.target),
-                    title = entry.title,
-                    subtitle = subtitle,
-                    onClick = { onOpenTarget(entry.target) },
-                )
-            }
+            SettingsSearchResultRow(
+                entry = entry,
+                onClick = { onResultClick(entry) },
+            )
         }
     }
 }
 
-private fun settingsSearchIcon(target: SettingsSearchTarget): ImageVector = when (target) {
-    SettingsSearchTarget.AiProvider -> Icons.Filled.VpnKey
-    SettingsSearchTarget.OfflineMode -> Icons.Filled.SignalWifiOff
-    SettingsSearchTarget.DailyReminder -> Icons.Filled.Notifications
-    SettingsSearchTarget.Statistics -> Icons.Filled.BarChart
-    SettingsSearchTarget.Appearance -> Icons.Filled.Palette
-    SettingsSearchTarget.Accessibility -> Icons.Filled.AccessibilityNew
-    SettingsSearchTarget.BackupRestore -> Icons.Filled.Backup
-    SettingsSearchTarget.About -> Icons.Filled.Info
+@Composable
+private fun SettingsSearchResultRow(
+    entry: SettingsSearchEntry,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember(entry.id) { MutableInteractionSource() }
+    val shape = rememberNazoRoundedCornerMorphShape(
+        interactionSource = interactionSource,
+        restingCorner = 0.dp,
+        pressedCorner = 12.dp,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(NazoPillUnselected),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = settingsSearchIcon(entry.route),
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = entry.breadcrumb,
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = entry.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = NazoTextSecondary.copy(alpha = 0.55f),
+        )
+    }
+}
+
+private fun settingsSearchIcon(route: SettingsSearchRoute): ImageVector = when (route) {
+    SettingsSearchRoute.Settings -> Icons.Filled.Settings
+    SettingsSearchRoute.AiProvider -> Icons.Filled.VpnKey
+    SettingsSearchRoute.Appearance -> Icons.Filled.Palette
+    SettingsSearchRoute.Accessibility -> Icons.Filled.AccessibilityNew
+    SettingsSearchRoute.BackupRestore -> Icons.Filled.Backup
 }
 
 @Composable
 private fun SettingsHeader(
-    onBackClick: () -> Unit
+    searchActive: Boolean,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpenSearch: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onBackClick: () -> Unit,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberNazoPillCornerMorphShape(
-        interactionSource = interactionSource,
-        pressedCornerPercent = 28f,
-    )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        IconButton(
-            onClick = rememberHapticBack(onBackClick),
-            interactionSource = interactionSource,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(shape)
-                .background(NazoSurface, shape),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = NazoTextPrimary,
-                modifier = Modifier.size(22.dp),
+    val reduceMotion = rememberSystemReduceMotion()
+    AnimatedContent(
+        targetState = searchActive,
+        modifier = Modifier.fillMaxWidth(),
+        transitionSpec = {
+            val duration = if (reduceMotion) 0 else 220
+            val exitFadeDuration = if (reduceMotion) 0 else 110
+            val exitSizeDuration = if (reduceMotion) 0 else 150
+            val transform = if (targetState) {
+                (fadeIn(tween(duration)) + expandHorizontally(
+                    animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.End,
+                )) togetherWith
+                    (fadeOut(tween(exitFadeDuration)) + shrinkHorizontally(
+                        animationSpec = tween(exitSizeDuration),
+                        shrinkTowards = Alignment.Start,
+                    ))
+            } else {
+                (fadeIn(tween(duration)) + expandHorizontally(
+                    animationSpec = tween(duration, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Start,
+                )) togetherWith
+                    (fadeOut(tween(exitFadeDuration)) + shrinkHorizontally(
+                        animationSpec = tween(exitSizeDuration),
+                        shrinkTowards = Alignment.End,
+                    ))
+            }
+            transform.using(SizeTransform(clip = false))
+        },
+        label = "settingsSearchHeader",
+    ) { searching ->
+        if (searching) {
+            SettingsSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                onClose = onCloseSearch,
             )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val backInteraction = remember { MutableInteractionSource() }
+                val backShape = rememberNazoPillCornerMorphShape(
+                    interactionSource = backInteraction,
+                    pressedCornerPercent = 28f,
+                )
+                IconButton(
+                    onClick = rememberHapticBack(onBackClick),
+                    interactionSource = backInteraction,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(backShape)
+                        .background(NazoSurface, backShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = NazoTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                val searchInteraction = remember { MutableInteractionSource() }
+                val searchShape = rememberNazoPillCornerMorphShape(
+                    interactionSource = searchInteraction,
+                    pressedCornerPercent = 28f,
+                )
+                IconButton(
+                    onClick = onOpenSearch,
+                    interactionSource = searchInteraction,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(searchShape)
+                        .background(NazoSurface, searchShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Search settings",
+                        tint = NazoTextPrimary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
         }
-        
-        Spacer(Modifier.width(16.dp))
-        
-        Text(
-            text = "Settings", 
-            style = MaterialTheme.typography.titleLarge, 
-            color = NazoTextPrimary,
-            fontWeight = FontWeight.Bold
-        )
     }
 }
 
@@ -633,6 +918,7 @@ private fun SettingsSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val trigger: (Boolean) -> Unit = { value ->
@@ -648,7 +934,7 @@ private fun SettingsSwitchRow(
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .toggleable(

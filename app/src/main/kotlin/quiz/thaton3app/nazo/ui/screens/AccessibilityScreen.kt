@@ -62,6 +62,8 @@ import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberHapticBack
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPillUnselected
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
@@ -91,6 +93,7 @@ fun AccessibilityScreen(
     soundTheme: SoundTheme,
     onSoundThemeChange: (SoundTheme) -> Unit,
     onBackClick: () -> Unit,
+    spotlightRequest: SettingsSpotlightRequest? = null,
 ) {
     val context = LocalContext.current
     Column(
@@ -136,6 +139,10 @@ fun AccessibilityScreen(
             AccessibilitySwitchRow(
                 icon = Icons.Filled.Home,
                 title = "Classic Home layout",
+                modifier = Modifier.settingsSearchSpotlight(
+                    SettingsSearchIds.ClassicHome,
+                    spotlightRequest,
+                ),
                 subtitle = "Restore the familiar scrolling Home with Challenge Packs and Collections on the page",
                 checked = classicHomeLayout,
                 onCheckedChange = onClassicHomeLayoutChange,
@@ -146,22 +153,39 @@ fun AccessibilityScreen(
             AccessibilitySwitchRow(
                 icon = Icons.Filled.Contrast,
                 title = "High contrast",
+                modifier = Modifier.settingsSearchSpotlight(
+                    SettingsSearchIds.HighContrast,
+                    spotlightRequest,
+                ),
                 subtitle = "Raise text to 7:1 and controls to 4.5:1 where the palette allows",
                 checked = highContrast,
                 onCheckedChange = onHighContrastChange,
             )
             AccessibilityDivider()
-            ChoiceHeading(Icons.Filled.TextFields, "Text size", "Added on top of Android's selected font size")
-            AccessibilityTextScale.values().forEach { option ->
-                AccessibilityChoice(
-                    title = option.label,
-                    subtitle = option.description,
-                    selected = textScale == option,
-                    onClick = {
-                        Haptics.soft(context)
-                        onTextScaleChange(option)
-                    },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.TextSize,
+                        spotlightRequest,
+                    ),
+            ) {
+                ChoiceHeading(
+                    Icons.Filled.TextFields,
+                    "Text size",
+                    "Added on top of Android's selected font size",
                 )
+                AccessibilityTextScale.values().forEach { option ->
+                    AccessibilityChoice(
+                        title = option.label,
+                        subtitle = option.description,
+                        selected = textScale == option,
+                        onClick = {
+                            Haptics.soft(context)
+                            onTextScaleChange(option)
+                        },
+                    )
+                }
             }
         }
 
@@ -169,6 +193,10 @@ fun AccessibilityScreen(
             AccessibilitySwitchRow(
                 icon = Icons.Filled.Animation,
                 title = "Reduce motion",
+                modifier = Modifier.settingsSearchSpotlight(
+                    SettingsSearchIds.ReduceMotion,
+                    spotlightRequest,
+                ),
                 subtitle = if (systemReduceMotion) {
                     "Android Remove animations is active; Nazo is already reducing motion"
                 } else {
@@ -180,17 +208,30 @@ fun AccessibilityScreen(
         }
 
         AccessibilitySection("TIMING") {
-            ChoiceHeading(Icons.Filled.Timer, "Timer assist", "All question modes and Guessing; Blitz keeps its 60-second rule")
-            TimerAssist.values().forEach { option ->
-                AccessibilityChoice(
-                    title = option.label,
-                    subtitle = option.description,
-                    selected = timerAssist == option,
-                    onClick = {
-                        Haptics.soft(context)
-                        onTimerAssistChange(option)
-                    },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.TimerAssist,
+                        spotlightRequest,
+                    ),
+            ) {
+                ChoiceHeading(
+                    Icons.Filled.Timer,
+                    "Timer assist",
+                    "All question modes and Guessing; Blitz keeps its 60-second rule",
                 )
+                TimerAssist.values().forEach { option ->
+                    AccessibilityChoice(
+                        title = option.label,
+                        subtitle = option.description,
+                        selected = timerAssist == option,
+                        onClick = {
+                            Haptics.soft(context)
+                            onTimerAssistChange(option)
+                        },
+                    )
+                }
             }
         }
 
@@ -198,6 +239,10 @@ fun AccessibilityScreen(
             AccessibilitySwitchRow(
                 icon = Icons.Filled.TouchApp,
                 title = "Haptic feedback",
+                modifier = Modifier.settingsSearchSpotlight(
+                    SettingsSearchIds.HapticFeedback,
+                    spotlightRequest,
+                ),
                 subtitle = "Vibration for taps, answers, and countdown warnings",
                 checked = hapticsEnabled,
                 onCheckedChange = onHapticsEnabledChange,
@@ -206,27 +251,40 @@ fun AccessibilityScreen(
             AccessibilitySwitchRow(
                 icon = Icons.AutoMirrored.Filled.VolumeUp,
                 title = "Sound effects",
+                modifier = Modifier.settingsSearchSpotlight(
+                    SettingsSearchIds.SoundEffects,
+                    spotlightRequest,
+                ),
                 subtitle = "Audio cues for answers, results, and new records",
                 checked = soundEnabled,
                 onCheckedChange = onSoundEnabledChange,
             )
             AccessibilityDivider()
-            ChoiceHeading(
-                Icons.Filled.MusicNote,
-                "Sound style",
-                if (soundEnabled) "Select a style to preview it" else "Preview a style without enabling all sounds",
-            )
-            SoundTheme.values().forEach { option ->
-                AccessibilityChoice(
-                    title = option.label,
-                    subtitle = option.blurb,
-                    selected = soundTheme == option,
-                    onClick = {
-                        Haptics.soft(context)
-                        onSoundThemeChange(option)
-                        Sounds.preview(context, option)
-                    },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .settingsSearchSpotlight(
+                        SettingsSearchIds.SoundStyle,
+                        spotlightRequest,
+                    ),
+            ) {
+                ChoiceHeading(
+                    Icons.Filled.MusicNote,
+                    "Sound style",
+                    if (soundEnabled) "Select a style to preview it" else "Preview a style without enabling all sounds",
                 )
+                SoundTheme.values().forEach { option ->
+                    AccessibilityChoice(
+                        title = option.label,
+                        subtitle = option.blurb,
+                        selected = soundTheme == option,
+                        onClick = {
+                            Haptics.soft(context)
+                            onSoundThemeChange(option)
+                            Sounds.preview(context, option)
+                        },
+                    )
+                }
             }
         }
 
@@ -305,6 +363,7 @@ private fun AccessibilitySwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -314,7 +373,7 @@ private fun AccessibilitySwitchRow(
         pressedCorner = 12.dp,
     )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .toggleable(
@@ -342,7 +401,11 @@ private fun AccessibilitySwitchRow(
 }
 
 @Composable
-private fun ChoiceHeading(icon: ImageVector, title: String, subtitle: String) {
+private fun ChoiceHeading(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+) {
     Row(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
