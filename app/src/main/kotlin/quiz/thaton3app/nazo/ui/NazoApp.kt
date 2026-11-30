@@ -87,6 +87,7 @@ import quiz.thaton3app.nazo.daily.DailyStore
 import quiz.thaton3app.nazo.data.AdaptiveAttempt
 import quiz.thaton3app.nazo.data.AdaptiveDifficulty
 import quiz.thaton3app.nazo.data.AdaptiveQuizState
+import quiz.thaton3app.nazo.data.AdaptiveTier
 import quiz.thaton3app.nazo.data.BossQuestion
 import quiz.thaton3app.nazo.data.CategoryClimb
 import quiz.thaton3app.nazo.data.LocalQuestionBank
