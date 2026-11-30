@@ -181,7 +181,11 @@ import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 import quiz.thaton3app.nazo.ui.onboarding.OnboardingPrefs
 import quiz.thaton3app.nazo.ui.onboarding.OnboardingScreen
 import quiz.thaton3app.nazo.ui.screens.*
-import quiz.thaton3app.nazo.ui.screens.GenerationState
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchCause
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchCoordinator
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchEvent
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchSource
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 import quiz.thaton3app.nazo.ui.theme.NazoTheme
@@ -1409,11 +1413,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var guessPrefetchJob by remember { mutableStateOf<Job?>(null) }
 
     val scope = rememberCoroutineScope()
-    var generationState by remember { mutableStateOf<GenerationState>(GenerationState.Idle) }
-    // Monotonic id of the newest generation attempt. A retry bumps it, so an
-    // older attempt that finishes later can tell it has been superseded and
-    // drop its result instead of racing the new one. A plain Job reference is
-    // not enough here: the auto-fallback path re-enters launchGeneration from
+    var deckLaunchState by remember {
+        mutableStateOf<DeckLaunchState>(DeckLaunchState.Idle)
+    }
+    var deckLaunchAttempt by remember { mutableIntStateOf(0) }
+    // Monotonic id of the newest generation execution. A retry or fallback
+    // bumps it, so an older provider response that finishes later can tell it
+    // has been superseded and drop its result instead of racing the new one. A
+    // plain Job reference is not enough here: the auto-fallback path re-enters
+    // launchGeneration from
     // INSIDE the running job, so cancelling "the previous job" would cancel the
     // very coroutine doing the cancelling.
     var generationToken by remember { mutableStateOf(0) }
@@ -1430,6 +1438,57 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // the cache and pull a fresh set from the API — so "Generate AI quiz" again doesn't repeat
     // questions the user just did. Session-only (in-memory), so a relaunch starts fresh anyway.
     var answeredKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    fun transitionDeckLaunch(event: DeckLaunchEvent) {
+        deckLaunchState = DeckLaunchCoordinator.transition(deckLaunchState, event)
+    }
+
+    fun beginDeckLaunch(): Int {
+        val attemptId = ++deckLaunchAttempt
+        transitionDeckLaunch(DeckLaunchEvent.Start(attemptId))
+        return attemptId
+    }
+
+    fun beginDeckRetry(provider: String, model: String): Int {
+        val attemptId = ++deckLaunchAttempt
+        transitionDeckLaunch(
+            DeckLaunchEvent.Retry(
+                attemptId = attemptId,
+                provider = provider,
+                model = model,
+            ),
+        )
+        return attemptId
+    }
+
+    fun cancelDeckLaunch() {
+        generationToken++
+        generationJob?.cancel()
+        deckLaunchState.attemptId.takeIf { it > 0 }?.let { attemptId ->
+            transitionDeckLaunch(DeckLaunchEvent.Cancel(attemptId))
+        }
+    }
+
+    fun beginImmediateLocalDeck(): Int {
+        val attemptId = beginDeckLaunch()
+        transitionDeckLaunch(
+            DeckLaunchEvent.PrepareLocal(
+                attemptId = attemptId,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
+        return attemptId
+    }
+
+    fun completeImmediateLocalDeck(attemptId: Int) {
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = attemptId,
+                source = DeckLaunchSource.Local,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
+    }
 
     /**
      * Holds the caller until the loading card has been on screen for
@@ -1481,7 +1540,20 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         )
     }
 
-    fun runLocal(topic: String, difficulty: String, count: Int) {
+    fun runLocal(
+        topic: String,
+        difficulty: String,
+        count: Int,
+        attemptId: Int = deckLaunchState.attemptId,
+        cause: DeckLaunchCause = DeckLaunchCause.Initial,
+    ) {
+        val activeAttempt = attemptId.takeIf { it > 0 } ?: beginDeckLaunch()
+        transitionDeckLaunch(
+            DeckLaunchEvent.PrepareLocal(
+                attemptId = activeAttempt,
+                cause = cause,
+            ),
+        )
         // Anti-repeat (session + persistent history): over-fetch from the
         // bank, prefer questions the player hasn't answered this launch OR
         // in the recent past, and only top up with seen ones when the pool
@@ -1497,6 +1569,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         if (pool.isEmpty()) {
             offlineDialogMode = null
+            transitionDeckLaunch(
+                DeckLaunchEvent.Fail(
+                    attemptId = activeAttempt,
+                    message = "No local questions are available for this topic.",
+                    canUseLocal = false,
+                ),
+            )
             localTopicMiss = LocalTopicMissRequest(topic, difficulty, count, quizMode)
             return
         }
@@ -1552,6 +1631,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
         if (playable.isEmpty()) {
             offlineDialogMode = null
+            transitionDeckLaunch(
+                DeckLaunchEvent.Fail(
+                    attemptId = activeAttempt,
+                    message = "The local question set could not fill this game.",
+                    canUseLocal = false,
+                ),
+            )
             localTopicMiss = LocalTopicMissRequest(topic, difficulty, count, quizMode)
             return
         }
@@ -1560,7 +1646,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = activeAttempt,
+                source = DeckLaunchSource.Local,
+                cause = cause,
+            ),
+        )
         // Score-and-time races begin when the first question is ready, never
         // while a provider or local deck is still being prepared.
         restartQuizClock()
@@ -1572,7 +1664,21 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         }
     }
 
-    fun launchGeneration(req: GenerationRequest) {
+    fun launchGeneration(
+        req: GenerationRequest,
+        attemptId: Int,
+        cause: DeckLaunchCause,
+    ) {
+        if (cause == DeckLaunchCause.Initial) {
+            transitionDeckLaunch(
+                DeckLaunchEvent.CheckCache(
+                    attemptId = attemptId,
+                    provider = req.provider,
+                    model = req.model,
+                    cause = cause,
+                ),
+            )
+        }
         val cacheKey = QuizCache.key(
             req.provider,
             req.model,
@@ -1630,7 +1736,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     currentQuestionIndex = 0
                     score = 0
                     aiGenerated = true
-                    generationState = GenerationState.Idle
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.Succeed(
+                            attemptId = attemptId,
+                            source = DeckLaunchSource.Cache,
+                            cause = cause,
+                        ),
+                    )
                     restartQuizClock()
                     quizProgressionGate.startSession()
                     if (req.isFallback) {
@@ -1649,17 +1761,21 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 }
             }
         }
-        generationState = GenerationState.Loading(
-            if (req.isFallback) {
-                "Trying one alternate model • ${req.provider} • ${req.model}"
-            } else {
-                "${req.provider} • ${req.model}"
-            }
-        )
+        if (cause == DeckLaunchCause.Initial) {
+            transitionDeckLaunch(
+                DeckLaunchEvent.Generate(
+                    attemptId = attemptId,
+                    provider = req.provider,
+                    model = req.model,
+                ),
+            )
+        }
         // Only (re)start the dwell clock when the spinner is actually appearing.
         // The auto-fallback re-enters here mid-flight; restarting it there would
         // stack a second delay onto one user-visible loading period.
-        if (!req.isFallback) loadingShownAt = SystemClock.elapsedRealtime()
+        if (cause != DeckLaunchCause.Fallback) {
+            loadingShownAt = SystemClock.elapsedRealtime()
+        }
         if (navigationStack.last() != Screen.Loading) {
             if (navigationStack.last() == Screen.Results) replace(Screen.Loading)
             else navigate(Screen.Loading)
@@ -1685,7 +1801,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 .onSuccess { qs ->
                     if (token != generationToken) return@onSuccess
                     if (qs.isEmpty()) {
-                        runLocal(req.topic, req.difficulty, req.count)
+                        runLocal(
+                            topic = req.topic,
+                            difficulty = req.difficulty,
+                            count = req.count,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Fallback,
+                        )
                         return@onSuccess
                     }
                     QuizCache.put(cacheKey, qs)
@@ -1727,7 +1849,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         ordered
                     }
                     if (playable.isEmpty()) {
-                        runLocal(req.topic, req.difficulty, req.count)
+                        runLocal(
+                            topic = req.topic,
+                            difficulty = req.difficulty,
+                            count = req.count,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Fallback,
+                        )
                         return@onSuccess
                     }
                     questions = playable
@@ -1735,7 +1863,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     currentQuestionIndex = 0
                     score = 0
                     aiGenerated = true
-                    generationState = GenerationState.Idle
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.Succeed(
+                            attemptId = attemptId,
+                            source = DeckLaunchSource.Generated,
+                            cause = cause,
+                        ),
+                    )
                     restartQuizClock()
                     quizProgressionGate.startSession()
                     if (req.isFallback) {
@@ -1770,7 +1904,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             fallbackCause = failureMessage,
                         )
                         generationRequest = retry
-                        launchGeneration(retry)
+                        transitionDeckLaunch(
+                            DeckLaunchEvent.Fallback(
+                                attemptId = attemptId,
+                                provider = req.provider,
+                                failedModel = req.model,
+                                alternateModel = altModel,
+                            ),
+                        )
+                        launchGeneration(
+                            req = retry,
+                            attemptId = attemptId,
+                            cause = DeckLaunchCause.Fallback,
+                        )
                         return@onFailure
                     }
                     val msg = if (req.isFallback) {
@@ -1783,9 +1929,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     awaitMinimumLoading()
                     // Re-check: the user may have cancelled during the dwell.
                     if (token != generationToken) return@onFailure
-                    generationState = GenerationState.Error(
-                        message = msg,
-                        isModelError = msg.contains("model", ignoreCase = true),
+                    transitionDeckLaunch(
+                        DeckLaunchEvent.Fail(
+                            attemptId = attemptId,
+                            message = msg,
+                            isModelError = msg.contains("model", ignoreCase = true),
+                            canUseLocal = true,
+                        ),
                     )
                 }
         }
@@ -1831,6 +1981,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     fun startChallengePack(pack: ChallengePack) {
+        val attemptId = beginDeckLaunch()
+        transitionDeckLaunch(
+            DeckLaunchEvent.PrepareLocal(
+                attemptId = attemptId,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
         themePrefs.lastMode = NazoMode.QUIZ.name
         clearFriendlyRival()
         activeChallengePackId = pack.id
@@ -1846,7 +2003,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         score = 0
         aiGenerated = false
         generationRequest = null
-        generationState = GenerationState.Idle
+        transitionDeckLaunch(
+            DeckLaunchEvent.Succeed(
+                attemptId = attemptId,
+                source = DeckLaunchSource.Local,
+                cause = DeckLaunchCause.Initial,
+            ),
+        )
         restartQuizClock()
         quizProgressionGate.startSession()
         if (navigationStack.last() in setOf(Screen.Loading, Screen.Results)) {
@@ -1875,6 +2038,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         },
         request: (GenerationCredentials) -> GenerationRequest,
     ) {
+        val attemptId = beginDeckLaunch()
         val credentials = generationCredentials()
         when (
             mode.resolveLaunchRoute(
@@ -1888,16 +2052,41 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 if (!isOfflineMode && networkOffline) {
                     offlineDialogMode = StartupMode.OFFLINE
                 }
-                runLocal(topic, difficulty, count)
+                runLocal(
+                    topic = topic,
+                    difficulty = difficulty,
+                    count = count,
+                    attemptId = attemptId,
+                )
             }
             ModeLaunchRoute.Ai -> {
                 val ready = checkNotNull(credentials)
                 val generation = request(ready)
                 generationRequest = generation
-                launchGeneration(generation)
+                launchGeneration(
+                    req = generation,
+                    attemptId = attemptId,
+                    cause = DeckLaunchCause.Initial,
+                )
             }
-            ModeLaunchRoute.NeedsProvider -> onProviderRequired()
+            ModeLaunchRoute.NeedsProvider -> {
+                transitionDeckLaunch(
+                    DeckLaunchEvent.Fail(
+                        attemptId = attemptId,
+                        message = "Set up an AI provider before starting this mode.",
+                        canUseLocal = true,
+                    ),
+                )
+                onProviderRequired()
+            }
             ModeLaunchRoute.NeedsConnection -> {
+                transitionDeckLaunch(
+                    DeckLaunchEvent.Fail(
+                        attemptId = attemptId,
+                        message = "This mode needs an internet connection.",
+                        canUseLocal = false,
+                    ),
+                )
                 // Question-backed modes currently all declare a local source;
                 // keep this defensive branch non-crashing if a future mode does not.
                 offlineDialogMode = StartupMode.OFFLINE
@@ -2028,6 +2217,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
      * in [answer] and banks the bonus XP.
      */
     fun startDailyChallenge() {
+        val attemptId = beginImmediateLocalDeck()
         clearChallengePack()
         clearFriendlyRival()
         questions = DailyChallenge.questionsForToday()
@@ -2035,7 +2225,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Daily"
         isDailyQuiz = true
         quizMode = "normal"
@@ -2054,6 +2244,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun startPractice() {
         val set = missedStore.practiceSet(10)
         if (set.isEmpty()) return
+        val attemptId = beginImmediateLocalDeck()
         clearChallengePack()
         clearFriendlyRival()
         questions = set
@@ -2061,7 +2252,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Practice"
         isDailyQuiz = false
         quizMode = "normal"
@@ -2075,6 +2266,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun startMistakeRematch() {
         val set = instantMistakeRematchQuestions(questions, userAnswers)
         if (set.isEmpty()) return
+        val attemptId = beginImmediateLocalDeck()
         clearChallengePack()
         clearFriendlyRival()
         questions = set.map(Question::withShuffledOptions)
@@ -2082,7 +2274,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Practice"
         isDailyQuiz = false
         quizMode = "normal"
@@ -2319,6 +2511,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
 
     fun startBlitz(topic: String, difficulty: String) {
+        val attemptId = beginImmediateLocalDeck()
         clearChallengePack()
         clearFriendlyRival()
         themePrefs.lastMode = NazoMode.BLITZ.name
@@ -2331,6 +2524,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         // questions first. The chosen difficulty picks the pool.
         val pool = LocalQuestionBank.getQuestions(80, topic, difficulty)
         if (pool.isEmpty()) {
+            transitionDeckLaunch(
+                DeckLaunchEvent.Fail(
+                    attemptId = attemptId,
+                    message = "No local questions are available for this topic.",
+                    canUseLocal = false,
+                ),
+            )
             localTopicMiss = LocalTopicMissRequest(topic, difficulty, count = 60, mode = "blitz")
             return
         }
@@ -2343,7 +2543,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         currentQuestionIndex = 0
         score = 0
         aiGenerated = false
-        generationState = GenerationState.Idle
+        completeImmediateLocalDeck(attemptId)
         // Blitz stays a fixed competitive 60-second mode; Timer assist applies
         // to per-question clocks and Guessing rounds instead.
         blitzDeadline = SystemClock.elapsedRealtime() + 60_000L
@@ -3993,31 +4193,68 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     )
 
                     Screen.Loading -> LoadingScreen(
-                        state = generationState,
-                        // launchGeneration sets Loading and stamps the dwell
-                        // clock, so the card always cross-fades back to the wavy
-                        // spinner and stays there for MIN_LOADING_MS — even when
-                        // the retry fails again within a millisecond.
-                        onRetry = { generationRequest?.let { launchGeneration(it) } },
-                        onUseLocal = { generationRequest?.let { runLocal(it.topic, it.difficulty, it.count) } },
+                        state = deckLaunchState,
+                        // Every retry gets a new logical attempt id. The
+                        // coordinator then rejects any late completion from
+                        // the failed/cancelled attempt before navigation can run.
+                        onRetry = {
+                            generationRequest?.let { request ->
+                                val retry = request.copy(
+                                    isFallback = false,
+                                    fallbackFromModel = null,
+                                    fallbackCause = null,
+                                )
+                                generationRequest = retry
+                                val attemptId = beginDeckRetry(retry.provider, retry.model)
+                                launchGeneration(
+                                    req = retry,
+                                    attemptId = attemptId,
+                                    cause = DeckLaunchCause.Retry,
+                                )
+                            }
+                        },
+                        onUseLocal = {
+                            generationRequest?.let { request ->
+                                runLocal(
+                                    topic = request.topic,
+                                    difficulty = request.difficulty,
+                                    count = request.count,
+                                    cause = DeckLaunchCause.Fallback,
+                                )
+                            }
+                        },
                         onCancel = {
-                            // Stop the in-flight request; otherwise it lands
-                            // after we have already left the screen.
-                            generationToken++
-                            generationJob?.cancel()
-                            generationState = GenerationState.Idle
+                            cancelDeckLaunch()
                             goHome()
                         },
-                        onHomeClick = { goHome() },
-                        onSettingsClick = { navigate(Screen.Settings) },
-                        availableModels = generationRequest?.provider?.let { apiKeyStore.getModels(it) } ?: emptyList(),
+                        onHomeClick = {
+                            cancelDeckLaunch()
+                            goHome()
+                        },
+                        onSettingsClick = {
+                            cancelDeckLaunch()
+                            replace(Screen.Settings)
+                        },
+                        availableModels = generationRequest?.provider?.let {
+                            apiKeyStore.getModels(it)
+                        } ?: emptyList(),
                         currentModel = generationRequest?.model ?: "",
                         onChangeModel = { model ->
-                            generationRequest?.let { req ->
-                                apiKeyStore.saveModel(req.provider, model)
-                                val next = req.copy(model = model)
+                            generationRequest?.let { request ->
+                                apiKeyStore.saveModel(request.provider, model)
+                                val next = request.copy(
+                                    model = model,
+                                    isFallback = false,
+                                    fallbackFromModel = null,
+                                    fallbackCause = null,
+                                )
                                 generationRequest = next
-                                launchGeneration(next)
+                                val attemptId = beginDeckRetry(next.provider, next.model)
+                                launchGeneration(
+                                    req = next,
+                                    attemptId = attemptId,
+                                    cause = DeckLaunchCause.Retry,
+                                )
                             }
                         },
                     )
@@ -4343,9 +4580,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     topic = request.topic,
                     onChangeTopic = {
                         localTopicMiss = null
-                        generationToken++
-                        generationJob?.cancel()
-                        generationState = GenerationState.Idle
+                        cancelDeckLaunch()
                         goHome()
                     },
                     onUseAnyTopic = {

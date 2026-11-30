@@ -1,5 +1,6 @@
 package quiz.thaton3app.nazo.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -58,6 +59,7 @@ import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.WavySpinner
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoErrorBg
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
@@ -68,22 +70,16 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 
 /**
- * Drives the quiz-generation screen. The host (NazoApp) keeps this state in memory and
- * decides navigation. On a generation failure we surface an explicit Error state with
- * Retry / Use Local — we never silently fall back to the local bank.
+ * Drives the deck-launch screen from the same explicit state machine that owns
+ * local, cache, generation, retry, fallback, and cancellation decisions.
  */
-sealed interface GenerationState {
-    data object Idle : GenerationState
-    data class Loading(val providerModel: String) : GenerationState
-    data class Error(val message: String, val isModelError: Boolean = false) : GenerationState
-}
 
 /** Which face of the generation card is showing. See the AnimatedContent below. */
 private enum class GenerationPhase { LOADING, ERROR }
 
 @Composable
 fun LoadingScreen(
-    state: GenerationState,
+    state: DeckLaunchState,
     onRetry: () -> Unit,
     onUseLocal: () -> Unit,
     onCancel: () -> Unit,
@@ -93,6 +89,7 @@ fun LoadingScreen(
     currentModel: String = "",
     onChangeModel: (String) -> Unit = {},
 ) {
+    BackHandler(onBack = onCancel)
     // No background of our own here: the app root always paints NazoBackground
     // plus the floating particles behind every screen, and screens render
     // transparent on top — an opaque fill would hide the particles.
@@ -200,7 +197,7 @@ fun LoadingScreen(
                             // input once AnimatedContent begins the swap.
                             AnimatedContent(
                                 targetState = when (state) {
-                                    is GenerationState.Error -> GenerationPhase.ERROR
+                                    is DeckLaunchState.Failed -> GenerationPhase.ERROR
                                     else -> GenerationPhase.LOADING
                                 },
                                 transitionSpec = {
@@ -230,7 +227,7 @@ fun LoadingScreen(
                                 ) {
                                     when (phase) {
                                         GenerationPhase.ERROR -> {
-                                            val error = state as? GenerationState.Error
+                                            val error = state as? DeckLaunchState.Failed
                                             ErrorContent(
                                                 message = error?.message.orEmpty(),
                                                 isModelError = error?.isModelError == true,
@@ -243,8 +240,7 @@ fun LoadingScreen(
                                             )
                                         }
                                         GenerationPhase.LOADING -> LoadingContent(
-                                            providerModel = (state as? GenerationState.Loading)
-                                                ?.providerModel.orEmpty(),
+                                            providerModel = state.loadingLabel(),
                                             onCancel = onCancel,
                                         )
                                     }
@@ -256,6 +252,20 @@ fun LoadingScreen(
             }
         }
     }
+}
+
+private fun DeckLaunchState.loadingLabel(): String = when (this) {
+    is DeckLaunchState.CheckingCache -> "Checking saved questions • $provider • $model"
+    is DeckLaunchState.Generating -> "$provider • $model"
+    is DeckLaunchState.Retrying -> "Retrying • $provider • $model"
+    is DeckLaunchState.FallingBack ->
+        "Trying alternate model • $provider • $alternateModel"
+    is DeckLaunchState.PreparingLocal -> "Preparing local questions"
+    is DeckLaunchState.Resolving -> "Choosing the best available source"
+    DeckLaunchState.Idle,
+    is DeckLaunchState.Ready,
+    is DeckLaunchState.Failed,
+    is DeckLaunchState.Cancelled -> ""
 }
 
 @Composable

@@ -5,15 +5,24 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 
@@ -33,13 +42,40 @@ internal fun Modifier.settingsSearchSpotlight(
 ): Modifier = composed {
     val requester = remember(targetId) { BringIntoViewRequester() }
     val edgeAlpha = remember(targetId) { Animatable(0f) }
+    var targetSize by remember(targetId) { mutableStateOf(IntSize.Zero) }
+    val view = LocalView.current
     val reduceMotion = rememberSystemReduceMotion()
     val active = request?.targetId == targetId
 
     LaunchedEffect(request) {
         if (!active) return@LaunchedEffect
         delay(if (reduceMotion) 1L else 180L)
-        requester.bringIntoView()
+        val systemBars = ViewCompat.getRootWindowInsets(view)?.getInsets(
+            WindowInsetsCompat.Type.systemBars(),
+        )
+        val viewportHeight = (
+            view.height - (systemBars?.top ?: 0) - (systemBars?.bottom ?: 0)
+        ).coerceAtLeast(0)
+        if (viewportHeight > 0 && targetSize.height > 0) {
+            // Expanding the requested rectangle equally above and below asks
+            // every enclosing scroll container to place the real control in
+            // the viewport's centre. At either scroll limit Compose naturally
+            // settles as close as possible, so bottom-most controls stay low
+            // instead of attempting an impossible overscroll.
+            val verticalSpace = (
+                (viewportHeight - targetSize.height) / 2f
+            ).coerceAtLeast(0f)
+            requester.bringIntoView(
+                Rect(
+                    left = 0f,
+                    top = -verticalSpace,
+                    right = targetSize.width.toFloat(),
+                    bottom = targetSize.height + verticalSpace,
+                ),
+            )
+        } else {
+            requester.bringIntoView()
+        }
         edgeAlpha.snapTo(1f)
         if (reduceMotion) {
             delay(900L)
@@ -61,6 +97,7 @@ internal fun Modifier.settingsSearchSpotlight(
 
     this
         .bringIntoViewRequester(requester)
+        .onSizeChanged { targetSize = it }
         .drawWithContent {
             drawContent()
             if (edgeAlpha.value > 0f) {
