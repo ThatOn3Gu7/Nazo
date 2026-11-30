@@ -67,6 +67,7 @@ import quiz.thaton3app.nazo.data.settings.QuizCollectionPolicy
 import quiz.thaton3app.nazo.ui.components.ChallengePackGrid
 import quiz.thaton3app.nazo.ui.components.ChallengePackShelf
 import quiz.thaton3app.nazo.ui.components.Haptics
+import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedColumn
 import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedRow
 import quiz.thaton3app.nazo.ui.components.QuizLaunchOrigin
 import quiz.thaton3app.nazo.ui.components.isLandscape
@@ -302,13 +303,16 @@ private fun PlayLibraryRail(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(28.dp)
-    Column(
-        modifier = modifier
-            .shadow(elevation = 6.dp, shape = shape, clip = false)
-            .background(NazoNavBar, shape)
-            .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), shape)
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+    NazoSlidingSegmentedColumn(
+        optionCount = PlayLibrarySection.entries.size,
+        selectedIndex = section.ordinal,
+        segmentHeight = 58.dp,
+        itemSpacing = 5.dp,
+        modifier = modifier.shadow(elevation = 6.dp, shape = shape, clip = false),
+        containerColor = NazoNavBar,
+        borderColor = NazoTextSecondary.copy(alpha = 0.08f),
+        railShape = shape,
+        indicatorShape = RoundedCornerShape(16.dp),
     ) {
         LibraryTab(
             label = "Curated",
@@ -318,6 +322,7 @@ private fun PlayLibraryRail(
             onClick = { onSelected(PlayLibrarySection.Curated) },
             centered = false,
             modifier = Modifier.fillMaxWidth(),
+            drawSelectedBackground = false,
         )
         LibraryTab(
             label = "My Collections",
@@ -327,6 +332,7 @@ private fun PlayLibraryRail(
             onClick = { onSelected(PlayLibrarySection.Collections) },
             centered = false,
             modifier = Modifier.fillMaxWidth(),
+            drawSelectedBackground = false,
         )
     }
 }

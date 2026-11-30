@@ -7,8 +7,11 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,14 +52,103 @@ internal fun slidingSelectionDirection(
     else -> SlidingSelectionDirection.Stationary
 }
 
+private data class SlidingIndicatorEdges(
+    val leading: Float,
+    val trailing: Float,
+    val alpha: Float,
+)
+
 /**
- * Equal-width segmented selector with one physical indicator instead of one
- * independently fading background per option.
- *
- * The edge facing the destination uses a quicker spring while the rear edge
- * follows with a softer spring. Long jumps therefore stretch in their travel
- * direction, glide across the rail, and settle back to one segment.
+ * Drives either axis of a physical segmented indicator. The destination-facing
+ * edge uses a quicker spring while the rear edge follows with a softer spring.
  */
+@Composable
+private fun rememberSlidingIndicatorEdges(
+    optionCount: Int,
+    selectedIndex: Int?,
+    indicatorExtent: Float,
+    stepExtent: Float,
+): SlidingIndicatorEdges {
+    val reduceMotion = rememberSystemReduceMotion()
+    val currentIndex = selectedIndex?.coerceIn(0, optionCount - 1)
+    val initialIndex = currentIndex ?: 0
+    val leadingEdge = remember(optionCount, indicatorExtent, stepExtent) {
+        Animatable(initialIndex * stepExtent)
+    }
+    val trailingEdge = remember(optionCount, indicatorExtent, stepExtent) {
+        Animatable(initialIndex * stepExtent + indicatorExtent)
+    }
+    var previousIndex by remember(optionCount, indicatorExtent, stepExtent) {
+        mutableIntStateOf(initialIndex)
+    }
+    var hadVisibleSelection by remember(optionCount, indicatorExtent, stepExtent) {
+        mutableStateOf(currentIndex != null)
+    }
+    val indicatorAlpha by animateFloatAsState(
+        targetValue = if (currentIndex == null) 0f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(120),
+        label = "slidingSelectionIndicatorAlpha",
+    )
+
+    LaunchedEffect(currentIndex, reduceMotion, indicatorExtent, stepExtent) {
+        if (currentIndex == null) {
+            hadVisibleSelection = false
+            return@LaunchedEffect
+        }
+        val targetLeading = currentIndex * stepExtent
+        val targetTrailing = targetLeading + indicatorExtent
+        if (reduceMotion || !hadVisibleSelection) {
+            leadingEdge.snapTo(targetLeading)
+            trailingEdge.snapTo(targetTrailing)
+            previousIndex = currentIndex
+            hadVisibleSelection = true
+            return@LaunchedEffect
+        }
+
+        val direction = slidingSelectionDirection(previousIndex, currentIndex)
+        previousIndex = currentIndex
+        val frontEdgeSpring = spring<Float>(
+            dampingRatio = 0.78f,
+            stiffness = 620f,
+        )
+        val rearEdgeSpring = spring<Float>(
+            dampingRatio = 0.90f,
+            stiffness = 320f,
+        )
+        val settledSpring = spring<Float>(
+            dampingRatio = 0.86f,
+            stiffness = 480f,
+        )
+        launch {
+            leadingEdge.animateTo(
+                targetValue = targetLeading,
+                animationSpec = when (direction) {
+                    SlidingSelectionDirection.TowardStart -> frontEdgeSpring
+                    SlidingSelectionDirection.TowardEnd -> rearEdgeSpring
+                    SlidingSelectionDirection.Stationary -> settledSpring
+                },
+            )
+        }
+        launch {
+            trailingEdge.animateTo(
+                targetValue = targetTrailing,
+                animationSpec = when (direction) {
+                    SlidingSelectionDirection.TowardStart -> rearEdgeSpring
+                    SlidingSelectionDirection.TowardEnd -> frontEdgeSpring
+                    SlidingSelectionDirection.Stationary -> settledSpring
+                },
+            )
+        }
+    }
+
+    return SlidingIndicatorEdges(
+        leading = leadingEdge.value,
+        trailing = trailingEdge.value,
+        alpha = indicatorAlpha,
+    )
+}
+
+/** Equal-width horizontal selector with one elastic, traveling indicator. */
 @Composable
 internal fun NazoSlidingSegmentedRow(
     optionCount: Int,
@@ -70,7 +163,6 @@ internal fun NazoSlidingSegmentedRow(
     content: @Composable RowScope.() -> Unit,
 ) {
     require(optionCount > 0)
-    val reduceMotion = rememberSystemReduceMotion()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -82,85 +174,20 @@ internal fun NazoSlidingSegmentedRow(
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val segmentWidth = maxWidth.value / optionCount
-            val currentIndex = selectedIndex?.coerceIn(0, optionCount - 1)
-            val initialIndex = currentIndex ?: 0
-            val leadingEdge = remember(optionCount, maxWidth.value) {
-                Animatable(initialIndex * segmentWidth)
-            }
-            val trailingEdge = remember(optionCount, maxWidth.value) {
-                Animatable((initialIndex + 1) * segmentWidth)
-            }
-            var previousIndex by remember(optionCount, maxWidth.value) {
-                mutableIntStateOf(initialIndex)
-            }
-            var hadVisibleSelection by remember(optionCount, maxWidth.value) {
-                androidx.compose.runtime.mutableStateOf(currentIndex != null)
-            }
-            val indicatorAlpha by animateFloatAsState(
-                targetValue = if (currentIndex == null) 0f else 1f,
-                animationSpec = if (reduceMotion) snap() else tween(120),
-                label = "slidingSelectionIndicatorAlpha",
+            val edges = rememberSlidingIndicatorEdges(
+                optionCount = optionCount,
+                selectedIndex = selectedIndex,
+                indicatorExtent = segmentWidth,
+                stepExtent = segmentWidth,
             )
-
-            LaunchedEffect(currentIndex, reduceMotion, segmentWidth) {
-                if (currentIndex == null) {
-                    hadVisibleSelection = false
-                    return@LaunchedEffect
-                }
-                val targetLeading = currentIndex * segmentWidth
-                val targetTrailing = (currentIndex + 1) * segmentWidth
-                if (reduceMotion || !hadVisibleSelection) {
-                    leadingEdge.snapTo(targetLeading)
-                    trailingEdge.snapTo(targetTrailing)
-                    previousIndex = currentIndex
-                    hadVisibleSelection = true
-                    return@LaunchedEffect
-                }
-
-                val direction = slidingSelectionDirection(previousIndex, currentIndex)
-                previousIndex = currentIndex
-                val frontEdgeSpring = spring<Float>(
-                    dampingRatio = 0.78f,
-                    stiffness = 620f,
-                )
-                val rearEdgeSpring = spring<Float>(
-                    dampingRatio = 0.90f,
-                    stiffness = 320f,
-                )
-                val settledSpring = spring<Float>(
-                    dampingRatio = 0.86f,
-                    stiffness = 480f,
-                )
-                launch {
-                    leadingEdge.animateTo(
-                        targetValue = targetLeading,
-                        animationSpec = when (direction) {
-                            SlidingSelectionDirection.TowardStart -> frontEdgeSpring
-                            SlidingSelectionDirection.TowardEnd -> rearEdgeSpring
-                            SlidingSelectionDirection.Stationary -> settledSpring
-                        },
-                    )
-                }
-                launch {
-                    trailingEdge.animateTo(
-                        targetValue = targetTrailing,
-                        animationSpec = when (direction) {
-                            SlidingSelectionDirection.TowardStart -> rearEdgeSpring
-                            SlidingSelectionDirection.TowardEnd -> frontEdgeSpring
-                            SlidingSelectionDirection.Stationary -> settledSpring
-                        },
-                    )
-                }
-            }
-
-            val indicatorWidth = (trailingEdge.value - leadingEdge.value)
+            val indicatorWidth = (edges.trailing - edges.leading)
                 .coerceAtLeast(segmentWidth * 0.55f)
             Box(
                 modifier = Modifier
-                    .offset(x = leadingEdge.value.dp)
+                    .offset(x = edges.leading.dp)
                     .width(indicatorWidth.dp)
                     .fillMaxHeight()
-                    .graphicsLayer { alpha = indicatorAlpha }
+                    .graphicsLayer { alpha = edges.alpha }
                     .background(indicatorColor, indicatorShape),
             )
             Row(
@@ -168,5 +195,59 @@ internal fun NazoSlidingSegmentedRow(
                 content = content,
             )
         }
+    }
+}
+
+/** Equal-height vertical selector using the same elastic travel as the row. */
+@Composable
+internal fun NazoSlidingSegmentedColumn(
+    optionCount: Int,
+    selectedIndex: Int?,
+    segmentHeight: Dp,
+    itemSpacing: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+    containerColor: Color = NazoPillUnselected.copy(alpha = 0.58f),
+    borderColor: Color = NazoTextSecondary.copy(alpha = 0.10f),
+    indicatorColor: Color = NazoPrimary,
+    railShape: Shape = RoundedCornerShape(18.dp),
+    indicatorShape: Shape = RoundedCornerShape(14.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    require(optionCount > 0)
+    val contentHeight = (
+        segmentHeight.value * optionCount + itemSpacing.value * (optionCount - 1)
+    ).dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(contentHeight + 8.dp)
+            .clip(railShape)
+            .background(containerColor, railShape)
+            .border(1.dp, borderColor, railShape)
+            .padding(4.dp),
+    ) {
+        val segmentHeightValue = segmentHeight.value
+        val stepHeightValue = segmentHeightValue + itemSpacing.value
+        val edges = rememberSlidingIndicatorEdges(
+            optionCount = optionCount,
+            selectedIndex = selectedIndex,
+            indicatorExtent = segmentHeightValue,
+            stepExtent = stepHeightValue,
+        )
+        val indicatorHeight = (edges.trailing - edges.leading)
+            .coerceAtLeast(segmentHeightValue * 0.55f)
+        Box(
+            modifier = Modifier
+                .offset(y = edges.leading.dp)
+                .height(indicatorHeight.dp)
+                .fillMaxWidth()
+                .graphicsLayer { alpha = edges.alpha }
+                .background(indicatorColor, indicatorShape),
+        )
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing),
+            content = content,
+        )
     }
 }
