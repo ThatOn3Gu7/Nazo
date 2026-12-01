@@ -54,7 +54,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -2017,7 +2016,7 @@ private fun StreakFlameChip(
     }
 
     if (expanded) {
-        StreakDetailDialog(
+        StreakDetailSheet(
             streakDays = streakDays,
             bestStreakDays = bestStreakDays,
             lastQuizEpochDay = lastQuizEpochDay,
@@ -2037,16 +2036,16 @@ private fun StreakFlameChip(
 /**
  * The expanded streak card.
  *
- * Rendered in a [Dialog] rather than inline on Home. Expanding a chip in place
- * would reflow the page and shove the mode cards down — and in landscape, where
- * Home is already short, straight off the bottom. A dialog floats above the
- * layout, so Home never moves and no new scroll region appears.
+ * Rendered in the shared bottom sheet rather than inline on Home, so expanding
+ * the chip never reflows the mode cards. The sheet's bounded scrolling keeps
+ * routine choices and the close action reachable in short landscape windows.
  *
  * Landscape puts the art beside the stats instead of above them, because a
- * stacked card does not fit a ~360dp-tall window; the content is identical.
+ * stacked hero does not fit a ~360dp-tall window; the content is identical.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StreakDetailDialog(
+private fun StreakDetailSheet(
     streakDays: Int,
     bestStreakDays: Int,
     lastQuizEpochDay: Long?,
@@ -2067,20 +2066,22 @@ private fun StreakDetailDialog(
     // record is set, so show whichever is actually larger.
     val best = maxOf(bestStreakDays, streakDays)
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = if (landscape) 460.dp else 340.dp)
-                // A short window still gets a scroll of last resort rather than
-                // clipping the dismiss button.
-                .heightIn(max = if (landscape) 300.dp else 560.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(NazoSurface)
-                .border(1.dp, flameColor.copy(alpha = 0.25f), RoundedCornerShape(28.dp))
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    NazoModalSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        NazoSheetColumn {
+            NazoSheetHeader(
+                icon = if (streakDays > 0) Icons.Filled.LocalFireDepartment else Icons.Filled.Shield,
+                title = "Streak & routine",
+                subtitle = "Review your momentum, protection, and active-day goal.",
+            )
+            Spacer(Modifier.height(18.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             if (landscape) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StreakArt(streakDays = streakDays, flameColor = flameColor, compact = true)
@@ -2150,6 +2151,8 @@ private fun StreakDetailDialog(
                 muted = true,
             ) {
                 Text("Close")
+            }
+            Spacer(Modifier.height(6.dp))
             }
         }
     }

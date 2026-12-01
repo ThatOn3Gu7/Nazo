@@ -229,7 +229,9 @@ fun AboutScreen(
     // closing any open dialog. rememberRetained holds these above that swap so
     // the dialog survives the orientation change. See RetainedState.kt.
     var showFeedback by rememberRetained("About.showFeedback") { false }
+    val feedbackSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCrashTestConfirmation by rememberRetained("About.showCrashTest") { false }
+    val crashTestSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var performanceReport by rememberRetained<PerformanceSnapshot?>(
         "About.performanceReport"
     ) { null }
@@ -674,96 +676,101 @@ fun AboutScreen(
     }
 
     if (showCrashTestConfirmation) {
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showCrashTestConfirmation = false },
-            icon = {
-                Icon(Icons.Filled.BugReport, contentDescription = null, tint = NazoPrimary)
-            },
-            title = { Text("Test crash recovery?", color = NazoTextPrimary) },
-            text = {
+            sheetState = crashTestSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Filled.BugReport,
+                    title = "Test crash recovery?",
+                    subtitle = "Available only in debug and workflow snapshot builds.",
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
                     "Nazo will intentionally crash once. Recovery Mode should open with " +
-                        "Restart, Close, technical details, and a shareable ZIP. This is " +
-                        "available only in debug and workflow snapshot builds.",
+                        "Restart, Close, technical details, and a shareable ZIP.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NazoTextSecondary,
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showCrashTestConfirmation = false
-                        CrashReporter.triggerIntentionalTestCrash()
-                    }
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Crash Nazo")
+                    NazoSecondaryButton(
+                        onClick = { showCrashTestConfirmation = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel")
+                    }
+                    NazoDangerButton(
+                        onClick = {
+                            showCrashTestConfirmation = false
+                            CrashReporter.triggerIntentionalTestCrash()
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Crash Nazo")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCrashTestConfirmation = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 
     if (showFeedback) {
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showFeedback = false },
-            icon = {
-                Icon(Icons.Filled.ChatBubbleOutline, contentDescription = null, tint = NazoPrimary)
-            },
-            title = { Text("Send feedback", color = NazoTextPrimary) },
-            text = {
-                // Landscape leaves an AlertDialog only a few hundred dp of
-                // body height, which hid the second option entirely. Scrolling
-                // the body keeps both choices reachable.
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Reports go to the public issue tracker, so you can follow " +
-                            "progress and see if someone already raised it.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NazoTextSecondary,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    FeedbackChoice(
-                        icon = Icons.Filled.BugReport,
-                        title = "Report an issue",
-                        subtitle = "Something is broken or behaving oddly",
-                        onClick = {
-                            showFeedback = false
-                            openIssueForm(context, BUG_TEMPLATE)
-                        },
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FeedbackChoice(
-                        icon = Icons.Filled.Lightbulb,
-                        title = "Suggest a feature",
-                        subtitle = "An idea or improvement for Nazo",
-                        onClick = {
-                            showFeedback = false
-                            openIssueForm(context, FEATURE_TEMPLATE)
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Kept for anyone without a GitHub account.
-                    NazoQuietButton(onClick = {
+            sheetState = feedbackSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Filled.ChatBubbleOutline,
+                    title = "Send feedback",
+                    subtitle = "Choose the route that best matches what you want to share.",
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Reports go to the public issue tracker, so you can follow progress " +
+                        "and see if someone already raised it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+                FeedbackChoice(
+                    icon = Icons.Filled.BugReport,
+                    title = "Report an issue",
+                    subtitle = "Something is broken or behaving oddly",
+                    onClick = {
+                        showFeedback = false
+                        openIssueForm(context, BUG_TEMPLATE)
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                FeedbackChoice(
+                    icon = Icons.Filled.Lightbulb,
+                    title = "Suggest a feature",
+                    subtitle = "An idea or improvement for Nazo",
+                    onClick = {
+                        showFeedback = false
+                        openIssueForm(context, FEATURE_TEMPLATE)
+                    },
+                )
+                Spacer(Modifier.height(16.dp))
+                // Kept for anyone without a GitHub account.
+                NazoQuietButton(
+                    onClick = {
                         showFeedback = false
                         sendFeedbackEmail(context)
-                    }) { Text("Email instead") }
-                    Spacer(Modifier.width(8.dp))
-                    NazoSecondaryButton(onClick = { showFeedback = false }) {
-                        Text("Cancel")
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Email instead")
                 }
-            },
+                Spacer(Modifier.height(6.dp))
+            }
         )
     }
 
@@ -1508,6 +1515,10 @@ private fun UpdateMenuContent(
         }
     }
 
+    // Keep this compact confirmation above the still-mounted update sheet.
+    // Opening a second ModalBottomSheet here would stack two drag/scrim state
+    // machines; replacing the parent sheet would also make Back discard the
+    // updater instead of returning to it.
     if (showCleanupConfirm) {
         AlertDialog(
             onDismissRequest = { showCleanupConfirm = false },

@@ -27,6 +27,9 @@ import quiz.thaton3app.nazo.ui.components.NazoConfirmButton
 import quiz.thaton3app.nazo.ui.components.NazoDangerButton
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.NazoModalSheet
+import quiz.thaton3app.nazo.ui.components.NazoSheetColumn
+import quiz.thaton3app.nazo.ui.components.NazoSheetHeader
 import quiz.thaton3app.nazo.ui.components.NazoTransientMessage
 import quiz.thaton3app.nazo.ui.components.Haptics
 import androidx.compose.foundation.BorderStroke
@@ -428,6 +431,7 @@ fun ProfileScreen(
     // closing any open dialog. rememberRetained holds these above that swap so
     // the dialog survives the orientation change. See RetainedState.kt.
     var showUsernameDialog by rememberRetained("Profile.showUsernameDialog") { false }
+    val usernameSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val nicknameContext = LocalContext.current
     val apiKeyStore = remember(nicknameContext) { ApiKeyStore(nicknameContext) }
     val nicknameStats = remember(nicknameContext) { QuizStatsStore(nicknameContext) }
@@ -445,6 +449,7 @@ fun ProfileScreen(
     // dialog instead of dropping the pick (same rule as pendingSource).
     var showCoverSheet by rememberRetained("Profile.showCoverSheet") { false }
     var showCoverRemoveConfirm by rememberRetained("Profile.showCoverRemoveConfirm") { false }
+    val coverRemoveSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var pendingCoverSource by rememberRetained<ProfileImageSource?>("Profile.pendingCoverSource") { null }
     var pendingCoverIsVideo by rememberRetained("Profile.pendingCoverIsVideo") { false }
     val context = LocalContext.current
@@ -1064,11 +1069,17 @@ fun ProfileScreen(
         // model as a do-not-repeat list; an identical request otherwise returns
         // an identical name however many times Refresh is tapped.
         val suggested = remember { mutableStateListOf<String>() }
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showUsernameDialog = false },
-            icon = { Icon(Icons.Rounded.AccountCircle, contentDescription = null) },
-            title = { Text("Edit username") },
-            text = {
+            sheetState = usernameSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Rounded.AccountCircle,
+                    title = "Edit username",
+                    subtitle = "Choose your own handle or generate a fresh suggestion.",
+                )
+                Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -1178,21 +1189,34 @@ fun ProfileScreen(
                             )
                         }
                     },
-                    isError = nameError != null
+                    isError = nameError != null,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            },
-            confirmButton = {
-                NazoConfirmButton(onClick = {
-                    onUsernameChange(text.trim())
-                    showUsernameDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                NazoSecondaryButton(onClick = { showUsernameDialog = false }, muted = true) {
-                    Text("Cancel")
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NazoSecondaryButton(
+                        onClick = { showUsernameDialog = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel")
+                    }
+                    NazoConfirmButton(
+                        onClick = {
+                            onUsernameChange(text.trim())
+                            showUsernameDialog = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Save")
+                    }
                 }
+                Spacer(Modifier.height(6.dp))
             }
-        )
+        }
     }
 
     // Read-only, uncropped viewer for the currently saved avatar. It shares
@@ -1287,6 +1311,13 @@ fun ProfileScreen(
         }
         var fetching by remember { mutableStateOf(false) }
         var fetchError by remember { mutableStateOf<String?>(null) }
+        val fetchingNow by rememberUpdatedState(fetching)
+        val urlSheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { target ->
+                target != SheetValue.Hidden || !fetchingNow
+            },
+        )
         // The image fetched for the inline square preview. Held as a draft file
         // so that accepting or cropping does not download it a second time.
         var previewBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -1350,21 +1381,26 @@ fun ProfileScreen(
             }
         }
 
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { if (!fetching) closeUrlDialog() },
-            icon = { Icon(Icons.Rounded.Link, contentDescription = null) },
-            title = { Text("Picture from URL") },
-            text = {
+            sheetState = urlSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Rounded.Link,
+                    title = "Picture from URL",
+                    subtitle = "Load and preview an image before saving it as your avatar.",
+                )
+                Spacer(Modifier.height(16.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // Square preview sits between the title and the field, so
                     // the user sees the actual image before accepting it.
                     Box(
                         modifier = Modifier
+                            .widthIn(max = 360.dp)
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(20.dp))
@@ -1477,11 +1513,8 @@ fun ProfileScreen(
                     }
 
                 }
-            },
-            confirmButton = {
-                // Single action bar, same order as the preview dialog:
-                // Cancel | Crop | Accept. Splitting these between
-                // confirmButton and dismissButton made them wrap unpredictably.
+                Spacer(Modifier.height(20.dp))
+                // Full-width sheet action bar: Cancel | Crop | Accept.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -1558,8 +1591,9 @@ fun ProfileScreen(
                         Text("Accept", maxLines = 1)
                     }
                 }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 
     // Shared preview + crop step. Gallery picks arrive here directly; URL
@@ -1672,11 +1706,17 @@ fun ProfileScreen(
     // Remove-cover confirmation — the same destructive-action step the
     // avatar's Remove uses; Cancel leaves the photo untouched.
     if (showCoverRemoveConfirm) {
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showCoverRemoveConfirm = false },
-            icon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = NazoError) },
-            title = { Text("Remove cover background?") },
-            text = {
+            sheetState = coverRemoveSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Filled.Delete,
+                    title = "Remove cover background?",
+                    subtitle = "This removes the current cover choice from your profile.",
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
                     if (automaticCoverEnabled) {
                         "Automatic matching will be turned off and your profile will return " +
@@ -1688,30 +1728,41 @@ fun ProfileScreen(
                         "Your profile goes back to the plain cover background."
                     },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextSecondary,
                 )
-            },
-            confirmButton = {
-                NazoDangerButton(onClick = {
-                    Haptics.doubleLight(context)
-                    onAutomaticCoverChange(false)
-                    AutomaticCoverStore.discardAll(context)
-                    ProfileImageStore.deleteCover(context, coverPictureUri)
-                    onCoverPictureChange(null)
-                    // Removing clears BOTH layers (custom file + preset id)
-                    // back to the placeholder — same destructive step as
-                    // before, with the same confirmation.
-                    onCoverPresetChange(null)
-                    showCoverRemoveConfirm = false
-                }) {
-                    Text("Remove", maxLines = 1)
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NazoSecondaryButton(
+                        onClick = { showCoverRemoveConfirm = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel", maxLines = 1)
+                    }
+                    NazoDangerButton(
+                        onClick = {
+                            Haptics.doubleLight(context)
+                            onAutomaticCoverChange(false)
+                            AutomaticCoverStore.discardAll(context)
+                            ProfileImageStore.deleteCover(context, coverPictureUri)
+                            onCoverPictureChange(null)
+                            // Removing clears BOTH layers (custom file + preset id)
+                            // back to the placeholder — same destructive step as
+                            // before, with the same confirmation.
+                            onCoverPresetChange(null)
+                            showCoverRemoveConfirm = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Remove", maxLines = 1)
+                    }
                 }
-            },
-            dismissButton = {
-                NazoSecondaryButton(onClick = { showCoverRemoveConfirm = false }, muted = true) {
-                    Text("Cancel", maxLines = 1)
-                }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 }
 

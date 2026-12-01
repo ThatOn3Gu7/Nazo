@@ -27,6 +27,8 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — About now includes a private, copyable Performance budget report for startup, frame smoothness, image memory, foreground battery context, and reduced-motion compliance. The measurements remain process-local and outside backup, image caches have an explicit memory ceiling, crash reports receive only a bounded summary, and Battery Saver now settles decorative motion just like Accessibility Studio or Android Remove animations—including previously continuous loading, streak, Daily, backup, and preview effects.
 
+- **Improved** — Long-form details, editors, media previews, recovery choices, gameplay quit actions, backup/restore confirmations, and profile cover removal now use one scroll-safe bottom-sheet hierarchy in portrait and landscape. Compact confirmations that intentionally sit above an existing sheet remain dialogs, avoiding stacked drag surfaces and preserving Cancel-to-return behavior.
+
 - **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
 
 - **Improved** — Recent-topic pills now rely only on their existing border-shape morph for press feedback, removing the competing dark pressed overlay without changing selection, accessibility, or any other chip style.

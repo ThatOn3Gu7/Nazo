@@ -909,6 +909,9 @@ fun AppearanceScreen(
         }
     }
 
+    // This consequential confirmation intentionally overlays the still-mounted
+    // icon picker. A second bottom sheet would stack drag gestures and scrims;
+    // replacing the picker would make Cancel lose the user's browsing context.
     pendingIcon?.let { option ->
         AlertDialog(
             onDismissRequest = { pendingIcon = null },

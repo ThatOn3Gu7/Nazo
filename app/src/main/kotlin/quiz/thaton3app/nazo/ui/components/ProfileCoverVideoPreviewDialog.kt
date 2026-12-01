@@ -14,16 +14,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +56,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
  * The source is only copied into app-private storage after Accept succeeds, so
  * Cancel or any validation/write failure leaves the active cover untouched.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileCoverVideoPreviewDialog(
     source: ProfileImageSource.ContentUri,
@@ -85,16 +91,22 @@ fun ProfileCoverVideoPreviewDialog(
         coverTopExtensionDp = coverTopExtensionDp,
     )
 
-    AlertDialog(
+    val savingNow by rememberUpdatedState(saving)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target -> target != SheetValue.Hidden || !savingNow },
+    )
+    NazoModalSheet(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = {
-            Text(
-                text = "Cover video",
-                fontWeight = FontWeight.Bold,
-                color = NazoTextPrimary,
+        sheetState = sheetState,
+    ) {
+        NazoSheetColumn {
+            NazoSheetHeader(
+                icon = Icons.Filled.PlayArrow,
+                title = "Cover video",
+                subtitle = "Validate and preview the muted loop before applying it.",
             )
-        },
-        text = {
+            Spacer(Modifier.height(16.dp))
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,8 +170,7 @@ fun ProfileCoverVideoPreviewDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
+            Spacer(Modifier.height(20.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -202,6 +213,7 @@ fun ProfileCoverVideoPreviewDialog(
                     }
                 }
             }
-        },
-    )
+            Spacer(Modifier.height(6.dp))
+        }
+    }
 }
