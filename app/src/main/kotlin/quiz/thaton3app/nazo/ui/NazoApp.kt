@@ -637,6 +637,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     val dailyStore = remember { DailyStore(context.applicationContext) }
     var isDailyQuiz by remember { mutableStateOf(restoredQuiz?.daily ?: false) }
     var quizDailyEpochDay by remember { mutableStateOf(restoredQuiz?.dailyEpochDay) }
+    var quizDailyChallengeCode by remember {
+        mutableStateOf(restoredQuiz?.dailyChallengeCode)
+    }
     var lastDailyBonus by remember { mutableIntStateOf(0) }
     var lastBossBonus by remember { mutableIntStateOf(0) }
     var lastSuddenDeathBonus by remember { mutableIntStateOf(0) }
@@ -1704,6 +1707,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         correct = score,
                         total = event.questions.size,
                         eventId = event.eventId,
+                        challengeCode = checkNotNull(event.dailyChallengeCode),
                     )
                 }
                 rivalResult = event.rivalSetup?.let { setup ->
@@ -2266,6 +2270,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         lastChallengePackResult = null
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2396,6 +2401,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         prepareFriendlyRival(topic, difficulty, count)
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         adaptiveQuizState = if (AdaptiveDifficulty.isAdaptive(difficulty)) {
             val masteryTopic = topic.trim().ifBlank { "Mixed topics" }
@@ -2434,6 +2440,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         clearFriendlyRival()
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = CategoryClimb.MODE
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2468,6 +2475,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         clearFriendlyRival()
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = ReverseQuiz.MODE
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2492,6 +2500,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         clearFriendlyRival()
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = ConfidenceMode.MODE
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2520,7 +2529,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         val attemptId = beginImmediateLocalDeck()
         clearChallengePack()
         clearFriendlyRival()
-        questions = DailyChallenge.questionsForToday()
+        val dailyEpochDay = DailyChallenge.todayEpochDay()
+        questions = DailyChallenge.questionsFor(dailyEpochDay)
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
@@ -2528,7 +2538,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Daily"
         isDailyQuiz = true
-        quizDailyEpochDay = DailyChallenge.todayEpochDay()
+        quizDailyEpochDay = dailyEpochDay
+        quizDailyChallengeCode = DailyChallenge.challengeCodeFor(dailyEpochDay)
         quizMode = "normal"
         bossEnabled = false
         restartQuizClock()
@@ -2557,6 +2568,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizDifficulty = "Practice"
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         bossEnabled = false
         restartQuizClock()
@@ -2580,6 +2592,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizDifficulty = "Practice"
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         bossEnabled = false
         restartQuizClock()
@@ -2699,6 +2712,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.SURVIVAL.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "survival"
         bossEnabled = false
         survivalWrongs = 0
@@ -2775,6 +2789,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.SUDDEN_DEATH.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = SuddenDeath.MODE
         bossEnabled = false
         survivalWrongs = 0
@@ -2854,6 +2869,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.BLITZ.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "blitz"
         bossEnabled = false
         quizDifficulty = "Blitz"
@@ -2899,6 +2915,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.VERSUS.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "versus"
         bossEnabled = false
         versusStage = 1
@@ -3114,6 +3131,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 bonusXpEarned = bossBonus,
                 confidenceResponses = finishedConfidenceResponses,
                 dailyEpochDay = quizDailyEpochDay,
+                dailyChallengeCode = quizDailyChallengeCode,
                 elapsedMillis = elapsedMillis,
                 challengePackId = activeChallengePackId,
                 rivalSetup = activeRivalSetup?.copy(questionCount = finishedQuestions.size),
@@ -3573,6 +3591,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizMode,
         aiGenerated,
         isDailyQuiz,
+        quizDailyChallengeCode,
         pendingQuizAnswer,
         pendingQuizTimeUp,
         questionTimer,
@@ -3619,6 +3638,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         aiGenerated = aiGenerated,
                         daily = isDailyQuiz,
                         dailyEpochDay = quizDailyEpochDay,
+                        dailyChallengeCode = quizDailyChallengeCode,
                         pendingAnswer = pendingQuizAnswer,
                         pendingTimeUp = pendingQuizTimeUp,
                         questionRemainingMs = questionTimerSnapshot.remainingMs,
@@ -3884,6 +3904,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         dailyCompleted = homeDailyCompleted,
                         dailyScore = dailyStore.lastScore(),
                         dailyBonus = dailyStore.lastBonus(),
+                        dailyChallengeCode = if (homeDailyCompleted) {
+                            dailyStore.lastChallengeCode()
+                        } else {
+                            DailyChallenge.challengeCodeForToday()
+                        },
                         personalizedFocus = currentHomeFocus,
                         gentleReturn = currentGentleReturn,
                         onGentleReturnAcknowledged = { activityDay ->
@@ -4457,6 +4482,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         bestPercent = quizPrevBest,
                         isNewRecord = quizNewRecord,
                         daily = isDailyQuiz,
+                        dailyChallengeCode = quizDailyChallengeCode,
                         dailyBonusXp = lastDailyBonus,
                         bossBonusXp = lastBossBonus,
                         suddenDeathBonusXp = lastSuddenDeathBonus,

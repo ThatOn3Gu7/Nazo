@@ -495,6 +495,7 @@ fun HomeScreen(
     dailyCompleted: Boolean = false,
     dailyScore: Int = 0,
     dailyBonus: Int = 0,
+    dailyChallengeCode: String? = DailyChallenge.challengeCodeForToday(),
     personalizedFocus: PersonalizedHomeFocus = PersonalizedHomeFocus(
         action = HomeFocusAction.Daily,
         title = "Climb today's Daily Ladder",
@@ -855,6 +856,7 @@ fun HomeScreen(
             dailyCompleted = dailyCompleted,
             dailyScore = dailyScore,
             dailyBonus = dailyBonus,
+            dailyChallengeCode = dailyChallengeCode,
             enabled = true,
             motionAllowed = !reduceMotion,
             onPrimaryClick = { launchPersonalizedFocus() },
@@ -933,6 +935,7 @@ fun HomeScreen(
             dailyCompleted = dailyCompleted,
             dailyScore = dailyScore,
             dailyBonus = dailyBonus,
+            dailyChallengeCode = dailyChallengeCode,
             enabled = collectionLoadProgress == null,
             motionAllowed = !reduceMotion,
             onPrimaryClick = { launchPersonalizedFocus() },
@@ -4657,6 +4660,7 @@ private fun PersonalizedHomeFocusCard(
     dailyCompleted: Boolean,
     dailyScore: Int,
     dailyBonus: Int,
+    dailyChallengeCode: String?,
     enabled: Boolean,
     motionAllowed: Boolean,
     onPrimaryClick: () -> Unit,
@@ -4793,7 +4797,9 @@ private fun PersonalizedHomeFocusCard(
                     ) {
                         Text(
                             text = when (recommendation.action) {
-                                HomeFocusAction.Daily -> "WARM-UP → CLIMB → SUMMIT"
+                                HomeFocusAction.Daily -> dailyChallengeCode?.let {
+                                    "SET $it · 3 STAGES"
+                                } ?: "WARM-UP → CLIMB → SUMMIT"
                                 HomeFocusAction.Practice -> "OFFLINE PRACTICE"
                                 HomeFocusAction.TopicQuiz ->
                                     "${recommendation.difficulty.uppercase()} · ${recommendation.questionCount} Q"
@@ -4810,6 +4816,7 @@ private fun PersonalizedHomeFocusCard(
                             DailyCompletedBadge(
                                 score = dailyScore,
                                 bonus = dailyBonus,
+                                challengeCode = dailyChallengeCode,
                             )
                         } else {
                             val dailyInteraction = remember { MutableInteractionSource() }
@@ -4826,7 +4833,7 @@ private fun PersonalizedHomeFocusCard(
                                 },
                             ) {
                                 Text(
-                                    text = "Daily ready",
+                                    text = dailyChallengeCode?.let { "Set $it" } ?: "Daily ready",
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = NazoPrimary,
@@ -4842,7 +4849,11 @@ private fun PersonalizedHomeFocusCard(
 }
 
 @Composable
-private fun DailyCompletedBadge(score: Int, bonus: Int) {
+private fun DailyCompletedBadge(
+    score: Int,
+    bonus: Int,
+    challengeCode: String?,
+) {
     val copy = contextualEmptyStateCopy(
         state = ContextualEmptyState.DailyComplete,
         dailyScore = score,
@@ -4856,7 +4867,10 @@ private fun DailyCompletedBadge(score: Int, bonus: Int) {
             .background(NazoSuccess.copy(alpha = 0.11f), shape)
             .border(1.dp, NazoSuccess.copy(alpha = 0.24f), shape)
             .clearAndSetSemantics {
-                contentDescription = "${copy.title}. ${copy.supporting}"
+                contentDescription = buildString {
+                    append("${copy.title}. ${copy.supporting}")
+                    challengeCode?.let { append(". Challenge set $it.") }
+                }
             }
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -4884,6 +4898,14 @@ private fun DailyCompletedBadge(score: Int, bonus: Int) {
                 color = NazoTextPrimary,
                 fontWeight = FontWeight.SemiBold,
             )
+            challengeCode?.let { code ->
+                Text(
+                    text = "SET $code",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }

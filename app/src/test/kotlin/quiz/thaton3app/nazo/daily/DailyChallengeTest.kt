@@ -5,19 +5,18 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.data.LocalQuestionBank
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.settings.FakeSharedPreferences
 
 /**
- * JVM unit tests for [DailyChallenge.questionsFor] determinism.
+ * JVM contracts for date-seeded challenge reproducibility.
  *
- * The daily challenge promises one identical five-question run per date.
- * The old implementation fed it LocalQuestionBank.getQuestions()'s unseeded
- * output, so the seeded option shuffle permuted an already-randomised option
- * list — repeated calls could show the same question with different option
- * order. These tests pin the guarantee: same epoch day -> identical questions,
- * order and options, no matter how often or in what company it is computed.
+ * A matching versioned code must identify the same questions, order, options,
+ * answers, and explanations regardless of repeated calls, source collection
+ * order, or another period being generated in between. Weekly tooling follows
+ * the same contract on a Monday-to-Sunday boundary without adding a new mode.
  */
 class DailyChallengeTest {
 
@@ -25,6 +24,17 @@ class DailyChallengeTest {
 
     private fun signature(qs: List<Question>) =
         qs.map { listOf(it.identity, it.options.joinToString("|"), it.correctAnswer) }
+
+    private fun fixtureQuestion(id: Int, difficulty: String) = Question(
+        id = id,
+        anime = "Fixture Anime $id",
+        theme = "LORE",
+        difficulty = difficulty,
+        text = "Fixture question $id?",
+        options = listOf("A$id", "B$id", "C$id", "D$id"),
+        correctAnswer = "A$id",
+        explanation = "Fixture explanation $id",
+    )
 
     // ---------------------------------------------------------- determinism
 
@@ -59,6 +69,152 @@ class DailyChallengeTest {
         assertNotEquals(
             signature(DailyChallenge.questionsFor(25_000L)),
             signature(DailyChallenge.questionsFor(25_001L)),
+        )
+    }
+
+    @Test
+    fun challengeCodeIdentifiesTheExactVersionedDailyDeck() {
+        val day = 20_000L
+        val first = DailyChallenge.challengeCodeFor(day)
+
+        assertTrue(first.startsWith("D${SeededChallengeSets.ALGORITHM_VERSION}-"))
+        assertEquals(first, DailyChallenge.challengeCodeFor(day))
+        assertNotEquals(first, DailyChallenge.challengeCodeFor(day + 1L))
+    }
+
+    @Test
+    fun algorithmVersionOneKeepsItsGoldenDeckAndCode() {
+        val pool = listOf(
+            fixtureQuestion(1, "Easy"),
+            fixtureQuestion(2, "Easy"),
+            fixtureQuestion(3, "Medium"),
+            fixtureQuestion(4, "Medium"),
+            fixtureQuestion(5, "Hard"),
+        )
+        val set = SeededChallengeSets.generate(
+            period = SeededChallengePeriod.day(20_000L),
+            stageMultiplier = 1,
+            pool = pool,
+        )
+
+        assertEquals(SeededChallengeSets.ALGORITHM_VERSION, set.algorithmVersion)
+        assertEquals("D1-FFK-35E42BFF3F", set.code)
+        assertEquals(
+            listOf(
+                listOf("A2", "C2", "D2", "B2"),
+                listOf("B1", "C1", "D1", "A1"),
+                listOf("B4", "D4", "A4", "C4"),
+                listOf("D3", "A3", "B3", "C3"),
+                listOf("B5", "C5", "A5", "D5"),
+            ),
+            set.questions.map(Question::options),
+        )
+    }
+
+    @Test
+    fun exactDeckCodeMatchesGenerationAndTracksPersistedOptionOrder() {
+        val day = 20_000L
+        val set = SeededChallengeSets.daily(day)
+        val exact = SeededChallengeSets.exactDailyCode(
+            epochDay = day,
+            questions = set.questions,
+            algorithmVersion = set.algorithmVersion,
+        )
+        val changedOptions = set.questions.toMutableList().also { questions ->
+            val original = questions[0]
+            questions[0] = original.copy(options = original.options.reversed())
+                .withStableIdentity(original.identity)
+        }
+
+        assertEquals(set.code, exact)
+        assertTrue(SeededChallengeSets.isExactDailyCode(exact, day, set.questions))
+        assertNotEquals(
+            exact,
+            SeededChallengeSets.exactDailyCode(
+                epochDay = day,
+                questions = changedOptions,
+                algorithmVersion = set.algorithmVersion,
+            ),
+        )
+    }
+
+    @Test
+    fun authoredPoolOrderCannotChangeASeededSet() {
+        val period = SeededChallengePeriod.day(20_000L)
+        val pool = LocalQuestionBank.stablePool()
+        val first = SeededChallengeSets.generate(period, stageMultiplier = 1, pool = pool)
+        val reversed = SeededChallengeSets.generate(
+            period,
+            stageMultiplier = 1,
+            pool = pool.reversed(),
+        )
+
+        assertEquals(signature(first.questions), signature(reversed.questions))
+        assertEquals(first.code, reversed.code)
+    }
+
+    @Test
+    fun challengeFingerprintChangesWhenSelectedContentChanges() {
+        val period = SeededChallengePeriod.day(20_000L)
+        val pool = LocalQuestionBank.stablePool()
+        val original = SeededChallengeSets.generate(period, stageMultiplier = 1, pool = pool)
+        val changedIdentity = original.questions.first().identity
+        val changedPool = pool.map { question ->
+            if (question.identity == changedIdentity) {
+                question.copy(explanation = question.explanation + " Updated.")
+            } else {
+                question
+            }
+        }
+        val changed = SeededChallengeSets.generate(
+            period,
+            stageMultiplier = 1,
+            pool = changedPool,
+        )
+
+        assertEquals(
+            original.questions.map(Question::identity),
+            changed.questions.map(Question::identity),
+        )
+        assertNotEquals(original.code, changed.code)
+    }
+
+    @Test
+    fun weeklyPeriodsStayMondayToSundayAcrossSundayAndNewYearBoundaries() {
+        val sunday = SeededChallengePeriod.weekContaining(20_086L) // 2024-12-29
+        val monday = SeededChallengePeriod.weekContaining(20_087L) // 2024-12-30
+        val newYearsDay = SeededChallengePeriod.weekContaining(20_089L) // 2025-01-01
+        val followingSunday = SeededChallengePeriod.weekContaining(20_093L) // 2025-01-05
+        val nextMonday = SeededChallengePeriod.weekContaining(20_094L) // 2025-01-06
+
+        assertEquals(20_080L, sunday.startEpochDay)
+        assertEquals(20_086L, sunday.endEpochDay)
+        assertEquals(20_087L, monday.startEpochDay)
+        assertEquals(20_093L, monday.endEpochDay)
+        assertEquals(monday, newYearsDay)
+        assertEquals(monday, followingSunday)
+        assertEquals(20_094L, nextMonday.startEpochDay)
+        assertEquals(20_100L, nextMonday.endEpochDay)
+        assertNotEquals(monday, nextMonday)
+    }
+
+    @Test
+    fun weeklySeedUsesOneMondayToSundaySetThenRollsOver() {
+        val monday = 20_003L // 2024-10-07, a Monday.
+        val codes = (monday..monday + 6L).map { SeededChallengeSets.weekly(it).code }
+        val code = codes.distinct().single()
+        val weekly = SeededChallengeSets.weekly(monday)
+
+        assertEquals(monday, weekly.period.startEpochDay)
+        assertEquals(monday + 6L, weekly.period.endEpochDay)
+        assertTrue(code.startsWith("W${SeededChallengeSets.ALGORITHM_VERSION}-"))
+        assertNotEquals(code, SeededChallengeSets.weekly(monday + 7L).code)
+        assertEquals(SeededChallengeSets.WEEKLY_QUESTION_COUNT, weekly.questions.size)
+        assertEquals(
+            listOf(4, 4, 2),
+            DailyLadder.stages.map { stage ->
+                weekly.questions.count { stage.acceptsDifficulty(it.difficulty) }
+            },
         )
     }
 
@@ -172,6 +328,7 @@ class DailyChallengeTest {
         assertEquals(0, DailyStore(prefs).recordCompletionForDay(day, 5, 5, "completion:daily-b"))
         assertEquals(1, store.completedCount())
         assertEquals(70, store.totalBonusXp())
+        assertEquals(DailyChallenge.challengeCodeFor(day), store.lastChallengeCode())
     }
 
     @Test
@@ -185,5 +342,6 @@ class DailyChallengeTest {
         assertEquals(2, store.completedCount())
         assertEquals(110, store.totalBonusXp())
         assertEquals(22_001L, prefs.getLong("last_day", -1L))
+        assertEquals(DailyChallenge.challengeCodeFor(22_001L), store.lastChallengeCode())
     }
 }

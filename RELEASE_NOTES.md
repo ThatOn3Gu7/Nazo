@@ -23,6 +23,8 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — Quiz, Survival, Sudden Death, Confidence, Blitz, Versus, and Guessing timers now share one lifecycle for starting, pausing, resuming, answering, expiring, and recovering after Android stops the app. Quit confirmations preserve the exact visible time without extending a clock twice, answered reveals keep their scoring value, Guessing still waits for its image before starting, Timer Assist remains mode-accurate, and an expiration restored at zero can grade or finish only once.
 
+- **Improved** — Every Daily Ladder now shows a compact versioned challenge code on Home and Results. Matching codes identify the same exact questions and option order across supported devices—even after a run is restored or crosses midnight—while collection order and platform random-number behavior can no longer silently change a set; the same reproducible contract also defines stable Monday-to-Sunday sets for testing and future weekly tooling.
+
 - **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
 
 - **Improved** — Recent-topic pills now rely only on their existing border-shape morph for press feedback, removing the competing dark pressed overlay without changing selection, accessibility, or any other chip style.

@@ -1,11 +1,13 @@
 package quiz.thaton3app.nazo.session
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.data.LocalQuestionBank
 import quiz.thaton3app.nazo.data.settings.FakeSharedPreferences
+import quiz.thaton3app.nazo.daily.SeededChallengeSets
 
 class SessionEventLedgerTest {
 
@@ -32,6 +34,66 @@ class SessionEventLedgerTest {
         assertFalse(first.append(event))
         assertTrue(first.hasCompletion(event.sessionId))
         assertEquals(listOf(event), SessionEventLedger(prefs).pendingEvents())
+    }
+
+    @Test
+    fun `daily completion round trip preserves the exact challenge code`() {
+        val epochDay = 20_000L
+        val questions = SeededChallengeSets.daily(epochDay).questions
+        val challengeCode = SeededChallengeSets.exactDailyCode(
+            epochDay = epochDay,
+            questions = questions,
+            algorithmVersion = SeededChallengeSets.ALGORITHM_VERSION,
+        )
+        val event = quizEvent("daily-session").copy(
+            questions = questions,
+            userAnswers = List(questions.size) { null },
+            dailyEpochDay = epochDay,
+            dailyChallengeCode = challengeCode,
+        )
+        val prefs = FakeSharedPreferences()
+
+        assertTrue(SessionEventLedger(prefs).append(event))
+
+        val restored = SessionEventLedger(prefs).pendingEvents().single()
+            as QuizCompletionEvent
+        assertEquals(epochDay, restored.dailyEpochDay)
+        assertEquals(challengeCode, restored.dailyChallengeCode)
+        assertEquals(event.questions, restored.questions)
+    }
+
+    @Test
+    fun `version one daily event gets an exact legacy deck code`() {
+        val epochDay = 20_000L
+        val questions = SeededChallengeSets.daily(epochDay).questions
+        val event = quizEvent("legacy-daily").copy(
+            questions = questions,
+            userAnswers = List(questions.size) { null },
+            dailyEpochDay = epochDay,
+            dailyChallengeCode = SeededChallengeSets.exactDailyCode(
+                epochDay = epochDay,
+                questions = questions,
+                algorithmVersion = SeededChallengeSets.ALGORITHM_VERSION,
+            ),
+        )
+        val legacyJson = JSONObject(
+            SessionEventJson.encodeLedger(LedgerState(pendingEvents = listOf(event)))
+        ).apply {
+            put("version", 1)
+            getJSONArray("pending").getJSONObject(0).remove("dailyChallengeCode")
+        }
+
+        val restored = SessionEventJson.decodeLedger(legacyJson.toString())
+            .pendingEvents.single() as QuizCompletionEvent
+
+        assertTrue(checkNotNull(restored.dailyChallengeCode).startsWith("D0-"))
+        assertTrue(
+            SeededChallengeSets.isExactDailyCode(
+                code = checkNotNull(restored.dailyChallengeCode),
+                epochDay = epochDay,
+                questions = restored.questions,
+            )
+        )
     }
 
     @Test

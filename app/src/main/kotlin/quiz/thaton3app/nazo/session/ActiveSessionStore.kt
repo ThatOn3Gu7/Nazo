@@ -18,6 +18,7 @@ import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuestionIdentity
 import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.SuddenDeath
+import quiz.thaton3app.nazo.daily.SeededChallengeSets
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
 import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
 import quiz.thaton3app.nazo.records.RivalGhostPolicy
@@ -43,6 +44,8 @@ data class ActiveQuizSession(
     val daily: Boolean,
     /** Local calendar day that selected the Daily run; stable across midnight/restoration. */
     val dailyEpochDay: Long? = null,
+    /** Versioned fingerprint of the exact persisted Daily deck and option order. */
+    val dailyChallengeCode: String? = null,
     val pendingAnswer: String?,
     val pendingTimeUp: Boolean,
     val questionRemainingMs: Long,
@@ -190,7 +193,7 @@ class ActiveSessionStore internal constructor(
 }
 
 internal object ActiveSessionJson {
-    private const val VERSION = 8
+    private const val VERSION = 9
     private const val MAX_QUESTIONS = 200
     private const val MAX_TEXT = 20_000
     private const val MAX_TIMER_MS = ActiveSessionStore.MAX_AGE_MS
@@ -217,6 +220,7 @@ internal object ActiveSessionJson {
                     put("ai", snapshot.aiGenerated)
                     put("daily", snapshot.daily)
                     put("dailyEpochDay", snapshot.dailyEpochDay ?: JSONObject.NULL)
+                    put("dailyChallengeCode", snapshot.dailyChallengeCode ?: JSONObject.NULL)
                     put("pendingAnswer", snapshot.pendingAnswer ?: JSONObject.NULL)
                     put("pendingTimeUp", snapshot.pendingTimeUp)
                     put("questionRemainingMs", snapshot.questionRemainingMs)
@@ -283,96 +287,113 @@ internal object ActiveSessionJson {
         }
     }
 
-    private fun decodeQuiz(o: JSONObject, savedAt: Long, version: Int) = ActiveQuizSession(
-        savedAtEpochMs = savedAt,
-        sessionId = if (version >= 7) o.strictString("sessionId") else "legacy-quiz-$savedAt",
-        destination = ActiveQuizSession.Destination.valueOf(o.strictString("destination")),
-        mode = o.strictString("mode"),
-        questions = restoreQuestionIdentities(
-            mode = o.strictString("mode"),
+    private fun decodeQuiz(o: JSONObject, savedAt: Long, version: Int): ActiveQuizSession {
+        val mode = o.strictString("mode")
+        val questions = restoreQuestionIdentities(
+            mode = mode,
             questions = o.strictArray("questions").objects(::questionFromJson),
-        ),
-        userAnswers = nullableStringList(o.strictArray("answers")),
-        currentQuestionIndex = o.strictInt("index"),
-        score = o.strictInt("score"),
-        difficulty = o.strictString("difficulty"),
-        aiGenerated = o.strictBoolean("ai"),
-        daily = o.strictBoolean("daily"),
-        dailyEpochDay = if (version >= 7 && !o.isNull("dailyEpochDay")) {
+        )
+        val daily = o.strictBoolean("daily")
+        val dailyEpochDay = if (version >= 7 && !o.isNull("dailyEpochDay")) {
             o.strictLong("dailyEpochDay")
-        } else if (version < 7 && o.strictBoolean("daily")) {
+        } else if (version < 7 && daily) {
             (savedAt + java.util.TimeZone.getDefault().getOffset(savedAt)) / 86_400_000L
         } else {
             null
-        },
-        pendingAnswer = o.nullableString("pendingAnswer"),
-        pendingTimeUp = o.strictBoolean("pendingTimeUp"),
-        questionRemainingMs = o.strictLong("questionRemainingMs"),
-        quizElapsedMs = o.strictLong("quizElapsedMs"),
-        survivalWrongs = o.strictInt("survivalWrongs"),
-        blitzRemainingMs = o.strictLong("blitzRemainingMs"),
-        versusStage = o.strictInt("versusStage"),
-        versusP1Score = o.strictInt("versusP1Score"),
-        versusP1Answers = nullableStringList(o.strictArray("versusP1Answers")),
-        adaptiveState = if (version >= 2 && !o.isNull("adaptive")) {
-            adaptiveFromJson(o.strictObject("adaptive"))
-        } else {
-            null
-        },
-        bossEnabled = version >= 3 && o.strictBoolean("bossEnabled"),
-        rivalSetup = if (version >= 4 && !o.isNull("rivalSetup")) {
-            rivalSetupFromJson(o.strictObject("rivalSetup"))
-        } else {
-            null
-        },
-        challengePackId = if (version >= 5) o.nullableString("challengePackId") else null,
-        confidenceResponses = if (version >= 6) {
-            o.strictArray("confidenceResponses").objects(::confidenceResponseFromJson)
-        } else {
-            emptyList()
-        },
-        confidenceHintsRemaining = if (version >= 6) {
-            o.strictInt("confidenceHintsRemaining")
-        } else {
-            -1
-        },
-        confidenceCurrentHintUsed = if (version >= 6) {
-            o.strictBoolean("confidenceCurrentHintUsed")
-        } else {
-            false
-        },
-        confidencePendingAnswer = if (version >= 6) {
-            o.nullableString("confidencePendingAnswer")
-        } else {
-            null
-        },
-        confidencePendingAssisted = if (version >= 6) {
-            o.strictBoolean("confidencePendingAssisted")
-        } else {
-            false
-        },
-        confidencePendingResponse = if (version >= 6 && !o.isNull("confidencePendingResponse")) {
-            confidenceResponseFromJson(o.strictObject("confidencePendingResponse"))
-        } else {
-            null
-        },
-        questionTimerPhase = if (version >= 8) {
-            GameplayTimerPhase.valueOf(o.strictString("questionTimerPhase"))
-        } else {
-            legacyQuestionTimerPhase(o, version)
-        },
-        blitzTimerPhase = if (version >= 8) {
-            GameplayTimerPhase.valueOf(o.strictString("blitzTimerPhase"))
-        } else if (o.strictString("mode") == "blitz") {
-            if (o.strictLong("blitzRemainingMs") > 0L) {
-                GameplayTimerPhase.RUNNING
+        }
+        val dailyChallengeCode = when {
+            !daily -> null
+            version >= 9 -> o.nullableString("dailyChallengeCode")
+            dailyEpochDay != null -> SeededChallengeSets.exactDailyCode(
+                epochDay = dailyEpochDay,
+                questions = questions,
+                algorithmVersion = 0,
+            )
+            else -> null
+        }
+        return ActiveQuizSession(
+            savedAtEpochMs = savedAt,
+            sessionId = if (version >= 7) o.strictString("sessionId") else "legacy-quiz-$savedAt",
+            destination = ActiveQuizSession.Destination.valueOf(o.strictString("destination")),
+            mode = mode,
+            questions = questions,
+            userAnswers = nullableStringList(o.strictArray("answers")),
+            currentQuestionIndex = o.strictInt("index"),
+            score = o.strictInt("score"),
+            difficulty = o.strictString("difficulty"),
+            aiGenerated = o.strictBoolean("ai"),
+            daily = daily,
+            dailyEpochDay = dailyEpochDay,
+            dailyChallengeCode = dailyChallengeCode,
+            pendingAnswer = o.nullableString("pendingAnswer"),
+            pendingTimeUp = o.strictBoolean("pendingTimeUp"),
+            questionRemainingMs = o.strictLong("questionRemainingMs"),
+            quizElapsedMs = o.strictLong("quizElapsedMs"),
+            survivalWrongs = o.strictInt("survivalWrongs"),
+            blitzRemainingMs = o.strictLong("blitzRemainingMs"),
+            versusStage = o.strictInt("versusStage"),
+            versusP1Score = o.strictInt("versusP1Score"),
+            versusP1Answers = nullableStringList(o.strictArray("versusP1Answers")),
+            adaptiveState = if (version >= 2 && !o.isNull("adaptive")) {
+                adaptiveFromJson(o.strictObject("adaptive"))
             } else {
-                GameplayTimerPhase.EXPIRED
-            }
-        } else {
-            GameplayTimerPhase.NOT_STARTED
-        },
-    )
+                null
+            },
+            bossEnabled = version >= 3 && o.strictBoolean("bossEnabled"),
+            rivalSetup = if (version >= 4 && !o.isNull("rivalSetup")) {
+                rivalSetupFromJson(o.strictObject("rivalSetup"))
+            } else {
+                null
+            },
+            challengePackId = if (version >= 5) o.nullableString("challengePackId") else null,
+            confidenceResponses = if (version >= 6) {
+                o.strictArray("confidenceResponses").objects(::confidenceResponseFromJson)
+            } else {
+                emptyList()
+            },
+            confidenceHintsRemaining = if (version >= 6) {
+                o.strictInt("confidenceHintsRemaining")
+            } else {
+                -1
+            },
+            confidenceCurrentHintUsed = if (version >= 6) {
+                o.strictBoolean("confidenceCurrentHintUsed")
+            } else {
+                false
+            },
+            confidencePendingAnswer = if (version >= 6) {
+                o.nullableString("confidencePendingAnswer")
+            } else {
+                null
+            },
+            confidencePendingAssisted = if (version >= 6) {
+                o.strictBoolean("confidencePendingAssisted")
+            } else {
+                false
+            },
+            confidencePendingResponse = if (version >= 6 && !o.isNull("confidencePendingResponse")) {
+                confidenceResponseFromJson(o.strictObject("confidencePendingResponse"))
+            } else {
+                null
+            },
+            questionTimerPhase = if (version >= 8) {
+                GameplayTimerPhase.valueOf(o.strictString("questionTimerPhase"))
+            } else {
+                legacyQuestionTimerPhase(o, version)
+            },
+            blitzTimerPhase = if (version >= 8) {
+                GameplayTimerPhase.valueOf(o.strictString("blitzTimerPhase"))
+            } else if (o.strictString("mode") == "blitz") {
+                if (o.strictLong("blitzRemainingMs") > 0L) {
+                    GameplayTimerPhase.RUNNING
+                } else {
+                    GameplayTimerPhase.EXPIRED
+                }
+            } else {
+                GameplayTimerPhase.NOT_STARTED
+            },
+        )
+    }
 
     private fun legacyQuestionTimerPhase(o: JSONObject, version: Int): GameplayTimerPhase = when {
         o.strictBoolean("pendingTimeUp") -> GameplayTimerPhase.EXPIRED
@@ -433,7 +454,17 @@ internal object ActiveSessionJson {
         require(s.score in 0..s.userAnswers.size)
         require(s.difficulty.isNotBlank() && s.difficulty.length <= 100)
         require(s.daily == (s.dailyEpochDay != null))
+        require(s.daily == (s.dailyChallengeCode != null))
         require(s.dailyEpochDay == null || s.dailyEpochDay >= 0L)
+        if (s.daily) {
+            require(
+                SeededChallengeSets.isExactDailyCode(
+                    code = checkNotNull(s.dailyChallengeCode),
+                    epochDay = checkNotNull(s.dailyEpochDay),
+                    questions = s.questions,
+                )
+            )
+        }
         if (AdaptiveDifficulty.isAdaptive(s.difficulty)) {
             require(s.mode == "normal" && !s.daily && s.adaptiveState != null)
         } else {
