@@ -1,6 +1,8 @@
 package quiz.thaton3app.nazo.ui.screens
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomeTopicInputTest {
@@ -44,6 +46,15 @@ class HomeTopicInputTest {
             listOf("Naruto", "Characters"),
             homeTopicSuggestions("", listOf("Characters", "Naruto")),
         )
+    }
+
+    @Test
+    fun focusedHomeGivesSuggestionsExclusiveUseOfTheTopicTray() {
+        val recentTopics = listOf("Naruto", "One Piece")
+
+        assertTrue(focusedHomeRecentTopicsVisible(recentTopics, topicFieldFocused = false))
+        assertFalse(focusedHomeRecentTopicsVisible(recentTopics, topicFieldFocused = true))
+        assertFalse(focusedHomeRecentTopicsVisible(emptyList(), topicFieldFocused = false))
     }
 
     @Test

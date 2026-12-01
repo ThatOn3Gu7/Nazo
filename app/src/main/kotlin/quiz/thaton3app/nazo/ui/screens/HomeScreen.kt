@@ -440,6 +440,12 @@ internal fun homeRecentTopics(topics: List<String>): List<String> = topics.asSeq
     .take(QuizStats.RECENT_TOPIC_LIMIT)
     .toList()
 
+/** Focused Home gives the active suggestion tray sole ownership of this space. */
+internal fun focusedHomeRecentTopicsVisible(
+    recentTopics: List<String>,
+    topicFieldFocused: Boolean,
+): Boolean = recentTopics.isNotEmpty() && !topicFieldFocused
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
@@ -3206,13 +3212,36 @@ private fun CompactTopicField(
                 }
             },
         )
-        if (recentTopics.isNotEmpty()) {
-            Spacer(Modifier.height(5.dp))
-            RecentTopicsRow(
-                topics = recentTopics,
-                selectedTopic = topic,
-                onTopicSelected = onTopicChange,
-            )
+        AnimatedVisibility(
+            visible = focusedHomeRecentTopicsVisible(recentTopics, focused),
+            enter = if (reduceMotion) {
+                fadeIn(tween(1))
+            } else {
+                fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                    expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    )
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(1))
+            } else {
+                fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    )
+            },
+            label = "focusedHomeRecentTopics",
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(5.dp))
+                RecentTopicsRow(
+                    topics = recentTopics,
+                    selectedTopic = topic,
+                    onTopicSelected = onTopicChange,
+                )
+            }
         }
         AnimatedVisibility(
             visible = validationMessage != null,
