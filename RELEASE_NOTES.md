@@ -13,6 +13,12 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — Focused Home now animates the Recent topics row away while its topic field is active, giving the default or filtered suggestion tray one clear space; Recent topics returns when focus ends, and Classic Home remains unchanged.
 
+- **Improved** — Recent-topic selection now relies on its highlighted fill, border, and text instead of adding a redundant check mark. Choosing either a recent topic or an autocomplete suggestion visually types the name into the field with bounded Unicode-safe frames before committing it; Remove animations applies the choice immediately.
+
+- **Improved** — Home's game-mode sheet now gives Cancel the standard outlined secondary treatment, while Streak & routine groups momentum, shield protection, and routine choices into aligned bordered tables instead of loose labels and values.
+
+- **Improved** — Recovery Mode now opens directly with its clear failure heading and report-first content instead of repeating status in an “App stopped · Report ready” pill.
+
 - **New** — Settings now opens search from a top-right magnifying glass that animates into a focused field and reverses on close or Back. Live multi-word and everyday aliases return the actual matching control—with its Settings path—across offline mode, reminders, provider/API/model configuration, Appearance, Accessibility Studio, and Backup & Restore. Selecting a result navigates in phone or landscape list-detail layouts, centres that control whenever the available scroll range permits, and briefly outlines its edges; bottom-most controls settle at the nearest reachable position, provider results expand first, and Remove animations remains respected.
 
 - **Improved** — Quiz launches now use one explicit coordinator from source selection to play: local preparation, cache lookup, provider generation, manual retry, automatic alternate-model fallback, source-specific success, failure, and cancellation are distinct tested states. Monotonic attempt identities prevent cancelled or superseded provider responses from opening a stale quiz, changing models starts a clean retry, leaving Loading cancels its work, and instant Daily, Practice, mistake-rematch, Challenge Pack, and Blitz decks report the same Local source contract.

@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -376,34 +375,6 @@ private fun RecoveryTopBar() {
 
 @Composable
 private fun RecoveryIntroduction(report: StoredCrashReport?) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.error.copy(alpha = 0.28f),
-                RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-    ) {
-        Box(
-            Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (report == null) "APP STOPPED · REPORT INCOMPLETE" else "APP STOPPED · REPORT READY",
-            color = MaterialTheme.colorScheme.error,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-        )
-    }
-    Spacer(Modifier.height(13.dp))
     Text(
         "Nazo stopped unexpectedly.",
         style = MaterialTheme.typography.headlineMedium,

@@ -22,6 +22,7 @@ class CrashRecoveryLayoutContractTest {
         assertTrue(source.contains("SelectionContainer"))
         assertFalse(source.contains("detailsExpanded"))
         assertFalse(source.contains("Tap to inspect"))
+        assertFalse(source.contains("APP STOPPED · REPORT"))
     }
 
     @Test

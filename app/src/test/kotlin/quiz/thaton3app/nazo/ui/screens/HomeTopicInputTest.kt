@@ -49,6 +49,25 @@ class HomeTopicInputTest {
     }
 
     @Test
+    fun selectedTopicsTypeInWithBoundedUnicodeSafeFrames() {
+        assertEquals(
+            listOf("O", "On", "One"),
+            topicSelectionRevealFrames("One", motionAllowed = true),
+        )
+        assertEquals(
+            listOf("A", "A😀", "A😀B"),
+            topicSelectionRevealFrames("A😀B", motionAllowed = true),
+        )
+        assertEquals(
+            listOf("One Piece"),
+            topicSelectionRevealFrames("One Piece", motionAllowed = false),
+        )
+        assertTrue(topicSelectionRevealFrames("A".repeat(40), motionAllowed = true).size <= 18)
+        assertTrue(topicSelectionFrameDelayMillis(frameCount = 1) in 24L..56L)
+        assertTrue(topicSelectionFrameDelayMillis(frameCount = 18) in 24L..56L)
+    }
+
+    @Test
     fun focusedHomeGivesSuggestionsExclusiveUseOfTheTopicTray() {
         val recentTopics = listOf("Naruto", "One Piece")
 
