@@ -93,7 +93,7 @@ object CoverPresets {
         // Originals are 1280x640 JPEG (first six) and 1440x720 WebP (the
         // eight added later) - all at or above the gallery floor
         // (1024x480), so a preset never upscales more than the user's own
-        // photos would. See PRESET_IMAGES.md for provenance.
+        // photos would.
         CoverPreset(
             id = "photo_aurora",
             kind = CoverPresetKind.IMAGE,

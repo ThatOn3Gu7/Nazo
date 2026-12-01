@@ -221,7 +221,6 @@ variants, verify every APK signature, and publish through
 ```text
 Nazo/
 ├── AGENTS.md                      # contributor and Arena workflow rules
-├── PRODUCT_ROADMAP.md             # prioritized product backlog
 ├── RELEASE_NOTES.md               # living next-release ledger + release archive
 ├── app/
 │   └── src/main/
