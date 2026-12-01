@@ -233,6 +233,7 @@ fun AboutScreen(
     var performanceReport by rememberRetained<PerformanceSnapshot?>(
         "About.performanceReport"
     ) { null }
+    val performanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // The update sheet is retained together with the release information it
     // renders. Retaining the flag alone would have reopened an empty sheet, so
@@ -653,19 +654,23 @@ fun AboutScreen(
     }
 
     performanceReport?.let { report ->
-        PerformanceBudgetDialog(
-            report = report,
-            onRefresh = ::capturePerformanceReport,
-            onCopy = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                    as ClipboardManager
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText("Nazo performance report", report.asText())
-                )
-                Toast.makeText(context, "Performance report copied", Toast.LENGTH_SHORT).show()
-            },
-            onDismiss = { performanceReport = null },
-        )
+        NazoModalSheet(
+            onDismissRequest = { performanceReport = null },
+            sheetState = performanceSheetState,
+        ) {
+            PerformanceBudgetSheetContent(
+                report = report,
+                onRefresh = ::capturePerformanceReport,
+                onCopy = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                        as ClipboardManager
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText("Nazo performance report", report.asText())
+                    )
+                    Toast.makeText(context, "Performance report copied", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
     }
 
     if (showCrashTestConfirmation) {
@@ -854,112 +859,115 @@ fun AboutScreen(
 }
 
 @Composable
-private fun PerformanceBudgetDialog(
+private fun PerformanceBudgetSheetContent(
     report: PerformanceSnapshot,
     onRefresh: () -> Unit,
     onCopy: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(Icons.Filled.Speed, contentDescription = null, tint = NazoPrimary)
-        },
-        title = { Text("Performance budget", color = NazoTextPrimary) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+    NazoSheetColumn {
+        NazoSheetHeader(
+            icon = Icons.Filled.Speed,
+            title = "Performance budget",
+            subtitle = "Live health checks for this app process.",
+        )
+        Spacer(Modifier.height(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Live, process-local diagnostics. Nothing is uploaded or added to backup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+            PerformanceMetric(
+                title = "Startup",
+                value = report.startupDurationMs?.let { "$it ms" } ?: "Collecting",
+                detail = "Target ≤ ${PerformanceBudget.STARTUP_TARGET_MS} ms to first app frame.",
+                status = report.startupWithinBudget,
+            )
+            PerformanceMetric(
+                title = "Frame time",
+                value = if (report.frames.frameCount == 0L) {
+                    "Collecting"
+                } else {
+                    "p95 ${report.frames.p95UpperBoundMs ?: 0L} ms · " +
+                        "max ${report.frames.maxFrameMs ?: 0L} ms"
+                },
+                detail = buildString {
+                    append("${report.frames.frameCount} frames · ")
+                    append(String.format(Locale.ROOT, "%.1f", report.frames.slowFramePercent))
+                    append("% over ${PerformanceBudget.FRAME_TARGET_MS} ms")
+                    if (report.frames.frozenFrameCount > 0L) {
+                        append(" · ${report.frames.frozenFrameCount} frozen")
+                    }
+                    if (report.frames.droppedMetricReports > 0L) {
+                        append(" · ${report.frames.droppedMetricReports} metric reports dropped")
+                    }
+                },
+                status = report.framesWithinBudget,
+            )
+            PerformanceMetric(
+                title = "Image memory",
+                value = "${PerformanceSnapshot.formatBytes(report.currentImageBytes)} current",
+                detail = "Peak ${PerformanceSnapshot.formatBytes(report.peakImageBytes)} · " +
+                    "budget ${PerformanceSnapshot.formatBytes(report.imageBudgetBytes)}.",
+                status = report.imagesWithinBudget,
+            )
+            PerformanceMetric(
+                title = "Battery context",
+                value = buildString {
+                    append(PerformanceSnapshot.formatDuration(report.foregroundDurationMs))
+                    append(" foreground")
+                    report.batteryDeltaPercent?.let { delta ->
+                        append(" · ")
+                        if (delta > 0) append('+')
+                        append("$delta% device")
+                    }
+                },
+                detail = if (report.chargingStateStable) {
+                    "${report.batteryStartPercent ?: "—"}% → " +
+                        "${report.batteryCurrentPercent ?: "—"}% · " +
+                        "Battery Saver ${if (report.powerSaverActive) "on" else "off"}. " +
+                        "Device change is context, not app attribution."
+                } else {
+                    "Charging changed during this process, so no comparable delta is shown."
+                },
+                status = null,
+            )
+            PerformanceMetric(
+                title = "Reduced motion",
+                value = if (report.motionCompliant) "Compliant" else "Needs attention",
+                detail = buildString {
+                    append("Accessibility request: ")
+                    append(if (report.accessibilityReduceMotion) "on" else "off")
+                    append(" · saver reduction: ")
+                    append(if (report.batterySaverMotion) "on" else "off")
+                    append(" · ${report.motionPolicyChecks} policy checks")
+                    if (report.motionPolicyViolations > 0L) {
+                        append(" · ${report.motionPolicyViolations} violations")
+                    }
+                },
+                status = report.motionCompliant,
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NazoSecondaryButton(
+                onClick = onRefresh,
+                modifier = Modifier.weight(1f),
             ) {
-                Text(
-                    "Live, process-local diagnostics. Nothing is uploaded or added to backup.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NazoTextSecondary,
-                )
-                PerformanceMetric(
-                    title = "Startup",
-                    value = report.startupDurationMs?.let { "$it ms" } ?: "Collecting",
-                    detail = "Target ≤ ${PerformanceBudget.STARTUP_TARGET_MS} ms to first app frame.",
-                    status = report.startupWithinBudget,
-                )
-                PerformanceMetric(
-                    title = "Frame time",
-                    value = if (report.frames.frameCount == 0L) {
-                        "Collecting"
-                    } else {
-                        "p95 ${report.frames.p95UpperBoundMs ?: 0L} ms · " +
-                            "max ${report.frames.maxFrameMs ?: 0L} ms"
-                    },
-                    detail = buildString {
-                        append("${report.frames.frameCount} frames · ")
-                        append(String.format(Locale.ROOT, "%.1f", report.frames.slowFramePercent))
-                        append("% over ${PerformanceBudget.FRAME_TARGET_MS} ms")
-                        if (report.frames.frozenFrameCount > 0L) {
-                            append(" · ${report.frames.frozenFrameCount} frozen")
-                        }
-                        if (report.frames.droppedMetricReports > 0L) {
-                            append(" · ${report.frames.droppedMetricReports} metric reports dropped")
-                        }
-                    },
-                    status = report.framesWithinBudget,
-                )
-                PerformanceMetric(
-                    title = "Image memory",
-                    value = "${PerformanceSnapshot.formatBytes(report.currentImageBytes)} current",
-                    detail = "Peak ${PerformanceSnapshot.formatBytes(report.peakImageBytes)} · " +
-                        "budget ${PerformanceSnapshot.formatBytes(report.imageBudgetBytes)}.",
-                    status = report.imagesWithinBudget,
-                )
-                PerformanceMetric(
-                    title = "Battery context",
-                    value = buildString {
-                        append(PerformanceSnapshot.formatDuration(report.foregroundDurationMs))
-                        append(" foreground")
-                        report.batteryDeltaPercent?.let { delta ->
-                            append(" · ")
-                            if (delta > 0) append('+')
-                            append("$delta% device")
-                        }
-                    },
-                    detail = if (report.chargingStateStable) {
-                        "${report.batteryStartPercent ?: "—"}% → " +
-                            "${report.batteryCurrentPercent ?: "—"}% · " +
-                            "Battery Saver ${if (report.powerSaverActive) "on" else "off"}. " +
-                            "Device change is context, not app attribution."
-                    } else {
-                        "Charging changed during this process, so no comparable delta is shown."
-                    },
-                    status = null,
-                )
-                PerformanceMetric(
-                    title = "Reduced motion",
-                    value = if (report.motionCompliant) "Compliant" else "Needs attention",
-                    detail = buildString {
-                        append("Accessibility request: ")
-                        append(if (report.accessibilityReduceMotion) "on" else "off")
-                        append(" · saver reduction: ")
-                        append(if (report.batterySaverMotion) "on" else "off")
-                        append(" · ${report.motionPolicyChecks} policy checks")
-                        if (report.motionPolicyViolations > 0L) {
-                            append(" · ${report.motionPolicyViolations} violations")
-                        }
-                    },
-                    status = report.motionCompliant,
-                )
+                Text("Refresh")
             }
-        },
-        confirmButton = {
-            Row {
-                TextButton(onClick = onRefresh) { Text("Refresh") }
-                TextButton(onClick = onCopy) { Text("Copy") }
+            NazoPrimaryButton(
+                onClick = onCopy,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Copy report")
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
+        }
+        Spacer(Modifier.height(6.dp))
+    }
 }
 
 @Composable
