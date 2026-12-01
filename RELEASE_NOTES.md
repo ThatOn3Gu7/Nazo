@@ -13,7 +13,7 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — Focused Home now animates the Recent topics row away while its topic field is active, giving the default or filtered suggestion tray one clear space; Recent topics returns when focus ends, and Classic Home remains unchanged.
 
-- **Improved** — Recent-topic selection now relies on its highlighted fill, border, and text instead of adding a redundant check mark. Choosing either a recent topic or an autocomplete suggestion visually types the name into the field with bounded Unicode-safe frames before committing it; Remove animations applies the choice immediately.
+- **Improved** — Recent-topic selection now relies on its highlighted fill, border, and text instead of adding a redundant check mark. Choosing a recent topic highlights that choice immediately while its name types into the field, and choosing either a recent topic or autocomplete suggestion keeps the cursor at the trailing edge of every bounded Unicode-safe frame before committing it; Remove animations applies the choice immediately.
 
 - **Improved** — Home's game-mode sheet now gives Cancel the standard outlined secondary treatment, while Streak & routine groups momentum, shield protection, and routine choices into aligned bordered tables instead of loose labels and values.
 

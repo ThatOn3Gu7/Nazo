@@ -68,6 +68,31 @@ class HomeTopicInputTest {
     }
 
     @Test
+    fun chipSelectionHighlightsImmediatelyAndKeepsTheCursorAtEachFrameEnd() {
+        assertEquals(
+            "One Piece",
+            topicSelectionDisplayTopic(
+                committedTopic = "Naruto",
+                pendingSelection = "One Piece",
+            ),
+        )
+        assertEquals(
+            "Naruto",
+            topicSelectionDisplayTopic(
+                committedTopic = "Naruto",
+                pendingSelection = null,
+            ),
+        )
+
+        topicSelectionRevealFrames("A😀B", motionAllowed = true).forEach { frame ->
+            val fieldValue = topicSelectionFieldValue(frame)
+            assertEquals(frame, fieldValue.text)
+            assertEquals(frame.length, fieldValue.selection.start)
+            assertEquals(frame.length, fieldValue.selection.end)
+        }
+    }
+
+    @Test
     fun focusedHomeGivesSuggestionsExclusiveUseOfTheTopicTray() {
         val recentTopics = listOf("Naruto", "One Piece")
 

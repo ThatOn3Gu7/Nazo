@@ -81,12 +81,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -423,16 +425,28 @@ internal fun topicSelectionRevealFrames(
 internal fun topicSelectionFrameDelayMillis(frameCount: Int): Long =
     (420L / frameCount.coerceAtLeast(1)).coerceIn(24L, 56L)
 
+internal fun topicSelectionDisplayTopic(
+    committedTopic: String,
+    pendingSelection: String?,
+): String = pendingSelection ?: committedTopic
+
+/** Places the editable cursor after every staged frame, including surrogate pairs. */
+internal fun topicSelectionFieldValue(topic: String): TextFieldValue = TextFieldValue(
+    text = topic,
+    selection = TextRange(topic.length),
+)
+
 private data class AnimatedTopicEntry(
-    val value: String,
-    val onManualChange: (String) -> Unit,
+    val value: TextFieldValue,
+    val selectedTopic: String,
+    val onManualChange: (TextFieldValue) -> Unit,
     val onSelection: (String) -> Unit,
 )
 
 /**
- * Animates chip selections visually before committing the final topic. Keeping
- * intermediate frames local avoids flashing validation errors for partial
- * names such as "One P" while still making the field feel actively filled.
+ * Selects a chip immediately, then animates its text before committing the
+ * final topic. Intermediate frames remain local so partial names such as
+ * "One P" cannot flash validation errors or enter recent-topic history.
  */
 @Composable
 private fun rememberAnimatedTopicEntry(
@@ -445,33 +459,67 @@ private fun rememberAnimatedTopicEntry(
     val latestTopicChange by rememberUpdatedState(onTopicChange)
     val latestSelectionComplete by rememberUpdatedState(onSelectionComplete)
     var fillJob by remember { mutableStateOf<Job?>(null) }
-    var stagedValue by remember { mutableStateOf<String?>(null) }
+    var fieldValue by remember { mutableStateOf(topicSelectionFieldValue(topic)) }
+    var selectionAnimating by remember { mutableStateOf(false) }
+    var pendingSelection by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(topic) {
+        if (!selectionAnimating && fieldValue.text != topic) {
+            fieldValue = topicSelectionFieldValue(topic)
+        }
+    }
+    LaunchedEffect(topic, pendingSelection, selectionAnimating) {
+        val selected = pendingSelection
+        if (
+            !selectionAnimating &&
+            selected != null &&
+            topic.trim().equals(selected.trim(), ignoreCase = true)
+        ) {
+            pendingSelection = null
+        }
+    }
 
     return AnimatedTopicEntry(
-        value = stagedValue ?: topic,
+        value = fieldValue,
+        selectedTopic = topicSelectionDisplayTopic(topic, pendingSelection),
         onManualChange = { value ->
+            val wasAnimating = selectionAnimating
+            val textChanged = value.text != fieldValue.text
             fillJob?.cancel()
             fillJob = null
-            stagedValue = null
-            latestTopicChange(value)
+            selectionAnimating = false
+            pendingSelection = null
+            if (textChanged) {
+                fieldValue = value
+                latestTopicChange(value.text)
+            } else if (wasAnimating) {
+                // A cursor-only gesture cancels staging without committing a
+                // partial chip label to validation or recent-topic history.
+                fieldValue = topicSelectionFieldValue(topic)
+            } else {
+                fieldValue = value
+            }
         },
         onSelection = { selected ->
             fillJob?.cancel()
             fillJob = null
-            stagedValue = null
+            pendingSelection = selected
+            val frames = topicSelectionRevealFrames(selected, motionAllowed = !reduceMotion)
+            fieldValue = topicSelectionFieldValue(frames.first())
             if (reduceMotion) {
+                selectionAnimating = false
                 latestTopicChange(selected)
                 latestSelectionComplete()
             } else {
+                selectionAnimating = true
                 fillJob = scope.launch {
-                    val frames = topicSelectionRevealFrames(selected, motionAllowed = true)
                     val frameDelay = topicSelectionFrameDelayMillis(frames.size)
-                    frames.forEachIndexed { index, frame ->
-                        if (index > 0) delay(frameDelay)
-                        stagedValue = frame
+                    frames.drop(1).forEach { frame ->
+                        delay(frameDelay)
+                        fieldValue = topicSelectionFieldValue(frame)
                     }
                     latestTopicChange(selected)
-                    stagedValue = null
+                    selectionAnimating = false
                     fillJob = null
                     latestSelectionComplete()
                 }
@@ -3363,7 +3411,7 @@ private fun CompactTopicField(
                             letterSpacing = 0.6.sp,
                         )
                         Box {
-                            if (animatedTopic.value.isEmpty()) {
+                            if (animatedTopic.value.text.isEmpty()) {
                                 Text(
                                     text = "Anime, character, arc, or mixed",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -3374,9 +3422,11 @@ private fun CompactTopicField(
                             innerField()
                         }
                     }
-                    if (animatedTopic.value.isNotEmpty()) {
+                    if (animatedTopic.value.text.isNotEmpty()) {
                         IconButton(
-                            onClick = { animatedTopic.onManualChange("") },
+                            onClick = {
+                                animatedTopic.onManualChange(topicSelectionFieldValue(""))
+                            },
                             modifier = Modifier.size(42.dp),
                         ) {
                             Icon(
@@ -3416,7 +3466,7 @@ private fun CompactTopicField(
                 Spacer(Modifier.height(5.dp))
                 RecentTopicsRow(
                     topics = recentTopics,
-                    selectedTopic = topic,
+                    selectedTopic = animatedTopic.selectedTopic,
                     onTopicSelected = animatedTopic.onSelection,
                 )
             }
@@ -3789,7 +3839,7 @@ private fun TopicInputCard(
                     )
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
-                        if (animatedTopic.value.isEmpty()) {
+                        if (animatedTopic.value.text.isEmpty()) {
                             Text(
                                 text = "Anime, character, arc, or theme",
                                 style = MaterialTheme.typography.bodyLarge,
@@ -3799,7 +3849,7 @@ private fun TopicInputCard(
                         }
                         innerTextField()
                     }
-                    if (animatedTopic.value.isNotEmpty()) {
+                    if (animatedTopic.value.text.isNotEmpty()) {
                         Spacer(Modifier.width(6.dp))
                         val clearInteraction = remember { MutableInteractionSource() }
                         val clearShape = rememberNazoPillCornerMorphShape(
@@ -3815,7 +3865,9 @@ private fun TopicInputCard(
                                     interactionSource = clearInteraction,
                                     indication = LocalIndication.current,
                                     role = Role.Button,
-                                ) { animatedTopic.onManualChange("") },
+                                ) {
+                                    animatedTopic.onManualChange(topicSelectionFieldValue(""))
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -3834,7 +3886,7 @@ private fun TopicInputCard(
             Spacer(Modifier.height(5.dp))
             RecentTopicsRow(
                 topics = recentTopics,
-                selectedTopic = topic,
+                selectedTopic = animatedTopic.selectedTopic,
                 onTopicSelected = animatedTopic.onSelection,
                 onDarkSurface = true,
             )
