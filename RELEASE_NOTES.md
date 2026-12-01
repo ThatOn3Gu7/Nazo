@@ -9,7 +9,7 @@ then archived below; there should be no per-version release-note files.
 
 ### 2026-11-04 UTC
 
-- **Fixed** — If a configured AI provider cannot generate a profile nickname, the editor now keeps the current name, identifies the failed provider, and offers Nazo's local generator in one tap without requiring a trip to Offline mode. The refresh action remains available to retry the provider.
+- **Fixed** — If a configured AI provider cannot generate a profile nickname, the editor now keeps the current name, identifies the failed provider, and offers Nazo's local generator in one tap without requiring a trip to Offline mode. That local option now stays available for repeated suggestions throughout the current edit session, while refresh remains available to retry the provider; the complete recovery area also fades and expands into place instead of making the sheet jump.
 
 - **New** — Settings now opens search from a top-right magnifying glass that animates into a focused field and reverses on close or Back. Live multi-word and everyday aliases return the actual matching control—with its Settings path—across offline mode, reminders, provider/API/model configuration, Appearance, Accessibility Studio, and Backup & Restore. Selecting a result navigates in phone or landscape list-detail layouts, centres that control whenever the available scroll range permits, and briefly outlines its edges; bottom-most controls settle at the nearest reachable position, provider results expand first, and Remove animations remains respected.
 

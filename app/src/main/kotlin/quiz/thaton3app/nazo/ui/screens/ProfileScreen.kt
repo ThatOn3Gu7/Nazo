@@ -1064,8 +1064,10 @@ fun ProfileScreen(
         // Scoped to the dialog so state resets naturally when it closes and a
         // recomposition can never trigger a generation on its own.
         var generatingName by remember { mutableStateOf(false) }
-        var nameError by remember { mutableStateOf<String?>(null) }
-        var providerFailure by remember { mutableStateOf<NicknameProviderFailure?>(null) }
+        // Once an online failure unlocks local recovery, keep that choice for
+        // this whole sheet session. Clearing the active error must not remove
+        // the fallback; closing the sheet disposes this remembered session.
+        var nicknameRecovery by remember { mutableStateOf(NicknameFallbackSession()) }
         // Every handle offered while this sheet has been open. Sent back to the
         // model as a do-not-repeat list; an identical request otherwise returns
         // an identical name however many times Refresh is tapped.
@@ -1079,8 +1081,7 @@ fun ProfileScreen(
             )
             text = local
             suggested += local
-            nameError = null
-            providerFailure = null
+            nicknameRecovery = nicknameRecovery.clearActiveError()
         }
 
         NazoModalSheet(
@@ -1098,8 +1099,7 @@ fun ProfileScreen(
                     value = text,
                     onValueChange = {
                         text = it
-                        nameError = null
-                        providerFailure = null
+                        nicknameRecovery = nicknameRecovery.clearActiveError()
                     },
                     singleLine = true,
                     placeholder = { Text("Enter a username") },
@@ -1140,8 +1140,10 @@ fun ProfileScreen(
                                 // one press can never become two requests.
                                 if (generatingName) return@IconButton
                                 generatingName = true
-                                nameError = null
-                                providerFailure = null
+                                // A retry clears stale error styling, but the
+                                // local route stays mounted until this sheet is
+                                // dismissed or saved.
+                                nicknameRecovery = nicknameRecovery.clearActiveError()
                                 scope.launch {
                                     // The series the player has answered most
                                     // questions about, so the handle reflects
@@ -1162,16 +1164,14 @@ fun ProfileScreen(
                                         .onSuccess {
                                             text = it
                                             suggested += it
-                                            providerFailure = null
+                                            nicknameRecovery = nicknameRecovery.clearActiveError()
                                         }
                                         .onFailure {
                                             // Keep whatever the user had and
                                             // expose the built-in path directly;
                                             // switching the whole app offline
                                             // should never be required here.
-                                            val failure = nicknameProviderFailure(provider)
-                                            providerFailure = failure
-                                            nameError = failure.message
+                                            nicknameRecovery = nicknameRecovery.providerFailed(provider)
                                         }
                                     generatingName = false
                                 }
@@ -1185,7 +1185,7 @@ fun ProfileScreen(
                             } else {
                                 Icon(
                                     Icons.Filled.Refresh,
-                                    contentDescription = if (providerFailure != null) {
+                                    contentDescription = if (nicknameRecovery.localFallback != null) {
                                         "Retry AI username"
                                     } else {
                                         "Generate a username"
@@ -1199,7 +1199,7 @@ fun ProfileScreen(
                     // and resizes without clearing the text before its exit.
                     supportingText = {
                         NazoTransientMessage(
-                            value = nameError,
+                            value = nicknameRecovery.activeError,
                             label = "profileUsernameError",
                         ) { visibleError ->
                             Text(
@@ -1208,32 +1208,45 @@ fun ProfileScreen(
                             )
                         }
                     },
-                    isError = nameError != null,
+                    isError = nicknameRecovery.activeError != null,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                providerFailure?.let { failure ->
-                    Spacer(Modifier.height(8.dp))
-                    NazoSecondaryButton(
-                        onClick = ::useLocalGenerator,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                // Animate the complete recovery block as one retained unit.
+                // Previously it appeared at full height in a single frame while
+                // the field error was still expanding, which made the sheet
+                // resize feel like a glitch. This host coordinates fade + size,
+                // honours reduced motion, and keeps its contents mounted during
+                // any exit instead of snapping the actions around it.
+                NazoTransientMessage(
+                    value = nicknameRecovery.localFallback,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "profileUsernameLocalFallback",
+                ) { failure ->
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(8.dp))
+                        NazoSecondaryButton(
+                            onClick = ::useLocalGenerator,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !generatingName,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Use local generator")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Works immediately without changing Offline mode. " +
+                                "The refresh icon still retries ${failure.providerName}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NazoTextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Use local generator")
                     }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Works immediately without changing Offline mode. " +
-                            "The refresh icon still retries ${failure.providerName}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NazoTextSecondary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
                 Spacer(Modifier.height(20.dp))
                 Row(
@@ -2058,6 +2071,26 @@ internal data class NicknameProviderFailure(
     val providerName: String,
     val message: String,
 )
+
+/**
+ * Recovery state scoped to one open username sheet.
+ *
+ * [activeError] is transient: typing, choosing a local suggestion, or starting
+ * another AI attempt clears the stale error presentation. [localFallback] is
+ * deliberately sticky after the first provider failure, so local generation
+ * remains repeatable until closing the sheet discards this session.
+ */
+internal data class NicknameFallbackSession(
+    val localFallback: NicknameProviderFailure? = null,
+    val activeError: String? = null,
+) {
+    fun providerFailed(providerId: String): NicknameFallbackSession {
+        val failure = nicknameProviderFailure(providerId)
+        return copy(localFallback = failure, activeError = failure.message)
+    }
+
+    fun clearActiveError(): NicknameFallbackSession = copy(activeError = null)
+}
 
 /** Player-facing recovery for a configured provider that failed at request time. */
 internal fun nicknameProviderFailure(providerId: String): NicknameProviderFailure {

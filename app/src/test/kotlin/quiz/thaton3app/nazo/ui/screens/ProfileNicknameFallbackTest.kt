@@ -24,6 +24,28 @@ class ProfileNicknameFallbackTest {
     }
 
     @Test
+    fun `local fallback stays available after the active error is cleared`() {
+        val failed = NicknameFallbackSession().providerFailed("openrouter")
+
+        val afterLocalSuggestion = failed.clearActiveError()
+        val afterAnotherAttemptStarts = afterLocalSuggestion.clearActiveError()
+
+        assertEquals("OpenRouter", afterLocalSuggestion.localFallback?.providerName)
+        assertEquals(null, afterLocalSuggestion.activeError)
+        assertEquals("OpenRouter", afterAnotherAttemptStarts.localFallback?.providerName)
+    }
+
+    @Test
+    fun `a new sheet session starts without the previous local fallback`() {
+        val previousSession = NicknameFallbackSession().providerFailed("gemini")
+        val reopenedSession = NicknameFallbackSession()
+
+        assertTrue(previousSession.localFallback != null)
+        assertEquals(null, reopenedSession.localFallback)
+        assertEquals(null, reopenedSession.activeError)
+    }
+
+    @Test
     fun `local fallback skips current and previous suggestions case insensitively`() {
         val candidates = ArrayDeque(listOf("CurrentName", "oldname", "FreshName"))
 
