@@ -25,12 +25,31 @@ class CrashRecoveryLayoutContractTest {
     }
 
     @Test
-    fun `recovery actions preserve restart share copy and close hierarchy`() {
-        assertTrue(source.contains("RecoveryTopBar(onClose = onClose)"))
+    fun `recovery appearance follows saved light dark and system modes`() {
+        assertFalse(recoveryUsesDarkTheme(themeMode = "light", systemDark = true))
+        assertTrue(recoveryUsesDarkTheme(themeMode = "dark", systemDark = false))
+        assertFalse(recoveryUsesDarkTheme(themeMode = "system", systemDark = false))
+        assertTrue(recoveryUsesDarkTheme(themeMode = "system", systemDark = true))
+
+        assertTrue(source.contains("ThemePreferences(this)"))
+        assertTrue(source.contains("resolveAccent(accentId, darkTheme)"))
+        assertTrue(source.contains("lightColorScheme("))
+        assertTrue(source.contains("darkColorScheme("))
+    }
+
+    @Test
+    fun `restart and close share the primary row above optional zip sharing`() {
+        val actionDock = source.substringAfter("private fun RecoveryActionDock(")
+        val restartIndex = actionDock.indexOf("\"Restart\"")
+        val closeIndex = actionDock.indexOf("Text(\"Close app\"")
+        val shareIndex = actionDock.indexOf("Text(\"Share crash report (.zip)\")")
+
+        assertTrue(actionDock.contains("Row("))
+        assertTrue(restartIndex >= 0)
+        assertTrue(closeIndex > restartIndex)
+        assertTrue(shareIndex > closeIndex)
+        assertTrue(source.contains("RecoveryTopBar()"))
         assertTrue(source.contains("Text(\"Copy report\")"))
-        assertTrue(source.contains("Text(\"Share crash report (.zip)\")"))
-        assertTrue(source.contains("\"Restart Nazo\""))
-        assertTrue(source.contains("containerColor = CrashAccent"))
         assertTrue(source.contains("Nothing is uploaded automatically"))
     }
 }

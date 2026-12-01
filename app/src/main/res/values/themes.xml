@@ -1,14 +1,16 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.ComposeEmptyActivity" parent="android:Theme.Material.Light.NoActionBar" />
 
-    <!-- The crash UI is intentionally independent from user/theme preferences so
-         damaged app state cannot prevent Recovery Mode from drawing. -->
-    <style name="Theme.Nazo.CrashRecovery" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#090B14</item>
+    <!-- Recovery Mode initializes only the saved mode/accent values, not normal app state.
+         This light fallback prevents a dark flash before Compose draws; values-night
+         supplies the equivalent system-dark fallback. -->
+    <style name="Theme.Nazo.CrashRecovery" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2FCF3</item>
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:navigationBarColor">#090B14</item>
-        <item name="android:statusBarColor">#090B14</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#E0F5E5</item>
+        <item name="android:statusBarColor">#F2FCF3</item>
     </style>
 
     <!-- Branded cold start. Parent MUST be the bare library name "Theme.SplashScreen"

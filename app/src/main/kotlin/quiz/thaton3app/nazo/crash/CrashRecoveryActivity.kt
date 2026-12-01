@@ -1,9 +1,11 @@
 package quiz.thaton3app.nazo.crash
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -11,9 +13,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,27 +45,34 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.view.WindowCompat
 import quiz.thaton3app.nazo.MainActivity
+import quiz.thaton3app.nazo.data.settings.ThemePreferences
+import quiz.thaton3app.nazo.ui.theme.NazoTypography
+import quiz.thaton3app.nazo.ui.theme.resolveAccent
 import java.text.DateFormat
 import java.util.Date
 
@@ -73,8 +83,16 @@ class CrashRecoveryActivity : ComponentActivity() {
         enableEdgeToEdge()
         val preferredId = intent?.getStringExtra(ExtraReportId)
         val report = CrashReportStore.loadPending(this, preferredId)
+        // Reading these two non-sensitive values keeps Recovery Mode recognizably Nazo
+        // without initializing the failed process's navigation or feature state.
+        val themePreferences = runCatching { ThemePreferences(this) }.getOrNull()
+        val themeMode = runCatching { themePreferences?.mode }.getOrNull() ?: "system"
+        val accentId = runCatching { themePreferences?.accent }.getOrNull() ?: "mint"
         setContent {
-            CrashRecoveryTheme {
+            CrashRecoveryTheme(
+                themeMode = themeMode,
+                accentId = accentId,
+            ) {
                 CrashRecoveryScreen(
                     report = report,
                     onRestart = { restartNazo(report?.id) },
@@ -144,39 +162,86 @@ class CrashRecoveryActivity : ComponentActivity() {
     }
 }
 
-private val CrashBackground = Color(0xFF090B14)
-private val CrashSurface = Color(0xFF141827)
-private val CrashSurfaceRaised = Color(0xFF1A2031)
-private val CrashReportSurface = Color(0xFF0C101B)
-private val CrashAccent = Color(0xFFFF7185)
-private val CrashAccentDeep = Color(0xFF4A0B18)
-private val CrashBlue = Color(0xFF9AAEFF)
-private val CrashText = Color(0xFFF8F8FC)
-private val CrashTextMuted = Color(0xFFB7BBCB)
-private val CrashCodeText = Color(0xFFD9DDEA)
+internal fun recoveryUsesDarkTheme(themeMode: String, systemDark: Boolean): Boolean =
+    when (themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> systemDark
+    }
 
 @Composable
-private fun CrashRecoveryTheme(content: @Composable () -> Unit) {
+private fun CrashRecoveryTheme(
+    themeMode: String,
+    accentId: String,
+    content: @Composable () -> Unit,
+) {
+    val darkTheme = recoveryUsesDarkTheme(themeMode, isSystemInDarkTheme())
+    val palette = remember(accentId, darkTheme) { resolveAccent(accentId, darkTheme) }
+    val colorScheme = if (darkTheme) {
+        darkColorScheme(
+            primary = palette.primary,
+            onPrimary = palette.onPrimary,
+            primaryContainer = palette.badge,
+            onPrimaryContainer = palette.textPrimary,
+            background = palette.background,
+            onBackground = palette.textPrimary,
+            surface = palette.surface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.surfaceVariant,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.textPlaceholder,
+            outlineVariant = palette.pillUnselected,
+            error = palette.error,
+            errorContainer = palette.errorBg,
+            onErrorContainer = palette.error,
+        )
+    } else {
+        lightColorScheme(
+            primary = palette.primary,
+            onPrimary = palette.onPrimary,
+            primaryContainer = palette.badge,
+            onPrimaryContainer = palette.textPrimary,
+            background = palette.background,
+            onBackground = palette.textPrimary,
+            surface = palette.surface,
+            onSurface = palette.textPrimary,
+            surfaceVariant = palette.surfaceVariant,
+            onSurfaceVariant = palette.textSecondary,
+            outline = palette.textPlaceholder,
+            outlineVariant = palette.pillUnselected,
+            error = palette.error,
+            errorContainer = palette.errorBg,
+            onErrorContainer = palette.error,
+        )
+    }
+
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        window.setBackgroundDrawable(ColorDrawable(palette.background.toArgb()))
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.Transparent.toArgb()
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = palette.surface.toArgb()
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = CrashAccent,
-            onPrimary = CrashAccentDeep,
-            background = CrashBackground,
-            onBackground = CrashText,
-            surface = CrashSurface,
-            onSurface = CrashText,
-            surfaceVariant = CrashSurfaceRaised,
-            onSurfaceVariant = CrashTextMuted,
-        ),
+        colorScheme = colorScheme,
+        typography = NazoTypography,
         content = content,
     )
 }
 
 /**
- * Recovery is deliberately report-first. Mature open-source crash surfaces keep
- * the failure text in the main reading flow (rather than behind disclosure),
- * make copying/sharing adjacent to that text, and leave restart as the clearest
- * recovery action. This screen follows that hierarchy without uploading data.
+ * Recovery is deliberately report-first. A second design review of NextPlayer,
+ * Neko, ReadYou, F-Droid, and Book's Story found a consistent pattern: inherit
+ * the app theme, use one calm Material surface hierarchy, show useful diagnostic
+ * text in the main flow, and separate recovery from optional reporting. Nazo
+ * follows that pattern without initializing feature state or uploading data.
  */
 @Composable
 private fun CrashRecoveryScreen(
@@ -197,32 +262,26 @@ private fun CrashRecoveryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF17112B), CrashBackground, Color(0xFF0D1421)),
-                    endY = 1_100f,
-                )
-            ),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // A restrained recovery glow keeps the isolated process branded without
-        // relying on user preferences or assets that may have triggered startup.
+        // One restrained wash of the selected Nazo accent ties the header and
+        // surfaces together in either theme without competing decorative colors.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(230.dp)
+                .height(240.dp)
                 .background(
-                    Brush.horizontalGradient(
+                    Brush.verticalGradient(
                         listOf(
-                            CrashAccent.copy(alpha = 0.10f),
-                            CrashBlue.copy(alpha = 0.06f),
-                            Color.Transparent,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            MaterialTheme.colorScheme.background.copy(alpha = 0f),
                         )
                     )
                 )
         )
 
         Column(Modifier.fillMaxSize()) {
-            RecoveryTopBar(onClose = onClose)
+            RecoveryTopBar()
 
             Box(
                 modifier = Modifier
@@ -256,15 +315,16 @@ private fun CrashRecoveryScreen(
 
             RecoveryActionDock(
                 canShare = report?.zipFile?.isFile == true,
-                onShare = onShare,
                 onRestart = onRestart,
+                onClose = onClose,
+                onShare = onShare,
             )
         }
     }
 }
 
 @Composable
-private fun RecoveryTopBar(onClose: () -> Unit) {
+private fun RecoveryTopBar() {
     Surface(
         color = Color.Transparent,
         modifier = Modifier
@@ -276,45 +336,37 @@ private fun RecoveryTopBar(onClose: () -> Unit) {
                 modifier = Modifier
                     .widthIn(max = 760.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(CrashAccent.copy(alpha = 0.14f))
-                        .border(
-                            width = 1.dp,
-                            color = CrashAccent.copy(alpha = 0.30f),
-                            shape = RoundedCornerShape(13.dp),
-                        )
-                        .padding(9.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                        shape = RoundedCornerShape(14.dp),
+                    ),
                 ) {
                     Icon(
                         Icons.Filled.BugReport,
                         contentDescription = null,
-                        tint = CrashAccent,
+                        modifier = Modifier.padding(10.dp),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
+                Column {
                     Text(
                         "Nazo Recovery",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = CrashText,
+                        color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
                         "Private on-device report",
                         style = MaterialTheme.typography.labelMedium,
-                        color = CrashTextMuted,
-                    )
-                }
-                IconButton(onClick = onClose) {
-                    Icon(
-                        Icons.Filled.Close,
-                        contentDescription = "Close Nazo",
-                        tint = CrashTextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -328,20 +380,24 @@ private fun RecoveryIntroduction(report: StoredCrashReport?) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(CrashAccent.copy(alpha = 0.12f))
-            .border(1.dp, CrashAccent.copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.error.copy(alpha = 0.28f),
+                RoundedCornerShape(999.dp),
+            )
             .padding(horizontal = 11.dp, vertical = 6.dp),
     ) {
         Box(
             Modifier
                 .size(7.dp)
                 .clip(CircleShape)
-                .background(CrashAccent)
+                .background(MaterialTheme.colorScheme.error)
         )
         Spacer(Modifier.width(8.dp))
         Text(
             if (report == null) "APP STOPPED · REPORT INCOMPLETE" else "APP STOPPED · REPORT READY",
-            color = CrashAccent,
+            color = MaterialTheme.colorScheme.error,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 1.1.sp,
@@ -352,7 +408,7 @@ private fun RecoveryIntroduction(report: StoredCrashReport?) {
         "Nazo stopped unexpectedly.",
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold,
-        color = CrashText,
+        color = MaterialTheme.colorScheme.onBackground,
         lineHeight = 36.sp,
     )
     Spacer(Modifier.height(7.dp))
@@ -365,7 +421,7 @@ private fun RecoveryIntroduction(report: StoredCrashReport?) {
                 "you choose, then restart with a clean app process."
         },
         style = MaterialTheme.typography.bodyLarge,
-        color = CrashTextMuted,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         lineHeight = 24.sp,
     )
 }
@@ -378,9 +434,13 @@ private fun IncidentSummary(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(22.dp)),
-        color = CrashSurfaceRaised.copy(alpha = 0.94f),
-        shape = RoundedCornerShape(22.dp),
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(20.dp),
+            ),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(20.dp),
     ) {
         Row(Modifier.padding(18.dp)) {
             Box(
@@ -388,7 +448,7 @@ private fun IncidentSummary(
                     .width(4.dp)
                     .height(78.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(CrashAccent)
+                    .background(MaterialTheme.colorScheme.error)
             )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -397,21 +457,21 @@ private fun IncidentSummary(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp,
-                    color = CrashAccent,
+                    color = MaterialTheme.colorScheme.error,
                 )
                 Spacer(Modifier.height(5.dp))
                 Text(
                     report?.exceptionName ?: "Crash details unavailable",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = CrashText,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 report?.message?.takeIf(String::isNotBlank)?.let { message ->
                     Spacer(Modifier.height(5.dp))
                     Text(
                         message,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = CrashTextMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -444,10 +504,10 @@ private fun ReportMetadataChip(
         text = text,
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         style = MaterialTheme.typography.labelSmall,
-        color = CrashTextMuted,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
@@ -463,56 +523,63 @@ private fun CrashReportPanel(
         appendLine("=================")
         appendLine("The report could not be recovered.")
     }
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Crash report",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = CrashText,
-                )
-                Text(
-                    "Local · redacted · selectable",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = CrashBlue,
-                )
-            }
-            TextButton(
-                onClick = onCopy,
-                enabled = report != null,
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(20.dp),
+            ),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Filled.ContentCopy,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(7.dp))
-                Text("Copy report")
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Crash report",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "Local · redacted · selectable",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                TextButton(
+                    onClick = onCopy,
+                    enabled = report != null,
+                ) {
+                    Icon(
+                        Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text("Copy report")
+                }
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        Surface(
-            color = CrashReportSurface,
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(
-                    width = 1.dp,
-                    color = CrashBlue.copy(alpha = 0.18f),
-                    shape = RoundedCornerShape(18.dp),
-                ),
-        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
             SelectionContainer {
                 Text(
                     text = reportText,
                     modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                         .horizontalScroll(rememberScrollState())
                         .padding(16.dp),
-                    color = CrashCodeText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     lineHeight = 17.sp,
@@ -525,11 +592,15 @@ private fun CrashReportPanel(
 @Composable
 private fun PrivacyNote() {
     Surface(
-        color = CrashBlue.copy(alpha = 0.07f),
-        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, CrashBlue.copy(alpha = 0.16f), RoundedCornerShape(16.dp)),
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                RoundedCornerShape(20.dp),
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -538,7 +609,7 @@ private fun PrivacyNote() {
             Icon(
                 Icons.Filled.Lock,
                 contentDescription = null,
-                tint = CrashBlue,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(10.dp))
@@ -547,7 +618,7 @@ private fun PrivacyNote() {
                     "with app, build, device, and recent screen information—never quiz " +
                     "answers or saved API keys.",
                 style = MaterialTheme.typography.bodySmall,
-                color = CrashTextMuted,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 lineHeight = 18.sp,
             )
         }
@@ -557,17 +628,18 @@ private fun PrivacyNote() {
 @Composable
 private fun RecoveryActionDock(
     canShare: Boolean,
-    onShare: () -> Unit,
     onRestart: () -> Unit,
+    onClose: () -> Unit,
+    onShare: () -> Unit,
 ) {
     Surface(
-        color = CrashSurface.copy(alpha = 0.98f),
-        shadowElevation = 18.dp,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 12.dp,
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 width = 1.dp,
-                color = Color.White.copy(alpha = 0.07f),
+                color = MaterialTheme.colorScheme.outlineVariant,
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             ),
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -587,44 +659,65 @@ private fun RecoveryActionDock(
                 Text(
                     "Choose what happens next",
                     style = MaterialTheme.typography.labelMedium,
-                    color = CrashTextMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 9.dp),
                 )
-                Button(
-                    onClick = onRestart,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = CrashAccent,
-                        contentColor = CrashAccentDeep,
-                    ),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Restart Nazo",
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Button(
+                        onClick = onRestart,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            "Restart",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text("Close app", maxLines = 1)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
+                TextButton(
                     onClick = onShare,
                     enabled = canShare,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(15.dp),
+                        .height(44.dp),
+                    shape = RoundedCornerShape(14.dp),
                 ) {
                     Icon(
                         Icons.Filled.Share,
                         contentDescription = null,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Share crash report (.zip)")
