@@ -8,6 +8,7 @@
     <uses-permission 
         android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />                
     <application
+        android:name=".NazoApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -58,6 +59,15 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:theme="@style/Theme.Nazo.Splash" />
+
+        <!-- Runs outside the failed app process so the recovery controls remain
+             usable after an uncaught exception. It has no external entry point. -->
+        <activity
+            android:name=".crash.CrashRecoveryActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:process=":crash_recovery"
+            android:theme="@style/Theme.Nazo.CrashRecovery" />
 
         <!-- Launcher entries (the real activity is never disabled). Exactly one is
              enabled at a time, chosen by the device's OS dark/light mode. -->
