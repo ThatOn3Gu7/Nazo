@@ -474,6 +474,31 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
     else -> null
 }
 
+internal data class NazoNavigationChromeTarget(
+    val selectedTab: NazoTab?,
+    val visible: Boolean,
+)
+
+/** Selection is retained for Settings details even when portrait hides the bar. */
+internal fun nazoNavigationChromeTarget(
+    screen: Screen,
+    landscape: Boolean,
+    showOnboarding: Boolean,
+): NazoNavigationChromeTarget {
+    val settingsDetail = screen.asSettingsDetail() != null
+    val selectedTab = when {
+        screen == Screen.Home -> NazoTab.Home
+        screen == Screen.Settings || settingsDetail -> NazoTab.Settings
+        else -> null
+    }
+    val visible = !showOnboarding && (
+        screen == Screen.Home ||
+            screen == Screen.Settings ||
+            (landscape && settingsDetail)
+        )
+    return NazoNavigationChromeTarget(selectedTab = selectedTab, visible = visible)
+}
+
 /**
  * Detail routes pushed from another detail route, rather than directly from
  * the Settings list. They stack on their parent so Back returns to the screen
@@ -4923,36 +4948,39 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // expand/collapse transition could never be seen. One shared instance
             // here survives the swap, so the pill genuinely animates between tabs.
             //
-            // Only the two tab destinations show it; submenus stay full-screen.
-            val navTab = when {
-                currentScreen == Screen.Home -> NazoTab.Home
-                currentScreen == Screen.Settings -> NazoTab.Settings
-                // In the landscape list-detail layout the settings list is still
-                // on screen next to its sub-screen, so the rail stays too.
-                landscape && currentScreen.asSettingsDetail() != null -> NazoTab.Settings
-                else -> null
+            // Keep the navigation host composed even while its bar is hidden.
+            // AnimatedVisibility can then continue or reverse the same motion
+            // when fast push/pop navigation changes the target mid-flight.
+            val navTarget = nazoNavigationChromeTarget(
+                screen = currentScreen,
+                landscape = landscape,
+                showOnboarding = showOnboarding,
+            )
+            var retainedNavTab by rememberSaveable { mutableStateOf(NazoTab.Home) }
+            LaunchedEffect(navTarget.selectedTab) {
+                navTarget.selectedTab?.let { retainedNavTab = it }
             }
-            if (navTab != null && !showOnboarding) {
-                NazoBottomNav(
-                    selected = navTab,
-                    // Hoisted state, NOT a preference read inside the bar, so
-                    // flipping the Appearance toggle restyles it instantly.
-                    floating = navBarFloating,
-                    onHomeClick = { if (currentScreen != Screen.Home) goHome() },
-                    onSettingsClick = { if (currentScreen != Screen.Settings) navigate(Screen.Settings) },
-                    modifier = Modifier
-                        // Landscape turns the bar into a right-edge rail, so it
-                        // anchors to the end rather than the bottom.
-                        .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
-                        // Match the blur AnimatedContent gets behind a startup
-                        // dialog; the bar used to be inside a screen and so was
-                        // blurred with it.
-                        .then(
-                            if (offlineDialogMode != null || showAiMissingDialog) Modifier.blur(16.dp)
-                            else Modifier
-                        ),
-                )
-            }
+            NazoBottomNav(
+                selected = navTarget.selectedTab ?: retainedNavTab,
+                visible = navTarget.visible,
+                reduceMotion = reduceMotion,
+                // Hoisted state, NOT a preference read inside the bar, so
+                // flipping the Appearance toggle restyles it instantly.
+                floating = navBarFloating,
+                onHomeClick = { if (currentScreen != Screen.Home) goHome() },
+                onSettingsClick = { if (currentScreen != Screen.Settings) navigate(Screen.Settings) },
+                modifier = Modifier
+                    // Landscape turns the bar into a right-edge rail, so it
+                    // anchors to the end rather than the bottom.
+                    .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
+                    // Match the blur AnimatedContent gets behind a startup
+                    // dialog; the bar used to be inside a screen and so was
+                    // blurred with it.
+                    .then(
+                        if (offlineDialogMode != null || showAiMissingDialog) Modifier.blur(16.dp)
+                        else Modifier
+                    ),
+            )
 
 
             // No longer a *startup* popup — the app now drops into offline

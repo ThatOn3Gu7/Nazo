@@ -28,6 +28,30 @@ class NazoBottomNavTest {
     }
 
     @Test
+    fun visibilityMotionLeavesThroughTheEdgeWhereNavigationIsAttached() {
+        assertEquals(NazoNavigationExitEdge.Bottom, nazoNavigationExitEdge(landscape = false))
+        assertEquals(NazoNavigationExitEdge.End, nazoNavigationExitEdge(landscape = true))
+    }
+
+    @Test
+    fun floatingLandscapeInsetsStayOutsideTheCapsuleForSymmetricEdgeGaps() {
+        assertEquals(
+            NazoRailInsetPolicy(
+                outsideInsets = NazoRailOutsideInsets.NavigationBars,
+                keepGestureInsetInsideSurface = false,
+            ),
+            nazoRailInsetPolicy(floating = true),
+        )
+        assertEquals(
+            NazoRailInsetPolicy(
+                outsideInsets = NazoRailOutsideInsets.TappableElements,
+                keepGestureInsetInsideSurface = true,
+            ),
+            nazoRailInsetPolicy(floating = false),
+        )
+    }
+
+    @Test
     fun mixedAndInvalidOemInsetsRemainBoundedToTheNavigationBar() {
         assertEquals(
             NazoNavigationInsetLayers(outsideSurfacePx = 48, insideSurfacePx = 24),
