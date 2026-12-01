@@ -46,6 +46,7 @@ import androidx.compose.runtime.*
 import quiz.thaton3app.nazo.BuildConfig
 import quiz.thaton3app.nazo.ui.components.LocalRetainedStateStore
 import quiz.thaton3app.nazo.ui.components.RetainedStateStore
+import quiz.thaton3app.nazo.ui.components.rememberPowerSaveMode
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -138,6 +139,8 @@ import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
 import quiz.thaton3app.nazo.modes.guessing_game.GuessScoring
 import quiz.thaton3app.nazo.modes.guessing_game.GuessingPlayScreen
 import quiz.thaton3app.nazo.modes.guessing_game.GuessingResultsScreen
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
+import quiz.thaton3app.nazo.performance.motionBudgetDecision
 import quiz.thaton3app.nazo.records.RecordsStore
 import quiz.thaton3app.nazo.records.RivalGhostPolicy
 import quiz.thaton3app.nazo.records.RivalGhostResult
@@ -1135,7 +1138,27 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     val activity = context as? Activity
     val systemReduceMotion = rememberSystemReduceMotion()
-    val reduceMotion = AccessibilityPolicy.reduceMotion(systemReduceMotion, appReduceMotion)
+    val accessibilityReduceMotion = AccessibilityPolicy.reduceMotion(
+        systemReduceMotion,
+        appReduceMotion,
+    )
+    val batterySaverActive = rememberPowerSaveMode()
+    val motionBudget = motionBudgetDecision(
+        accessibilityRequested = accessibilityReduceMotion,
+        batterySaverActive = batterySaverActive,
+    )
+    val reduceMotion = motionBudget.reduceMotion
+    LaunchedEffect(
+        motionBudget.accessibilityRequested,
+        motionBudget.batterySaverRequested,
+        motionBudget.reduceMotion,
+    ) {
+        PerformanceMonitor.recordMotionPolicy(
+            accessibilityRequested = motionBudget.accessibilityRequested,
+            batterySaverRequested = motionBudget.batterySaverRequested,
+            effectiveReduction = motionBudget.reduceMotion,
+        )
+    }
 
     // The local-bank launch cover lives above the shared navigation tree, so
     // Home and Quiz remain single live instances. AI-backed starts bypass it
@@ -4999,6 +5022,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     requestId = request.id,
                     origin = request.origin,
                     sourceLabel = request.label,
+                    motionAllowed = !reduceMotion,
                     onCovered = {
                         quizLaunchDestinationHiddenAt = SystemClock.elapsedRealtime()
                         request.launch()

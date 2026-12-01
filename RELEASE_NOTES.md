@@ -25,6 +25,8 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — Every Daily Ladder now shows a compact versioned challenge code on Home and Results. Matching codes identify the same exact questions and option order across supported devices—even after a run is restored or crosses midnight—while collection order and platform random-number behavior can no longer silently change a set; the same reproducible contract also defines stable Monday-to-Sunday sets for testing and future weekly tooling.
 
+- **Improved** — About now includes a private, copyable Performance budget report for startup, frame smoothness, image memory, foreground battery context, and reduced-motion compliance. The measurements remain process-local and outside backup, image caches have an explicit memory ceiling, crash reports receive only a bounded summary, and Battery Saver now settles decorative motion just like Accessibility Studio or Android Remove animations—including previously continuous loading, streak, Daily, backup, and preview effects.
+
 - **Improved** — Gameplay on tablets, desktop-sized windows, and other wide displays now uses a centered shared frame: mode/progress information can occupy a broader chrome lane while questions, answers, mystery images, explanations, and sticky actions stay within a narrower aligned reading width. Phone layouts and landscape pane/action alignment remain unchanged.
 
 - **Improved** — Recent-topic pills now rely only on their existing border-shape morph for press feedback, removing the competing dark pressed overlay without changing selection, accessibility, or any other chip style.

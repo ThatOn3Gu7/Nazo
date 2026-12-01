@@ -67,6 +67,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -97,7 +98,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.ImageLoader
+import coil.Coil
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import java.nio.ByteBuffer
@@ -111,6 +113,7 @@ import quiz.thaton3app.nazo.data.settings.TimerAssist
 import quiz.thaton3app.nazo.hints.HintEngine
 import quiz.thaton3app.nazo.hints.HintPill
 import quiz.thaton3app.nazo.hints.HintRevealPill
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
 import quiz.thaton3app.nazo.session.GameplayTimerPhase
 import quiz.thaton3app.nazo.session.GameplayTimerState
 import quiz.thaton3app.nazo.sound.Sounds
@@ -195,7 +198,19 @@ internal fun GuessingPlayScreen(
     var remainingMs by remember { mutableLongStateOf(durationMs) }
     val quitPauseState = rememberGameplayQuitPauseState()
     var mysteryBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    val imageLoader = remember { ImageLoader(context) }
+    val imageLoader = remember(context) { Coil.imageLoader(context) }
+    LaunchedEffect(mysteryBitmap) {
+        val bitmapBytes = mysteryBitmap?.let { bitmap ->
+            runCatching { bitmap.allocationByteCount.toLong() }.getOrDefault(0L)
+        } ?: 0L
+        PerformanceMonitor.recordImageAllocation("guessing-mystery-bitmap", bitmapBytes)
+        PerformanceMonitor.sampleImageLoader("coil-global-cache", imageLoader)
+    }
+    DisposableEffect(imageLoader) {
+        onDispose {
+            PerformanceMonitor.releaseImageAllocation("guessing-mystery-bitmap")
+        }
+    }
 
     // Reset synchronously on a round identity change so no previous-round image
     // or reveal state can leak into the first frame of the new round.
@@ -259,6 +274,9 @@ internal fun GuessingPlayScreen(
                         .data(prefetched?.let { ByteBuffer.wrap(it) } ?: imageUrl)
                         .allowHardware(false)
                         .allowRgb565(false)
+                        // The round state already owns this bitmap. Keeping a
+                        // second strong cache reference only delays reclamation.
+                        .memoryCachePolicy(CachePolicy.DISABLED)
                         .crossfade(false)
                         .build()
                     val result = imageLoader.execute(request)
@@ -1282,16 +1300,21 @@ private fun RevealCard(
 @Composable
 private fun PreparingCard(round: Int, totalRounds: Int, topic: String, onCancel: () -> Unit) {
     val landscape = isLandscape()
-    val infiniteTransition = rememberInfiniteTransition(label = "guessPreparing")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "guessPreparingScale"
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val scale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "guessPreparing")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "guessPreparingScale"
+        ).value
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()

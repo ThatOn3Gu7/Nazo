@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -26,16 +25,21 @@ import kotlin.math.sin
  */
 @Composable
 fun WavySpinner(color: Color, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "wavySpinner")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wavyPhase",
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val phase = if (reduceMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "wavySpinner")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 2f * PI.toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wavyPhase",
+        ).value
+    }
     Canvas(modifier = modifier) {
         val strokeWidth = 4.dp.toPx()
         val baseR = (size.minDimension / 2f) - strokeWidth / 2f

@@ -55,6 +55,7 @@ import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoSuccess
@@ -239,16 +240,21 @@ fun DailyChallengeCard(
         enabled = !completed,
     )
     // Gentle heartbeat on the bolt while today's ladder is waiting.
-    val pulse = rememberInfiniteTransition(label = "dailyPulse")
-    val iconScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (completed) 1f else 1.12f,
-        animationSpec = infiniteRepeatable(
-            tween(900, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse,
-        ),
-        label = "dailyPulseScale",
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val iconScale = if (reduceMotion || completed) {
+        1f
+    } else {
+        val pulse = rememberInfiniteTransition(label = "dailyPulse")
+        pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                tween(900, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "dailyPulseScale",
+        ).value
+    }
 
     Column(
         modifier = modifier
@@ -268,7 +274,7 @@ fun DailyChallengeCard(
                 onClick = onPlay,
             )
             .padding(16.dp)
-            .animateContentSize(tween(260)),
+            .animateContentSize(tween(if (reduceMotion) 0 else 260)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

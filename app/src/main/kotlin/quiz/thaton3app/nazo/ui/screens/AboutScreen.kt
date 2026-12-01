@@ -1,6 +1,9 @@
 package quiz.thaton3app.nazo.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
@@ -104,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
+import coil.Coil
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -136,6 +141,9 @@ import quiz.thaton3app.nazo.data.UpdatePrefs
 import quiz.thaton3app.nazo.data.UpdateScheduler
 import quiz.thaton3app.nazo.data.currentVersionName
 import quiz.thaton3app.nazo.data.fetchLatestRelease
+import quiz.thaton3app.nazo.performance.PerformanceBudget
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
+import quiz.thaton3app.nazo.performance.PerformanceSnapshot
 import quiz.thaton3app.nazo.data.isNewerVersion
 import quiz.thaton3app.nazo.ui.components.NazoBottomNav
 import quiz.thaton3app.nazo.ui.components.NazoModalSheet
@@ -150,6 +158,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPillUnselected
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
+import quiz.thaton3app.nazo.ui.theme.NazoSuccess
 import quiz.thaton3app.nazo.ui.theme.NazoSurface
 import quiz.thaton3app.nazo.ui.theme.NazoSurfaceVariant
 import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
@@ -221,6 +230,9 @@ fun AboutScreen(
     // the dialog survives the orientation change. See RetainedState.kt.
     var showFeedback by rememberRetained("About.showFeedback") { false }
     var showCrashTestConfirmation by rememberRetained("About.showCrashTest") { false }
+    var performanceReport by rememberRetained<PerformanceSnapshot?>(
+        "About.performanceReport"
+    ) { null }
 
     // The update sheet is retained together with the release information it
     // renders. Retaining the flag alone would have reopened an empty sheet, so
@@ -389,6 +401,16 @@ fun AboutScreen(
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
+    }
+
+    fun capturePerformanceReport() {
+        runCatching {
+            PerformanceMonitor.sampleImageLoader(
+                owner = "coil-global-cache",
+                imageLoader = Coil.imageLoader(context),
+            )
+        }
+        performanceReport = PerformanceMonitor.snapshot(context)
     }
 
     fun openWorkflowBuildsSheet() {
@@ -585,6 +607,14 @@ fun AboutScreen(
                     trailingText = versionCodeStr,
                     onClick = { /* Non-clickable stat row */ }
                 )
+                RowDivider()
+                ActionRow(
+                    icon = Icons.Filled.Speed,
+                    title = "Performance budget",
+                    subtitle = "Startup, frames, image memory, battery, and motion",
+                    trailingText = "Local",
+                    onClick = ::capturePerformanceReport,
+                )
                 if (BuildConfig.WORKFLOW_BUILD_SHA.isNotBlank()) {
                     RowDivider()
                     ActionRow(
@@ -620,6 +650,22 @@ fun AboutScreen(
 
             Spacer(Modifier.height(32.dp))
         }
+    }
+
+    performanceReport?.let { report ->
+        PerformanceBudgetDialog(
+            report = report,
+            onRefresh = ::capturePerformanceReport,
+            onCopy = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                    as ClipboardManager
+                clipboard.setPrimaryClip(
+                    ClipData.newPlainText("Nazo performance report", report.asText())
+                )
+                Toast.makeText(context, "Performance report copied", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { performanceReport = null },
+        )
     }
 
     if (showCrashTestConfirmation) {
@@ -804,6 +850,170 @@ fun AboutScreen(
                 Spacer(Modifier.height(6.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PerformanceBudgetDialog(
+    report: PerformanceSnapshot,
+    onRefresh: () -> Unit,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Filled.Speed, contentDescription = null, tint = NazoPrimary)
+        },
+        title = { Text("Performance budget", color = NazoTextPrimary) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Live, process-local diagnostics. Nothing is uploaded or added to backup.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+                PerformanceMetric(
+                    title = "Startup",
+                    value = report.startupDurationMs?.let { "$it ms" } ?: "Collecting",
+                    detail = "Target ≤ ${PerformanceBudget.STARTUP_TARGET_MS} ms to first app frame.",
+                    status = report.startupWithinBudget,
+                )
+                PerformanceMetric(
+                    title = "Frame time",
+                    value = if (report.frames.frameCount == 0L) {
+                        "Collecting"
+                    } else {
+                        "p95 ${report.frames.p95UpperBoundMs ?: 0L} ms · " +
+                            "max ${report.frames.maxFrameMs ?: 0L} ms"
+                    },
+                    detail = buildString {
+                        append("${report.frames.frameCount} frames · ")
+                        append(String.format(Locale.ROOT, "%.1f", report.frames.slowFramePercent))
+                        append("% over ${PerformanceBudget.FRAME_TARGET_MS} ms")
+                        if (report.frames.frozenFrameCount > 0L) {
+                            append(" · ${report.frames.frozenFrameCount} frozen")
+                        }
+                        if (report.frames.droppedMetricReports > 0L) {
+                            append(" · ${report.frames.droppedMetricReports} metric reports dropped")
+                        }
+                    },
+                    status = report.framesWithinBudget,
+                )
+                PerformanceMetric(
+                    title = "Image memory",
+                    value = "${PerformanceSnapshot.formatBytes(report.currentImageBytes)} current",
+                    detail = "Peak ${PerformanceSnapshot.formatBytes(report.peakImageBytes)} · " +
+                        "budget ${PerformanceSnapshot.formatBytes(report.imageBudgetBytes)}.",
+                    status = report.imagesWithinBudget,
+                )
+                PerformanceMetric(
+                    title = "Battery context",
+                    value = buildString {
+                        append(PerformanceSnapshot.formatDuration(report.foregroundDurationMs))
+                        append(" foreground")
+                        report.batteryDeltaPercent?.let { delta ->
+                            append(" · ")
+                            if (delta > 0) append('+')
+                            append("$delta% device")
+                        }
+                    },
+                    detail = if (report.chargingStateStable) {
+                        "${report.batteryStartPercent ?: "—"}% → " +
+                            "${report.batteryCurrentPercent ?: "—"}% · " +
+                            "Battery Saver ${if (report.powerSaverActive) "on" else "off"}. " +
+                            "Device change is context, not app attribution."
+                    } else {
+                        "Charging changed during this process, so no comparable delta is shown."
+                    },
+                    status = null,
+                )
+                PerformanceMetric(
+                    title = "Reduced motion",
+                    value = if (report.motionCompliant) "Compliant" else "Needs attention",
+                    detail = buildString {
+                        append("Accessibility request: ")
+                        append(if (report.accessibilityReduceMotion) "on" else "off")
+                        append(" · saver reduction: ")
+                        append(if (report.batterySaverMotion) "on" else "off")
+                        append(" · ${report.motionPolicyChecks} policy checks")
+                        if (report.motionPolicyViolations > 0L) {
+                            append(" · ${report.motionPolicyViolations} violations")
+                        }
+                    },
+                    status = report.motionCompliant,
+                )
+            }
+        },
+        confirmButton = {
+            Row {
+                TextButton(onClick = onRefresh) { Text("Refresh") }
+                TextButton(onClick = onCopy) { Text("Copy") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@Composable
+private fun PerformanceMetric(
+    title: String,
+    value: String,
+    detail: String,
+    status: Boolean?,
+) {
+    val statusColor = when (status) {
+        true -> NazoSuccess
+        false -> NazoError
+        null -> NazoTextSecondary
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NazoSurfaceVariant.copy(alpha = 0.72f))
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                color = NazoTextSecondary,
+                fontWeight = FontWeight.Bold,
+            )
+            status?.let {
+                Text(
+                    if (it) "ON BUDGET" else "OVER BUDGET",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
     }
 }
 

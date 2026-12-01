@@ -142,6 +142,10 @@ rules for local, online, and provider-backed launches.
 - Unexpected uncaught errors open an isolated, report-first Recovery Mode. Its
   credential-redacted report remains local unless the player explicitly copies
   or shares it; nothing is uploaded automatically.
+- **About → Performance budget** reports process-local startup, frame smoothness,
+  image memory, foreground battery context, and reduced-motion compliance. It
+  sends no telemetry, stays outside backup, and never attributes whole-device
+  battery change solely to Nazo.
 
 ## Updates and builds
 
@@ -177,6 +181,9 @@ uses the same installer path.
    rewards.
 6. **Appearance** — a shared theme palette and Compose component library drive
    phones, wide windows, profile media, motion, sound, and accessibility choices.
+7. **Performance budget** — bounded process-local counters monitor startup,
+   frame timing, image allocations, battery context, and the central reduced-motion
+   policy without retaining gameplay content or sending telemetry.
 
 ## Development
 

@@ -1900,6 +1900,7 @@ private fun StreakFlameChip(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val reduceMotion = rememberSystemReduceMotion()
     val flameColor = when {
         streakDays >= 7 -> Color(0xFFE53935) // red-hot
         streakDays >= 3 -> Color(0xFFFF6D00) // deep orange
@@ -1938,16 +1939,20 @@ private fun StreakFlameChip(
         // graphicsLayer is a DRAW-phase read of the animation value, so the
         // flicker never recomposes this chip (let alone HomeScreen) — it only
         // redraws the icon.
-        val flicker = rememberInfiniteTransition(label = "streakFlame")
-        val t by flicker.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "streakFlamePhase",
-        )
+        val t = if (reduceMotion || streakDays <= 0) {
+            0f
+        } else {
+            val flicker = rememberInfiniteTransition(label = "streakFlame")
+            flicker.animateFloat(
+                initialValue = 0f,
+                targetValue = (2f * PI).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "streakFlamePhase",
+            ).value
+        }
         Icon(
             imageVector = if (streakDays > 0) {
                 Icons.Filled.LocalFireDepartment
@@ -2209,16 +2214,21 @@ private fun StreakRoutineOption(
 private fun StreakArt(streakDays: Int, flameColor: Color, compact: Boolean) {
     val outer = if (compact) 84.dp else 108.dp
     val flame = if (compact) 40.dp else 54.dp
-    val glow = rememberInfiniteTransition(label = "streakArt")
-    val t by glow.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "streakArtPhase",
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val t = if (reduceMotion || streakDays <= 0) {
+        0f
+    } else {
+        val glow = rememberInfiniteTransition(label = "streakArt")
+        glow.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "streakArtPhase",
+        ).value
+    }
     Box(
         modifier = Modifier.size(outer),
         contentAlignment = Alignment.Center,

@@ -59,6 +59,7 @@ import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.WavySpinner
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoErrorBg
@@ -271,16 +272,21 @@ private fun DeckLaunchState.loadingLabel(): String = when (this) {
 @Composable
 private fun LoadingContent(providerModel: String, onCancel: () -> Unit) {
     // Gentle pulsing animation for the emblem
-    val infiniteTransition = rememberInfiniteTransition(label = "emblemPulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val scale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "emblemPulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseScale"
+        ).value
+    }
 
     // App emblem at the top of the card with pulse effect
     Box(
@@ -338,18 +344,23 @@ private fun ErrorContent(
     onChangeModel: (String) -> Unit,
 ) {
     val selected = remember { mutableStateOf(currentModel) }
-    
+    val reduceMotion = rememberSystemReduceMotion()
+
     // Gentle pulsing animation for the error emblem
-    val infiniteTransition = rememberInfiniteTransition(label = "errorPulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "errorPulseScale"
-    )
+    val scale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "errorPulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "errorPulseScale"
+        ).value
+    }
 
     // Big "!" emblem with pulse effect
     Box(

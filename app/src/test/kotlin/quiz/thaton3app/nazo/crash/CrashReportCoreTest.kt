@@ -30,6 +30,7 @@ class CrashReportCoreTest {
         deviceManufacturer = "Nazo",
         deviceModel = "Test Phone",
         availableMemoryBytes = 42L,
+        performanceSummary = "Startup: 900 ms; frames: 120; p95: 16 ms",
         breadcrumbs = breadcrumbs,
     )
 
@@ -40,6 +41,7 @@ class CrashReportCoreTest {
         assertTrue(text.contains("Report ID: 1000-12-1"))
         assertTrue(text.contains("App: 14.0 (14)"))
         assertTrue(text.contains("Exception: java.lang.IllegalStateException"))
+        assertTrue(text.contains("Performance: Startup: 900 ms"))
         assertTrue(text.contains("Main activity created"))
         assertTrue(text.contains("does not upload it automatically"))
     }

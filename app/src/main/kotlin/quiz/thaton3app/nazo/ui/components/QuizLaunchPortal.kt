@@ -224,6 +224,7 @@ internal fun QuizLaunchPortal(
     requestId: Long,
     origin: QuizLaunchOrigin,
     sourceLabel: String,
+    motionAllowed: Boolean,
     onCovered: () -> Unit,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -231,7 +232,15 @@ internal fun QuizLaunchPortal(
     val progress = remember(requestId) { Animatable(0f) }
     var covered by remember(requestId) { mutableStateOf(false) }
 
-    LaunchedEffect(requestId) {
+    LaunchedEffect(requestId, motionAllowed) {
+        if (!motionAllowed) {
+            if (!covered) {
+                covered = true
+                onCovered()
+            }
+            onFinished()
+            return@LaunchedEffect
+        }
         progress.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 460, easing = FastOutSlowInEasing),
@@ -253,16 +262,20 @@ internal fun QuizLaunchPortal(
         onFinished()
     }
 
-    val ringTransition = rememberInfiniteTransition(label = "quizLaunchRings")
-    val ringPhase = ringTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(QuizLaunchRingPeriodMillis, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "quizLaunchRingPhase",
-    )
+    val ringPhase = if (motionAllowed) {
+        val ringTransition = rememberInfiniteTransition(label = "quizLaunchRings")
+        ringTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(QuizLaunchRingPeriodMillis, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "quizLaunchRingPhase",
+        ).value
+    } else {
+        0f
+    }
     val blocker = remember { MutableInteractionSource() }
     val shapePath = remember { Path() }
     val innerRingPath = remember { Path() }
@@ -325,7 +338,7 @@ internal fun QuizLaunchPortal(
                                 y = frame.top + frame.height / 2f,
                             )
                             val portalSize = minOf(frame.width, frame.height)
-                            val phase = ringPhase.value
+                            val phase = ringPhase
                             drawQuizLaunchRing(
                                 path = innerRingPath,
                                 centre = centre,

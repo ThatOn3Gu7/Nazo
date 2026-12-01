@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import quiz.thaton3app.nazo.BuildConfig
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -103,6 +104,7 @@ internal object CrashReportStore {
                 deviceModel = Build.MODEL ?: "Unknown",
                 availableMemoryBytes = (runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory())
                     .coerceAtLeast(0L),
+                performanceSummary = PerformanceMonitor.crashSummary(),
                 breadcrumbs = CrashBreadcrumbs.snapshot(),
             )
             CrashArchiveWriter.write(

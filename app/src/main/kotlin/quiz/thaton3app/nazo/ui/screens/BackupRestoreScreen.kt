@@ -61,6 +61,7 @@ import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.ui.components.rememberHapticBack
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
 import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.ui.theme.*
@@ -488,16 +489,20 @@ fun BackupRestoreScreen(
  */
 @Composable
 private fun AnimatedLastBackupCard(last: BackupPrefs.LastBackup?, fallbackSummary: String) {
-    val infiniteTransition = rememberInfiniteTransition(label = "VaultAnimation")
-    
-    val iconScale by infiniteTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ), label = "scale"
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val iconScale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "VaultAnimation")
+        infiniteTransition.animateFloat(
+            initialValue = 0.95f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2000, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ), label = "scale"
+        ).value
+    }
 
     Column(
         modifier = Modifier

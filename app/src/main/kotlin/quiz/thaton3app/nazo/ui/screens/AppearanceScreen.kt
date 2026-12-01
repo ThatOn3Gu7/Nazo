@@ -864,21 +864,25 @@ fun AppearanceScreen(
             onDismissRequest = { showSparkleSheet = false },
             sheetState = sparkleSheetState,
         ) {
-            val loop = rememberInfiniteTransition(label = "sparkle_preview")
-            val previewProgress by loop.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = keyframes<Float> {
-                        durationMillis = 2200
-                        0f at 0
-                        1f at 900 using LinearEasing
-                        1f at 2200            // rest between plays
-                    },
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "sparkle_preview_progress",
-            )
+            val previewProgress = if (reduceMotion) {
+                0.55f
+            } else {
+                val loop = rememberInfiniteTransition(label = "sparkle_preview")
+                loop.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = keyframes<Float> {
+                            durationMillis = 2200
+                            0f at 0
+                            1f at 900 using LinearEasing
+                            1f at 2200            // rest between plays
+                        },
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "sparkle_preview_progress",
+                ).value
+            }
 
             NazoSheetColumn {
                 NazoSheetHeader(
@@ -958,7 +962,11 @@ fun AppearanceScreen(
             // monotonic (same seamless-loop principle as AmbientBackground).
             // Lives only while the sheet is composed.
             val previewTime = remember { mutableFloatStateOf(0f) }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(reduceMotion) {
+                if (reduceMotion) {
+                    previewTime.floatValue = 0f
+                    return@LaunchedEffect
+                }
                 val startNanos = withFrameNanos { it }
                 while (true) {
                     withFrameNanos { now ->
@@ -1003,7 +1011,11 @@ fun AppearanceScreen(
             sheetState = celebrationSheetState,
         ) {
             val previewTime = remember { mutableFloatStateOf(0f) }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(reduceMotion) {
+                if (reduceMotion) {
+                    previewTime.floatValue = 0f
+                    return@LaunchedEffect
+                }
                 val startNanos = withFrameNanos { it }
                 while (true) {
                     withFrameNanos { now ->
