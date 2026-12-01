@@ -771,7 +771,7 @@ fun AboutScreen(
                 }
                 Spacer(Modifier.height(6.dp))
             }
-        )
+        }
     }
 
     if (showUpdate) {
