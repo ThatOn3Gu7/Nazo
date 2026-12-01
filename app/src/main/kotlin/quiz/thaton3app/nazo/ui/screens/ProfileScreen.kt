@@ -1065,10 +1065,24 @@ fun ProfileScreen(
         // recomposition can never trigger a generation on its own.
         var generatingName by remember { mutableStateOf(false) }
         var nameError by remember { mutableStateOf<String?>(null) }
-        // Every handle offered while this dialog has been open. Sent back to the
+        var providerFailure by remember { mutableStateOf<NicknameProviderFailure?>(null) }
+        // Every handle offered while this sheet has been open. Sent back to the
         // model as a do-not-repeat list; an identical request otherwise returns
         // an identical name however many times Refresh is tapped.
         val suggested = remember { mutableStateListOf<String>() }
+
+        fun useLocalGenerator() {
+            val local = nextLocalNickname(
+                current = text,
+                previousSuggestions = suggested,
+                candidate = ::randomAnimeUsername,
+            )
+            text = local
+            suggested += local
+            nameError = null
+            providerFailure = null
+        }
+
         NazoModalSheet(
             onDismissRequest = { showUsernameDialog = false },
             sheetState = usernameSheetState,
@@ -1082,7 +1096,11 @@ fun ProfileScreen(
                 Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = {
+                        text = it
+                        nameError = null
+                        providerFailure = null
+                    },
                     singleLine = true,
                     placeholder = { Text("Enter a username") },
                     shape = MaterialTheme.shapes.large,
@@ -1115,16 +1133,7 @@ fun ProfileScreen(
                                     key.isNullOrBlank() ||
                                     model.isNullOrBlank()
                                 ) {
-                                    // Local generator: keep drawing until it
-                                    // differs from what is already in the field,
-                                    // so a tap always visibly changes something.
-                                    var local = randomAnimeUsername()
-                                    var tries = 0
-                                    while (local == text && tries < 8) {
-                                        local = randomAnimeUsername()
-                                        tries++
-                                    }
-                                    text = local
+                                    useLocalGenerator()
                                     return@IconButton
                                 }
                                 // Guard against a second tap while in flight, so
@@ -1132,6 +1141,7 @@ fun ProfileScreen(
                                 if (generatingName) return@IconButton
                                 generatingName = true
                                 nameError = null
+                                providerFailure = null
                                 scope.launch {
                                     // The series the player has answered most
                                     // questions about, so the handle reflects
@@ -1152,11 +1162,16 @@ fun ProfileScreen(
                                         .onSuccess {
                                             text = it
                                             suggested += it
+                                            providerFailure = null
                                         }
                                         .onFailure {
-                                            // Keep whatever the user had; the
-                                            // local generator stays available.
-                                            nameError = "Couldn't reach the AI — tap again or edit manually"
+                                            // Keep whatever the user had and
+                                            // expose the built-in path directly;
+                                            // switching the whole app offline
+                                            // should never be required here.
+                                            val failure = nicknameProviderFailure(provider)
+                                            providerFailure = failure
+                                            nameError = failure.message
                                         }
                                     generatingName = false
                                 }
@@ -1170,7 +1185,11 @@ fun ProfileScreen(
                             } else {
                                 Icon(
                                     Icons.Filled.Refresh,
-                                    contentDescription = "Generate a username"
+                                    contentDescription = if (providerFailure != null) {
+                                        "Retry AI username"
+                                    } else {
+                                        "Generate a username"
+                                    },
                                 )
                             }
                         }
@@ -1192,6 +1211,30 @@ fun ProfileScreen(
                     isError = nameError != null,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                providerFailure?.let { failure ->
+                    Spacer(Modifier.height(8.dp))
+                    NazoSecondaryButton(
+                        onClick = ::useLocalGenerator,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Use local generator")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Works immediately without changing Offline mode. " +
+                            "The refresh icon still retries ${failure.providerName}.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NazoTextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.height(20.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2010,6 +2053,48 @@ private fun ProfileProgressCard(
 
 // Avatar catalogue/network policy lives in AvatarPickerSources.kt so its
 // lazy-request, host allowlist and malformed-response behavior stay unit-testable.
+
+internal data class NicknameProviderFailure(
+    val providerName: String,
+    val message: String,
+)
+
+/** Player-facing recovery for a configured provider that failed at request time. */
+internal fun nicknameProviderFailure(providerId: String): NicknameProviderFailure {
+    val providerName = when (providerId) {
+        "gemini" -> "Google Gemini"
+        "openrouter" -> "OpenRouter"
+        "opencode" -> "OpenCode Zen"
+        else -> "The AI provider"
+    }
+    return NicknameProviderFailure(
+        providerName = providerName,
+        message = "$providerName couldn't generate a username. " +
+            "Your current name is unchanged.",
+    )
+}
+
+/**
+ * Draws a local suggestion that avoids the current field and earlier options
+ * in this sheet. The attempt cap keeps a faulty candidate source bounded while
+ * the real generator's 10×10×90 combinations make exhaustion unrealistic.
+ */
+internal fun nextLocalNickname(
+    current: String,
+    previousSuggestions: Collection<String>,
+    candidate: () -> String,
+    maxAttempts: Int = 16,
+): String {
+    val blocked = (previousSuggestions + current)
+        .filter(String::isNotBlank)
+        .mapTo(mutableSetOf()) { it.lowercase() }
+    var latest = ""
+    repeat(maxAttempts.coerceAtLeast(1)) {
+        latest = candidate()
+        if (latest.isNotBlank() && latest.lowercase() !in blocked) return latest
+    }
+    return latest
+}
 
 private val USERNAME_ADJECTIVES = listOf(
     "Shadow", "Neon", "Crimson", "Silent", "Lunar",
