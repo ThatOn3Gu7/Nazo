@@ -104,6 +104,8 @@ import quiz.thaton3app.nazo.hints.HintEngine
 import quiz.thaton3app.nazo.hints.HintPill
 import quiz.thaton3app.nazo.hints.HintRevealPill
 import quiz.thaton3app.nazo.records.RivalGhostProfile
+import quiz.thaton3app.nazo.session.GameplayTimerPhase
+import quiz.thaton3app.nazo.session.GameplayTimerState
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.QuizProgressionTicket
 import quiz.thaton3app.nazo.ui.components.ChallengePackRacePanel
@@ -779,7 +781,7 @@ internal fun ActiveQuizScreen(
     question: Question,
     currentQuestionIndex: Int,
     progressionTicket: QuizProgressionTicket,
-    questionDeadlineMs: Long,
+    questionTimer: GameplayTimerState,
     restoredAnswer: String?,
     restoredTimeUp: Boolean,
     totalQuestions: Int,
@@ -822,9 +824,9 @@ internal fun ActiveQuizScreen(
     playerLabel: String? = null,
     // Daily Challenge: a header badge marking the once-a-day run.
     daily: Boolean = false,
-    // Blitz mode: one GLOBAL deadline replaces the per-question countdown;
+    // Blitz mode: one GLOBAL timer replaces the per-question countdown;
     // answers auto-advance and the run ends via [onBlitzTimeUp].
-    blitzDeadlineMs: Long? = null,
+    blitzTimer: GameplayTimerState? = null,
     blitzDurationMs: Long = 60_000L,
     onBlitzTimeUp: () -> Unit = {},
     // Survival: fired the moment a wrong answer (or a timeout) is GRADED —
@@ -848,7 +850,9 @@ internal fun ActiveQuizScreen(
         confidenceResponse: ConfidenceResponse?,
     ) -> Unit = { _, _, _, _, _ -> },
     onNextQuestion: (QuizProgressionTicket, Boolean, String?) -> Unit,
-    /** Excludes a completed quit-dialog pause from the host's elapsed clock. */
+    /** Persists PAUSED before the confirmation can outlive this process. */
+    onTimerPaused: () -> Unit = {},
+    /** Resumes every active timer and excludes the pause from elapsed play time. */
     onTimerResumed: (pausedMillis: Long) -> Unit = {},
     onCloseClick: () -> Unit,
 ) {
@@ -902,7 +906,7 @@ internal fun ActiveQuizScreen(
         }
     }
 
-    val isBlitz = blitzDeadlineMs != null
+    val isBlitz = blitzTimer != null
     val presentation = gameplayPresentation(
         endless = endless,
         blitz = isBlitz,
@@ -915,16 +919,17 @@ internal fun ActiveQuizScreen(
         timerAssist,
     )
     val blitzDurationSeconds = ((blitzDurationMs + 999L) / 1_000L).coerceAtLeast(1L)
-    // Blitz's first frame should already read as the global 60-second sprint;
-    // the monotonic deadline effect below remains the authoritative clock.
+    // The first frame is projected from the same state persisted by the host.
     var remainingSeconds by remember {
-        val deadline = if (isBlitz) blitzDeadlineMs ?: 0L else questionDeadlineMs
+        val remainingMs = (blitzTimer ?: questionTimer)
+            .remainingAt(SystemClock.elapsedRealtime())
         mutableIntStateOf(
-            ((deadline - SystemClock.elapsedRealtime() + 999L) / 1_000L)
+            ((remainingMs + 999L) / 1_000L)
                 .coerceIn(0L, if (isBlitz) blitzDurationSeconds else secondsPerQuestion.toLong())
                 .toInt()
         )
     }
+    var blitzExpirationDelivered by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val reduceMotion = rememberSystemReduceMotion()
     val motionAllowed = quizDecorativeMotionAllowed(reduceMotion, decorativeMotionAllowed)
@@ -945,6 +950,21 @@ internal fun ActiveQuizScreen(
     }
     val stageEntranceActive = entranceEnabledForQuestion && motionAllowed
     val quitPauseState = rememberGameplayQuitPauseState()
+    fun requestQuit() {
+        onTimerPaused()
+        quitPauseState.requestQuit()
+    }
+    LaunchedEffect(questionTimer, blitzTimer, quitPauseState.timerPaused) {
+        // A quit dialog is transient UI and is not rebuilt after process death.
+        // Resume its exact persisted PAUSED value once gameplay is visible.
+        if (
+            !quitPauseState.timerPaused &&
+            (questionTimer.phase == GameplayTimerPhase.PAUSED ||
+                blitzTimer?.phase == GameplayTimerPhase.PAUSED)
+        ) {
+            onTimerResumed(0L)
+        }
+    }
 
     // One visual sequence per newly graded question. Gameplay state is frozen
     // immediately; this only separates the picked-answer response, explanation,
@@ -1009,7 +1029,7 @@ internal fun ActiveQuizScreen(
     // Intercept the system back gesture/button too, so leaving via gesture shows the same
     // "quit quiz?" confirmation as the X button (instead of silently going back).
     BackHandler(enabled = !quitPauseState.timerPaused) {
-        quitPauseState.requestQuit()
+        requestQuit()
     }
 
     // Lifecycle-safe countdown: one timer per question (keyed on the index). The
@@ -1018,7 +1038,7 @@ internal fun ActiveQuizScreen(
     // question counts as incorrect (the user is "eliminated").
     // In BLITZ mode this effect only resets the per-question state — the
     // clock is the single global deadline handled below.
-    LaunchedEffect(currentQuestionIndex) {
+    LaunchedEffect(currentQuestionIndex, questionTimer) {
         val restoreConfidenceHint = confidenceMode && confidenceCurrentHintUsed
         hiddenOptions = if (restoreConfidenceHint && !HintEngine.usesLetterHint(difficulty)) {
             HintEngine.optionsToHide(
@@ -1047,31 +1067,19 @@ internal fun ActiveQuizScreen(
             .filter { it < currentQuestionIndex - 1 }
             .forEach { comboByIndex.remove(it) }
         if (isBlitz || selectedAnswer != null || isTimeUp) return@LaunchedEffect
-        remainingSeconds = (
-            (questionDeadlineMs - SystemClock.elapsedRealtime() + 999L) / 1_000L
-        ).coerceIn(0L, secondsPerQuestion.toLong()).toInt()
-
-        // Do not start a new question's clock underneath an already-open quit
-        // confirmation (for example, a transition settling on the same frame).
-        while (quitPauseState.timerPaused) delay(50)
-        val pauseMillisAtStart = quitPauseState.accumulatedPauseMillis
+        remainingSeconds = ((questionTimer.remainingAt(SystemClock.elapsedRealtime()) + 999L) / 1_000L)
+            .coerceIn(0L, secondsPerQuestion.toLong())
+            .toInt()
         var lastDisplayedSecond = remainingSeconds
 
         while (
+            questionTimer.isRunning &&
             remainingSeconds > 0 &&
             selectedAnswer == null &&
             confidenceAnswer == null
         ) {
-            if (quitPauseState.timerPaused) {
-                delay(50)
-                continue
-            }
-            val pausedSinceStart = (
-                quitPauseState.accumulatedPauseMillis - pauseMillisAtStart
-            ).coerceAtLeast(0L)
             val nextSecond = (
-                (questionDeadlineMs + pausedSinceStart - SystemClock.elapsedRealtime() + 999L) /
-                    1_000L
+                (questionTimer.remainingAt(SystemClock.elapsedRealtime()) + 999L) / 1_000L
             ).coerceIn(0L, secondsPerQuestion.toLong()).toInt()
             if (nextSecond != lastDisplayedSecond) {
                 remainingSeconds = nextSecond
@@ -1093,7 +1101,11 @@ internal fun ActiveQuizScreen(
             if (nextSecond <= 0) break
             delay(50)
         }
-        if (remainingSeconds == 0 && selectedAnswer == null && confidenceAnswer == null) {
+        val expiration = questionTimer.expirationAt(
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            alreadyDelivered = isTimeUp || selectedAnswer != null || confidenceAnswer != null,
+        )
+        if (expiration.shouldDeliver) {
             isTimeUp = true
             // A timeout is graded on the spot: it costs a survival heart at
             // once (not at the Next tap) and freezes the "Time's up!" outcome
@@ -1125,24 +1137,24 @@ internal fun ActiveQuizScreen(
         }
     }
 
-    // BLITZ global clock: one countdown for the whole run. Survives question
-    // changes (keyed on the deadline, not the index); fires onBlitzTimeUp
-    // exactly once when it crosses zero.
-    if (blitzDeadlineMs != null) {
-        LaunchedEffect(blitzDeadlineMs) {
-            val pauseMillisAtStart = quitPauseState.accumulatedPauseMillis
+    // BLITZ global clock: one timer for the whole run. Expiration is handed to
+    // the host, which moves the model to EXPIRED before ending the run.
+    if (blitzTimer != null) {
+        LaunchedEffect(blitzTimer) {
+            val restoredExpiration = blitzTimer.expirationAt(
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                alreadyDelivered = blitzExpirationDelivered,
+            )
+            if (restoredExpiration.shouldDeliver) {
+                blitzExpirationDelivered = true
+                onBlitzTimeUp()
+                return@LaunchedEffect
+            }
+            if (!blitzTimer.isRunning) return@LaunchedEffect
             while (true) {
-                if (quitPauseState.timerPaused) {
-                    delay(50)
-                    continue
-                }
-                // Monotonic clock — matches how blitzDeadlineMs is produced
-                // in NazoApp. Every completed confirmation pause extends the
-                // effective deadline by exactly that duration.
-                val effectiveDeadline = blitzDeadlineMs +
-                    (quitPauseState.accumulatedPauseMillis - pauseMillisAtStart).coerceAtLeast(0L)
-                val left = ((effectiveDeadline - SystemClock.elapsedRealtime() + 999) / 1000L)
-                    .coerceAtLeast(0L).toInt()
+                val left = ((blitzTimer.remainingAt(SystemClock.elapsedRealtime()) + 999L) / 1_000L)
+                    .coerceAtLeast(0L)
+                    .toInt()
                 if (left != remainingSeconds) {
                     remainingSeconds = left
                     when (left) {
@@ -1156,7 +1168,10 @@ internal fun ActiveQuizScreen(
                 if (left <= 0) {
                     Haptics.timeUp(context)
                     Sounds.wrong(context)
-                    onBlitzTimeUp()
+                    if (!blitzExpirationDelivered) {
+                        blitzExpirationDelivered = true
+                        onBlitzTimeUp()
+                    }
                     break
                 }
                 delay(200)
@@ -1348,7 +1363,7 @@ internal fun ActiveQuizScreen(
                 ),
                 onClose = {
                     Haptics.light(context)
-                    quitPauseState.requestQuit()
+                    requestQuit()
                 },
                 actionContent = if (landscape && !suddenDeath) {
                     {
@@ -1707,6 +1722,13 @@ internal fun ActiveQuizScreen(
                 fun gradeAnswer(optionText: String, rating: ConfidenceRating?) {
                     if (selectedAnswer != null || gradedByIndex.containsKey(slot.index)) return
                     if (!confidenceCanReveal(confidenceMode, rating)) return
+                    val activeTimer = blitzTimer ?: questionTimer
+                    if (
+                        activeTimer.expirationAt(
+                            nowElapsedMs = SystemClock.elapsedRealtime(),
+                            alreadyDelivered = false,
+                        ).shouldDeliver
+                    ) return
                     val wasCorrect = optionText == q.correctAnswer
                     val hintUsed = if (confidenceMode) {
                         confidenceAnswerAssisted
@@ -1910,12 +1932,9 @@ internal fun ActiveQuizScreen(
                                             confidenceAnswer == null
                                         ) {
                                             if (confidenceMode) {
-                                                val remainingMs = (
-                                                    questionDeadlineMs - SystemClock.elapsedRealtime()
-                                                ).coerceIn(
-                                                    0L,
-                                                    secondsPerQuestion * 1_000L,
-                                                )
+                                                val remainingMs = questionTimer.remainingAt(
+                                                    SystemClock.elapsedRealtime(),
+                                                ).coerceIn(0L, secondsPerQuestion * 1_000L)
                                                 if (remainingMs > 0L) {
                                                     Haptics.light(context)
                                                     val assisted = confidenceCurrentHintUsed ||
@@ -2019,8 +2038,7 @@ internal fun ActiveQuizScreen(
             title = "Quit quiz?",
             message = "Your progress in this quiz will be lost.",
             onStay = {
-                val pausedMillis = quitPauseState.stay()
-                if (pausedMillis > 0L) onTimerResumed(pausedMillis)
+                onTimerResumed(quitPauseState.stay())
             },
             onHideForQuit = { quitPauseState.hideForQuit() },
             onQuit = onCloseClick,

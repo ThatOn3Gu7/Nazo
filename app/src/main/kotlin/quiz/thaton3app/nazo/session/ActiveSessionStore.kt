@@ -65,12 +65,26 @@ data class ActiveQuizSession(
     val confidenceHintsRemaining: Int = -1,
     /** Whether the current question used its hint before answer/rating/reveal. */
     val confidenceCurrentHintUsed: Boolean = false,
-    /** Answer locked before correctness is revealed; the question timer is paused. */
+    /** Answer locked before correctness is revealed; the question timer is frozen. */
     val confidencePendingAnswer: String? = null,
     /** Whether that locked answer used a hint; survives restoration before rating. */
     val confidencePendingAssisted: Boolean = false,
     /** Rating for the currently revealed answer, persisted until Next is tapped. */
     val confidencePendingResponse: ConfidenceResponse? = null,
+    /** Shared countdown lifecycle; defaults preserve pre-v8 constructor behaviour. */
+    val questionTimerPhase: GameplayTimerPhase = when {
+        pendingTimeUp -> GameplayTimerPhase.EXPIRED
+        pendingAnswer != null || confidencePendingAnswer != null -> GameplayTimerPhase.FROZEN
+        questionRemainingMs == 0L && destination == Destination.VERSUS_HANDOFF ->
+            GameplayTimerPhase.NOT_STARTED
+        questionRemainingMs == 0L -> GameplayTimerPhase.EXPIRED
+        else -> GameplayTimerPhase.RUNNING
+    },
+    val blitzTimerPhase: GameplayTimerPhase = if (mode == "blitz") {
+        if (blitzRemainingMs > 0L) GameplayTimerPhase.RUNNING else GameplayTimerPhase.EXPIRED
+    } else {
+        GameplayTimerPhase.NOT_STARTED
+    },
 ) : ActiveSessionSnapshot {
     enum class Destination { QUIZ, VERSUS_HANDOFF }
 }
@@ -94,6 +108,12 @@ data class ActiveGuessSession(
     val phase: SavedGuessPhase,
     val roundTimerStarted: Boolean,
     val roundRemainingMs: Long,
+    val roundTimerPhase: GameplayTimerPhase = when {
+        !roundTimerStarted -> GameplayTimerPhase.NOT_STARTED
+        roundResult != null -> GameplayTimerPhase.FROZEN
+        roundRemainingMs == 0L -> GameplayTimerPhase.EXPIRED
+        else -> GameplayTimerPhase.RUNNING
+    },
 ) : ActiveSessionSnapshot
 
 /**
@@ -156,13 +176,21 @@ class ActiveSessionStore internal constructor(
             remainingAtSaveMs: Long,
             savedAtEpochMs: Long,
             nowEpochMs: Long,
-        ): Long = (remainingAtSaveMs - (nowEpochMs - savedAtEpochMs).coerceAtLeast(0L))
-            .coerceAtLeast(0L)
+        ): Long {
+            require(remainingAtSaveMs >= 0L)
+            if (remainingAtSaveMs == 0L) return 0L
+            return GameplayTimerState.restore(
+                saved = SavedGameplayTimer(GameplayTimerPhase.RUNNING, remainingAtSaveMs),
+                savedAtEpochMs = savedAtEpochMs,
+                nowEpochMs = nowEpochMs,
+                nowElapsedMs = 0L,
+            ).remainingAt(0L)
+        }
     }
 }
 
 internal object ActiveSessionJson {
-    private const val VERSION = 7
+    private const val VERSION = 8
     private const val MAX_QUESTIONS = 200
     private const val MAX_TEXT = 20_000
     private const val MAX_TIMER_MS = ActiveSessionStore.MAX_AGE_MS
@@ -221,6 +249,8 @@ internal object ActiveSessionJson {
                             ?.let(::confidenceResponseJson)
                             ?: JSONObject.NULL,
                     )
+                    put("questionTimerPhase", snapshot.questionTimerPhase.name)
+                    put("blitzTimerPhase", snapshot.blitzTimerPhase.name)
                 }
                 is ActiveGuessSession -> {
                     put("kind", "guess")
@@ -233,6 +263,7 @@ internal object ActiveSessionJson {
                     put("roundResult", snapshot.roundResult?.let(::resultJson) ?: JSONObject.NULL)
                     put("roundTimerStarted", snapshot.roundTimerStarted)
                     put("roundRemainingMs", snapshot.roundRemainingMs)
+                    put("roundTimerPhase", snapshot.roundTimerPhase.name)
                     put("phase", phaseJson(snapshot.phase))
                 }
             }
@@ -325,7 +356,35 @@ internal object ActiveSessionJson {
         } else {
             null
         },
+        questionTimerPhase = if (version >= 8) {
+            GameplayTimerPhase.valueOf(o.strictString("questionTimerPhase"))
+        } else {
+            legacyQuestionTimerPhase(o, version)
+        },
+        blitzTimerPhase = if (version >= 8) {
+            GameplayTimerPhase.valueOf(o.strictString("blitzTimerPhase"))
+        } else if (o.strictString("mode") == "blitz") {
+            if (o.strictLong("blitzRemainingMs") > 0L) {
+                GameplayTimerPhase.RUNNING
+            } else {
+                GameplayTimerPhase.EXPIRED
+            }
+        } else {
+            GameplayTimerPhase.NOT_STARTED
+        },
     )
+
+    private fun legacyQuestionTimerPhase(o: JSONObject, version: Int): GameplayTimerPhase = when {
+        o.strictBoolean("pendingTimeUp") -> GameplayTimerPhase.EXPIRED
+        o.nullableString("pendingAnswer") != null -> GameplayTimerPhase.FROZEN
+        version >= 6 && o.nullableString("confidencePendingAnswer") != null ->
+            GameplayTimerPhase.FROZEN
+        o.strictLong("questionRemainingMs") == 0L &&
+            o.strictString("destination") == ActiveQuizSession.Destination.VERSUS_HANDOFF.name ->
+            GameplayTimerPhase.NOT_STARTED
+        o.strictLong("questionRemainingMs") == 0L -> GameplayTimerPhase.EXPIRED
+        else -> GameplayTimerPhase.RUNNING
+    }
 
     private fun decodeGuess(o: JSONObject, savedAt: Long, version: Int) = ActiveGuessSession(
         savedAtEpochMs = savedAt,
@@ -340,6 +399,16 @@ internal object ActiveSessionJson {
         phase = phaseFromJson(o.strictObject("phase")),
         roundTimerStarted = o.strictBoolean("roundTimerStarted"),
         roundRemainingMs = o.strictLong("roundRemainingMs"),
+        roundTimerPhase = if (version >= 8) {
+            GameplayTimerPhase.valueOf(o.strictString("roundTimerPhase"))
+        } else {
+            when {
+                !o.strictBoolean("roundTimerStarted") -> GameplayTimerPhase.NOT_STARTED
+                !o.isNull("roundResult") -> GameplayTimerPhase.FROZEN
+                o.strictLong("roundRemainingMs") == 0L -> GameplayTimerPhase.EXPIRED
+                else -> GameplayTimerPhase.RUNNING
+            }
+        },
     )
 
     private fun validateQuiz(s: ActiveQuizSession) {
@@ -452,10 +521,30 @@ internal object ActiveSessionJson {
         require(s.pendingAnswer == null || s.pendingAnswer in s.questions[s.currentQuestionIndex].options)
         require(!(s.pendingTimeUp && s.pendingAnswer != null))
         require(s.questionRemainingMs in 0L..MAX_TIMER_MS)
+        validateSavedTimer(s.questionTimerPhase, s.questionRemainingMs)
+        if (s.pendingTimeUp) require(s.questionTimerPhase == GameplayTimerPhase.EXPIRED)
+        if (s.pendingAnswer != null || s.confidencePendingAnswer != null) {
+            require(s.questionTimerPhase == GameplayTimerPhase.FROZEN)
+        } else {
+            require(s.questionTimerPhase != GameplayTimerPhase.FROZEN)
+        }
+        if (s.questionTimerPhase == GameplayTimerPhase.NOT_STARTED) {
+            require(s.destination == ActiveQuizSession.Destination.VERSUS_HANDOFF)
+        }
         require(s.quizElapsedMs in 0L..MAX_TIMER_MS)
         require(s.survivalWrongs in 0..3)
         if (s.mode == SuddenDeath.MODE) require(s.survivalWrongs in 0..1)
         require(s.blitzRemainingMs in 0L..MAX_TIMER_MS)
+        validateSavedTimer(s.blitzTimerPhase, s.blitzRemainingMs)
+        if (s.mode == "blitz") {
+            require(
+                s.blitzTimerPhase == GameplayTimerPhase.RUNNING ||
+                    s.blitzTimerPhase == GameplayTimerPhase.PAUSED ||
+                    s.blitzTimerPhase == GameplayTimerPhase.EXPIRED
+            )
+        } else {
+            require(s.blitzTimerPhase == GameplayTimerPhase.NOT_STARTED)
+        }
         require(s.versusStage in 1..2)
         require(s.versusP1Answers.size <= s.questions.size)
         require(s.versusP1Score == correctCount(s.questions, s.versusP1Answers))
@@ -476,10 +565,28 @@ internal object ActiveSessionJson {
         require(s.roundResult == null || s.results.lastOrNull() == s.roundResult)
         require(s.roundRemainingMs in 0L..MAX_TIMER_MS)
         require(s.roundTimerStarted || s.roundRemainingMs == 0L)
+        validateSavedTimer(s.roundTimerPhase, s.roundRemainingMs)
+        require(s.roundTimerStarted == (s.roundTimerPhase != GameplayTimerPhase.NOT_STARTED))
+        if (s.roundResult != null) {
+            require(s.phase is SavedGuessPhase.Playing)
+            require(
+                s.roundTimerPhase == GameplayTimerPhase.FROZEN ||
+                    s.roundTimerPhase == GameplayTimerPhase.EXPIRED
+            )
+        } else {
+            require(s.roundTimerPhase != GameplayTimerPhase.FROZEN)
+        }
+        if (s.phase !is SavedGuessPhase.Playing) {
+            require(s.roundTimerPhase == GameplayTimerPhase.NOT_STARTED)
+        }
         require(s.topic.length <= 1_000 && s.difficulty.length <= 100)
         s.results.forEach(::validateResult)
         s.roundResult?.let(::validateResult)
         if (s.phase is SavedGuessPhase.Playing) validatePayload(s.phase.payload)
+    }
+
+    private fun validateSavedTimer(phase: GameplayTimerPhase, remainingMs: Long) {
+        SavedGameplayTimer(phase = phase, remainingMs = remainingMs)
     }
 
     private fun correctCount(questions: List<Question>, answers: List<String?>): Int =
