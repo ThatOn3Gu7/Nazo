@@ -45,6 +45,7 @@ class CrashRecoveryLayoutContractTest {
         val shareIndex = actionDock.indexOf("Text(\"Share crash report (.zip)\")")
 
         assertTrue(actionDock.contains("Row("))
+        assertFalse(actionDock.contains("Choose what happens next"))
         assertTrue(restartIndex >= 0)
         assertTrue(closeIndex > restartIndex)
         assertTrue(shareIndex > closeIndex)

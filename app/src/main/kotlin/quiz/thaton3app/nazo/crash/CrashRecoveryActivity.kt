@@ -656,12 +656,6 @@ private fun RecoveryActionDock(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
-                Text(
-                    "Choose what happens next",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 9.dp),
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
