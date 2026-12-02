@@ -29,6 +29,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -5082,6 +5083,7 @@ private fun PersonalizedHomeFocusCard(
                                 score = dailyScore,
                                 bonus = dailyBonus,
                                 challengeCode = dailyChallengeCode,
+                                motionAllowed = motionAllowed,
                             )
                         } else {
                             val dailyInteraction = remember { MutableInteractionSource() }
@@ -5113,11 +5115,17 @@ private fun PersonalizedHomeFocusCard(
     }
 }
 
+internal const val DAILY_COMPLETED_CHALLENGE_MAX_LINES = 1
+
+internal fun dailyCompletedChallengeLabel(challengeCode: String?): String? =
+    challengeCode?.trim()?.takeIf(String::isNotEmpty)?.let { "SET $it" }
+
 @Composable
 private fun DailyCompletedBadge(
     score: Int,
     bonus: Int,
     challengeCode: String?,
+    motionAllowed: Boolean,
 ) {
     val copy = contextualEmptyStateCopy(
         state = ContextualEmptyState.DailyComplete,
@@ -5125,9 +5133,13 @@ private fun DailyCompletedBadge(
         dailyTotal = DailyChallenge.QUESTION_COUNT,
         dailyBonus = bonus,
     )
+    val challengeLabel = dailyCompletedChallengeLabel(challengeCode)
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
+            // The badge can share a narrow row with the primary recommendation
+            // chip, but its identifier must never make the badge grow taller.
+            .widthIn(max = 194.dp)
             .clip(shape)
             .background(NazoSuccess.copy(alpha = 0.11f), shape)
             .border(1.dp, NazoSuccess.copy(alpha = 0.24f), shape)
@@ -5146,13 +5158,16 @@ private fun DailyCompletedBadge(
             modifier = Modifier.size(width = 38.dp, height = 30.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "DAILY CLEARED",
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoSuccess,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.45.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = buildString {
@@ -5162,13 +5177,28 @@ private fun DailyCompletedBadge(
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoTextPrimary,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
-            challengeCode?.let { code ->
+            challengeLabel?.let { label ->
                 Text(
-                    text = "SET $code",
+                    text = label,
                     style = MaterialTheme.typography.labelSmall,
                     color = NazoTextSecondary,
                     fontWeight = FontWeight.Medium,
+                    maxLines = DAILY_COMPLETED_CHALLENGE_MAX_LINES,
+                    softWrap = false,
+                    overflow = if (motionAllowed) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (motionAllowed) {
+                                Modifier.basicMarquee(repeatDelayMillis = 1_200)
+                            } else {
+                                Modifier
+                            }
+                        ),
                 )
             }
         }

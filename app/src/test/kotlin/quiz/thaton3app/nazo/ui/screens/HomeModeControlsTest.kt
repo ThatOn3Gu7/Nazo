@@ -16,6 +16,16 @@ import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 class HomeModeControlsTest {
 
     @Test
+    fun completedDailyChallengeCodeStaysACompactSingleLineLabel() {
+        assertEquals(
+            "SET D1-G1H-73C8D3E533",
+            dailyCompletedChallengeLabel(" D1-G1H-73C8D3E533 "),
+        )
+        assertEquals(null, dailyCompletedChallengeLabel("   "))
+        assertEquals(1, DAILY_COMPLETED_CHALLENGE_MAX_LINES)
+    }
+
+    @Test
     fun modeSignaturesKeepArtworkInsetFromBothContainerEdges() {
         assertTrue(MODE_SIGNATURE_HORIZONTAL_INSET_DP >= 8)
     }
