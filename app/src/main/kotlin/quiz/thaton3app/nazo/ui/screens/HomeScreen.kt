@@ -5057,57 +5057,89 @@ private fun PersonalizedHomeFocusCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val metaLines = personalizedFocusMetaLines(
+                        action = recommendation.action,
+                        dailyChallengeCode = dailyChallengeCode,
+                        difficulty = recommendation.difficulty,
+                        questionCount = recommendation.questionCount,
+                    )
                     Surface(
-                        shape = RoundedCornerShape(50.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = accent.copy(alpha = 0.12f),
                     ) {
-                        Text(
-                            text = when (recommendation.action) {
-                                HomeFocusAction.Daily -> dailyChallengeCode?.let {
-                                    "SET $it · 3 STAGES"
-                                } ?: "WARM-UP → CLIMB → SUMMIT"
-                                HomeFocusAction.Practice -> "OFFLINE PRACTICE"
-                                HomeFocusAction.TopicQuiz ->
-                                    "${recommendation.difficulty.uppercase()} · ${recommendation.questionCount} Q"
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (recommendation.action != HomeFocusAction.Daily) {
-                        if (dailyCompleted) {
-                            DailyCompletedBadge(
-                                score = dailyScore,
-                                bonus = dailyBonus,
-                                challengeCode = dailyChallengeCode,
-                                motionAllowed = motionAllowed,
-                            )
-                        } else {
-                            val dailyInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                shape = RoundedCornerShape(50.dp),
-                                color = NazoPrimary.copy(alpha = 0.12f),
-                                modifier = Modifier.clickable(
-                                    enabled = enabled,
-                                    interactionSource = dailyInteraction,
-                                    indication = LocalIndication.current,
-                                ) {
-                                    Haptics.light(context)
-                                    onDailyClick()
-                                },
-                            ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            metaLines.forEach { line ->
                                 Text(
-                                    text = dailyChallengeCode?.let { "Set $it" } ?: "Daily ready",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    text = line,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = NazoPrimary,
+                                    color = accent,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
+                    }
+                    if (recommendation.action != HomeFocusAction.Daily) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            if (dailyCompleted) {
+                                DailyCompletedBadge(
+                                    score = dailyScore,
+                                    bonus = dailyBonus,
+                                    challengeCode = dailyChallengeCode,
+                                    motionAllowed = motionAllowed,
+                                    modifier = Modifier
+                                        .widthIn(max = 232.dp)
+                                        .fillMaxWidth(),
+                                )
+                            } else {
+                                val dailyInteraction = remember { MutableInteractionSource() }
+                                Surface(
+                                    shape = RoundedCornerShape(50.dp),
+                                    color = NazoPrimary.copy(alpha = 0.12f),
+                                    modifier = Modifier.clickable(
+                                        enabled = enabled,
+                                        interactionSource = dailyInteraction,
+                                        indication = LocalIndication.current,
+                                    ) {
+                                        Haptics.light(context)
+                                        onDailyClick()
+                                    },
+                                ) {
+                                    Text(
+                                        text = dailyChallengeCode?.let { "Set $it" } ?: "Daily ready",
+                                        modifier = Modifier
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .then(
+                                                if (motionAllowed) {
+                                                    Modifier.basicMarquee(repeatDelayMillis = 1_200)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NazoPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = if (motionAllowed) {
+                                            TextOverflow.Clip
+                                        } else {
+                                            TextOverflow.Ellipsis
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -5115,10 +5147,34 @@ private fun PersonalizedHomeFocusCard(
     }
 }
 
-internal const val DAILY_COMPLETED_CHALLENGE_MAX_LINES = 1
+internal fun personalizedFocusMetaLines(
+    action: HomeFocusAction,
+    dailyChallengeCode: String?,
+    difficulty: String,
+    questionCount: Int,
+): List<String> = when (action) {
+    HomeFocusAction.Daily -> listOf(
+        dailyChallengeCode?.let { "SET $it · 3 STAGES" } ?: "WARM-UP → CLIMB → SUMMIT"
+    )
+    HomeFocusAction.Practice -> listOf("OFFLINE", "PRACTICE")
+    HomeFocusAction.TopicQuiz -> listOf("${difficulty.uppercase()} · $questionCount Q")
+}
+
+internal const val DAILY_COMPLETED_DETAIL_MAX_LINES = 1
 
 internal fun dailyCompletedChallengeLabel(challengeCode: String?): String? =
     challengeCode?.trim()?.takeIf(String::isNotEmpty)?.let { "SET $it" }
+
+internal fun dailyCompletedDetailLabel(
+    score: Int,
+    total: Int,
+    bonus: Int,
+    challengeCode: String?,
+): String = buildList {
+    add("$score/${total.coerceAtLeast(0)}")
+    if (bonus > 0) add("+$bonus XP")
+    dailyCompletedChallengeLabel(challengeCode)?.let(::add)
+}.joinToString(" · ")
 
 @Composable
 private fun DailyCompletedBadge(
@@ -5126,6 +5182,7 @@ private fun DailyCompletedBadge(
     bonus: Int,
     challengeCode: String?,
     motionAllowed: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val copy = contextualEmptyStateCopy(
         state = ContextualEmptyState.DailyComplete,
@@ -5133,13 +5190,17 @@ private fun DailyCompletedBadge(
         dailyTotal = DailyChallenge.QUESTION_COUNT,
         dailyBonus = bonus,
     )
-    val challengeLabel = dailyCompletedChallengeLabel(challengeCode)
+    val detailLabel = dailyCompletedDetailLabel(
+        score = score,
+        total = DailyChallenge.QUESTION_COUNT,
+        bonus = bonus,
+        challengeCode = challengeCode,
+    )
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier = Modifier
-            // The badge can share a narrow row with the primary recommendation
-            // chip, but its identifier must never make the badge grow taller.
-            .widthIn(max = 194.dp)
+        modifier = modifier
+            // The parent gives this badge the row's remaining lane. Its two
+            // text lines stay fixed while only the overflowing detail travels.
             .clip(shape)
             .background(NazoSuccess.copy(alpha = 0.11f), shape)
             .border(1.dp, NazoSuccess.copy(alpha = 0.24f), shape)
@@ -5155,7 +5216,7 @@ private fun DailyCompletedBadge(
         ContextualEmptyStateArtwork(
             state = ContextualEmptyState.DailyComplete,
             accent = NazoSuccess,
-            modifier = Modifier.size(width = 38.dp, height = 30.dp),
+            modifier = Modifier.size(width = 34.dp, height = 28.dp),
         )
         Spacer(Modifier.width(6.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -5170,37 +5231,23 @@ private fun DailyCompletedBadge(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = buildString {
-                    append("$score/${DailyChallenge.QUESTION_COUNT}")
-                    if (bonus > 0) append(" · +$bonus XP")
-                },
+                text = detailLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoTextPrimary,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
+                maxLines = DAILY_COMPLETED_DETAIL_MAX_LINES,
                 softWrap = false,
-                overflow = TextOverflow.Ellipsis,
+                overflow = if (motionAllowed) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (motionAllowed) {
+                            Modifier.basicMarquee(repeatDelayMillis = 1_200)
+                        } else {
+                            Modifier
+                        }
+                    ),
             )
-            challengeLabel?.let { label ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = NazoTextSecondary,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = DAILY_COMPLETED_CHALLENGE_MAX_LINES,
-                    softWrap = false,
-                    overflow = if (motionAllowed) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(
-                            if (motionAllowed) {
-                                Modifier.basicMarquee(repeatDelayMillis = 1_200)
-                            } else {
-                                Modifier
-                            }
-                        ),
-                )
-            }
         }
     }
 }

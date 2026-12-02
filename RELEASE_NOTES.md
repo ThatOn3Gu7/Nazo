@@ -21,7 +21,9 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — The app navigation now slides beneath the attached system edge when a full-screen destination hides it and reverses smoothly from its current position during rapid navigation; reduced motion remains immediate. Floating landscape navigation also keeps system insets outside its capsule, giving the selected Home and Settings pills matching edge spacing.
 
-- **Fixed** — The compact Daily cleared badge in Next for you now keeps its challenge set on one line instead of wrapping the pill into several rows. Long identifiers travel horizontally within their existing line when motion is allowed and use a stable ellipsis when reduced motion is active.
+- **Fixed** — Next for you now balances its compact status row: Offline practice stacks into two short lines, a guaranteed gutter separates it from Daily cleared, and Daily cleared combines score, XP, and challenge set into one traveling detail line beneath its heading. Both badges now share a similar two-line height; reduced motion keeps overflowing details still with an ellipsis.
+
+- **Fixed** — Quiz progress milestones now derive their dot, label, flame, check, and miss colors from the active palette and measured contrast instead of assuming black or white content. The halfway marker, final “F,” and related gameplay status icons remain readable in both monochrome themes and every other accent.
 
 - **New** — Settings now opens search from a top-right magnifying glass that animates into a focused field and reverses on close or Back. Live multi-word and everyday aliases return the actual matching control—with its Settings path—across offline mode, reminders, provider/API/model configuration, Appearance, Accessibility Studio, and Backup & Restore. Selecting a result navigates in phone or landscape list-detail layouts, centres that control whenever the available scroll range permits, and briefly outlines its edges; bottom-most controls settle at the nearest reachable position, provider results expand first, and Remove animations remains respected.
 

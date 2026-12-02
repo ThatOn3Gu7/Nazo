@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.ui.mode.GameplayPresentation
+import quiz.thaton3app.nazo.ui.theme.Accents
+import quiz.thaton3app.nazo.ui.theme.contrastRatio
 
 /** Pure contracts for gameplay polish; none of these values affect grading. */
 class ActiveQuizPolishTest {
@@ -117,6 +119,50 @@ class ActiveQuizPolishTest {
         assertEquals(0.6f, quizProgressFraction(2, 5), 0.0001f)
         assertEquals(1f, quizProgressFraction(99, 5), 0f)
         assertEquals(0f, quizProgressFraction(-2, 5), 0f)
+    }
+
+    @Test
+    fun structuralProgressMarkersStayVisibleAcrossEveryThemePalette() {
+        val failures = mutableListOf<String>()
+        Accents.forEach { accent ->
+            listOf("light" to accent.light, "dark" to accent.dark).forEach { (mode, palette) ->
+                listOf(
+                    QuizProgressMilestoneKind.Halfway,
+                    QuizProgressMilestoneKind.Final,
+                    QuizProgressMilestoneKind.Boss,
+                ).forEach { kind ->
+                    val container = quizProgressMarkerContainerColor(
+                        kind = kind,
+                        pathColor = palette.primary,
+                        surfaceColor = palette.surface,
+                        successColor = palette.success,
+                    )
+                    val reachedContent = quizProgressMarkerContentColor(
+                        markerColor = container,
+                        surfaceColor = palette.surface,
+                        reached = true,
+                        preferredOnFill = palette.onPrimary,
+                    )
+                    val aheadContent = quizProgressMarkerContentColor(
+                        markerColor = container,
+                        surfaceColor = palette.surface,
+                        reached = false,
+                        preferredOnFill = palette.onPrimary,
+                    )
+                    val tag = "${accent.id}/$mode/$kind"
+                    if (contrastRatio(container, palette.surface) < 3f) {
+                        failures += "$tag container"
+                    }
+                    if (contrastRatio(reachedContent, container) < 4.5f) {
+                        failures += "$tag reached content"
+                    }
+                    if (contrastRatio(aheadContent, palette.surface) < 4.5f) {
+                        failures += "$tag ahead content"
+                    }
+                }
+            }
+        }
+        assertTrue("progress contrast failures: ${failures.joinToString()}", failures.isEmpty())
     }
 
     @Test

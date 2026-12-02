@@ -351,6 +351,40 @@ internal data class QuizProgressMilestone(
     val comboStreak: Int = 0,
 )
 
+private val QuizBossMarkerColor = Color(0xFFE28CFF)
+
+/** Keeps structural dots visible when a fixed identity color meets a new theme. */
+internal fun quizProgressMarkerContainerColor(
+    kind: QuizProgressMilestoneKind,
+    pathColor: Color,
+    surfaceColor: Color,
+    successColor: Color,
+): Color {
+    val preferred = when (kind) {
+        QuizProgressMilestoneKind.Halfway -> pathColor
+        QuizProgressMilestoneKind.Final -> successColor
+        QuizProgressMilestoneKind.Boss -> QuizBossMarkerColor
+        QuizProgressMilestoneKind.Combo -> Color.Transparent
+    }
+    if (kind == QuizProgressMilestoneKind.Combo) return preferred
+    return when {
+        contrastRatio(preferred, surfaceColor) >= 3f -> preferred
+        contrastRatio(pathColor, surfaceColor) >= 3f -> pathColor
+        else -> readableTextOn(surfaceColor, minContrast = 3f, preferred = preferred)
+    }
+}
+
+internal fun quizProgressMarkerContentColor(
+    markerColor: Color,
+    surfaceColor: Color,
+    reached: Boolean,
+    preferredOnFill: Color,
+): Color = if (reached) {
+    readableTextOn(markerColor, minContrast = 4.5f, preferred = preferredOnFill)
+} else {
+    readableTextOn(surfaceColor, minContrast = 4.5f, preferred = markerColor)
+}
+
 /** Stable waypoints for a finite run, including earned 2×, 6×, and 10× combo peaks. */
 internal fun quizProgressMilestones(
     totalQuestions: Int,
@@ -3049,6 +3083,11 @@ private fun QuizProgressMilestoneMarker(
     ) {
         if (milestone.kind == QuizProgressMilestoneKind.Combo) {
             val palette = comboFlamePalette(milestone.comboStreak)
+            val iconColor = readableTextOn(
+                fill = palette.outer,
+                minContrast = 3f,
+                preferred = NazoTextPrimary,
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -3064,7 +3103,7 @@ private fun QuizProgressMilestoneMarker(
                 Icon(
                     imageVector = Icons.Filled.Whatshot,
                     contentDescription = null,
-                    tint = Color.Black.copy(alpha = 0.78f),
+                    tint = iconColor,
                     modifier = Modifier.size(
                         when {
                             milestone.comboStreak >= 10 -> 17.dp
@@ -3075,20 +3114,24 @@ private fun QuizProgressMilestoneMarker(
                 )
             }
         } else {
-            val markerColor = when (milestone.kind) {
-                QuizProgressMilestoneKind.Halfway -> pathColor
-                QuizProgressMilestoneKind.Final -> Color(0xFF58D7B3)
-                QuizProgressMilestoneKind.Boss -> Color(0xFFE28CFF)
-                QuizProgressMilestoneKind.Combo -> Color.Transparent
-            }
+            val markerSurface = NazoSurface
+            val markerColor = quizProgressMarkerContainerColor(
+                kind = milestone.kind,
+                pathColor = pathColor,
+                surfaceColor = markerSurface,
+                successColor = NazoSuccess,
+            )
+            val contentColor = quizProgressMarkerContentColor(
+                markerColor = markerColor,
+                surfaceColor = markerSurface,
+                reached = reached,
+                preferredOnFill = NazoOnPrimary,
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(CircleShape)
-                    .background(
-                        if (reached) markerColor
-                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
-                    )
+                    .background(if (reached) markerColor else markerSurface)
                     .border(
                         width = if (milestone.kind == QuizProgressMilestoneKind.Boss) 2.dp else 1.dp,
                         color = markerColor.copy(alpha = if (reached) 1f else 0.72f),
@@ -3099,20 +3142,20 @@ private fun QuizProgressMilestoneMarker(
                 when (milestone.kind) {
                     QuizProgressMilestoneKind.Halfway -> Text(
                         text = "½",
-                        color = if (reached) Color.Black.copy(alpha = 0.78f) else markerColor,
+                        color = contentColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
                     )
                     QuizProgressMilestoneKind.Final -> Text(
                         text = "F",
-                        color = if (reached) Color.Black.copy(alpha = 0.78f) else markerColor,
+                        color = contentColor,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
                     )
                     QuizProgressMilestoneKind.Boss -> Icon(
                         imageVector = Icons.Filled.Bolt,
                         contentDescription = null,
-                        tint = if (reached) Color.Black.copy(alpha = 0.76f) else markerColor,
+                        tint = contentColor,
                         modifier = Modifier.size(13.dp),
                     )
                     QuizProgressMilestoneKind.Combo -> Unit
@@ -3579,6 +3622,11 @@ private fun OptionCircle(
         animationSpec = tween(220, delayMillis = if (reveal) revealDelayMillis else 0),
         label = "optionCircle"
     ).value
+    val circleContentColor = readableTextOn(
+        fill = circleColor,
+        minContrast = 3f,
+        preferred = NazoOnPrimary,
+    )
 
     Box(
         modifier = Modifier
@@ -3599,14 +3647,14 @@ private fun OptionCircle(
             enter = fadeIn(tween(240, delayMillis = revealDelayMillis)),
             exit = fadeOut(tween(120))
         ) {
-            Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(Icons.Filled.Check, null, tint = circleContentColor, modifier = Modifier.size(16.dp))
         }
         androidx.compose.animation.AnimatedVisibility(
             visible = reveal && isThisSelected && !isThisCorrectAnswer,
             enter = fadeIn(tween(240, delayMillis = revealDelayMillis)),
             exit = fadeOut(tween(120))
         ) {
-            Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(Icons.Filled.Close, null, tint = circleContentColor, modifier = Modifier.size(16.dp))
         }
     }
 }
