@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /**
- * Non-sensitive UI preferences: selected theme mode ("system" | "light" | "dark")
- * and accent name ("mint" | "rose" | "indigo" | "bronze" | "slate").
+ * Non-sensitive UI preferences: selected light/dark mode, built-in or custom
+ * accent palette, launcher presentation, and other Appearance choices.
  */
 class ThemePreferences(context: Context) {
 
@@ -19,6 +19,23 @@ class ThemePreferences(context: Context) {
     var accent: String
         get() = prefs.getString(KEY_ACCENT, "mint") ?: "mint"
         set(value) = prefs.edit().putString(KEY_ACCENT, value).apply()
+
+    /** Encoded six-role custom palettes. Empty means the editor's safe starter palette. */
+    var customLightPalette: String
+        get() = prefs.getString(KEY_CUSTOM_LIGHT_PALETTE, "") ?: ""
+        private set(value) = prefs.edit().putString(KEY_CUSTOM_LIGHT_PALETTE, value).apply()
+
+    var customDarkPalette: String
+        get() = prefs.getString(KEY_CUSTOM_DARK_PALETTE, "") ?: ""
+        private set(value) = prefs.edit().putString(KEY_CUSTOM_DARK_PALETTE, value).apply()
+
+    /** Saves both variants in one transaction so a process stop cannot split the pair. */
+    fun saveCustomPalettes(light: String, dark: String) {
+        prefs.edit()
+            .putString(KEY_CUSTOM_LIGHT_PALETTE, light)
+            .putString(KEY_CUSTOM_DARK_PALETTE, dark)
+            .apply()
+    }
 
     /** Which OS-theme variant of the launcher icon is currently applied: "light" | "dark" | "". */
     var appliedLauncherNight: String
@@ -92,6 +109,8 @@ class ThemePreferences(context: Context) {
     private companion object {
         const val KEY_MODE = "theme_mode"
         const val KEY_ACCENT = "theme_accent"
+        const val KEY_CUSTOM_LIGHT_PALETTE = "custom_palette_light"
+        const val KEY_CUSTOM_DARK_PALETTE = "custom_palette_dark"
         const val KEY_LAUNCHER_NIGHT = "launcher_night"
         const val KEY_ICON_FOLLOWS_OS = "icon_follows_os"
         const val KEY_APP_ICON = "app_icon"

@@ -28,6 +28,10 @@ class SettingsSearchTest {
             settingsSearchResults("accent colour").map(SettingsSearchEntry::id),
         )
         assertEquals(
+            listOf(SettingsSearchIds.AccentColor),
+            settingsSearchResults("custom hex palette").map(SettingsSearchEntry::id),
+        )
+        assertEquals(
             listOf(SettingsSearchIds.SystemAppIcon),
             settingsSearchResults("system icon").map(SettingsSearchEntry::id),
         )

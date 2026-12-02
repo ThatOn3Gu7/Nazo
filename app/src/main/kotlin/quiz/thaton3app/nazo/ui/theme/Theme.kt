@@ -94,11 +94,17 @@ fun NazoTheme(
     reduceMotion: Boolean = false,
     highContrast: Boolean = false,
     textScaleMultiplier: Float = 1f,
+    customPalette: CustomPaletteSet = DefaultCustomPaletteSet,
     content: @Composable () -> Unit,
 ) {
     val view = LocalView.current
     val window = if (!view.isInEditMode) (view.context as? Activity)?.window else null
-    val targetPalette = resolveAccent(accentId, darkTheme, highContrast)
+    val targetPalette = resolveAccent(
+        id = accentId,
+        dark = darkTheme,
+        highContrast = highContrast,
+        customPalette = customPalette,
+    )
     val themeFrame = rememberNazoThemeTransition(
         targetPalette = targetPalette,
         targetDark = darkTheme,

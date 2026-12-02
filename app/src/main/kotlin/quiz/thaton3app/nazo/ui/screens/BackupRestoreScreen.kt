@@ -131,7 +131,7 @@ fun BackupRestoreScreen(
     if (stats.currentStreakDays > 0) {
         summaryParts += "${stats.currentStreakDays}-day streak"
     }
-    summaryParts += "${themePrefs.accent} theme"
+    summaryParts += "${customPaletteDisplayName(themePrefs.accent)} theme"
     if (profilePrefs.username.isNotBlank()) {
         summaryParts += "profile \"${profilePrefs.username}\""
     }

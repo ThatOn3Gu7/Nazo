@@ -33,7 +33,8 @@ class CrashRecoveryLayoutContractTest {
         assertTrue(recoveryUsesDarkTheme(themeMode = "system", systemDark = true))
 
         assertTrue(source.contains("ThemePreferences(this)"))
-        assertTrue(source.contains("resolveAccent(accentId, darkTheme)"))
+        assertTrue(source.contains("decodeCustomPaletteSet("))
+        assertTrue(source.contains("customPalette = customPalette"))
         assertTrue(source.contains("lightColorScheme("))
         assertTrue(source.contains("darkColorScheme("))
     }

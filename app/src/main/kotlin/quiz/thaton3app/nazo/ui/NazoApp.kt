@@ -205,6 +205,8 @@ import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 import quiz.thaton3app.nazo.ui.theme.NazoTheme
+import quiz.thaton3app.nazo.ui.theme.decodeCustomPaletteSet
+import quiz.thaton3app.nazo.ui.theme.encodeCustomPalette
 import quiz.thaton3app.nazo.widget.NazoWidgetProvider
 
 // Every destination in the app. One shared subtle slide/fade transition serves
@@ -904,6 +906,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     var themeMode by remember { mutableStateOf(themePrefs.mode) }
     var accentName by remember { mutableStateOf(themePrefs.accent) }
+    var customPalette by remember {
+        mutableStateOf(
+            decodeCustomPaletteSet(
+                light = themePrefs.customLightPalette,
+                dark = themePrefs.customDarkPalette,
+            )
+        )
+    }
     var navBarFloating by remember { mutableStateOf(themePrefs.floatingNavBar) }
     var backgroundStyle by remember { mutableStateOf(themePrefs.backgroundStyle) }
     var selectedTitleId by remember { mutableStateOf(themePrefs.selectedTitleId) }
@@ -3778,6 +3788,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         reduceMotion = reduceMotion,
         highContrast = highContrast,
         textScaleMultiplier = accessibilityTextScale.multiplier,
+        customPalette = customPalette,
     ) {
         Box(
             modifier = Modifier
@@ -4201,7 +4212,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         currentMode = themeMode,
                         currentAccent = accentName,
                         onModeChange = { themeMode = it; themePrefs.mode = it },
-                        onAccentChange = { accentName = it; themePrefs.accent = it },
+                        onAccentChange = {
+                            accentName = it
+                            themePrefs.accent = it
+                            NazoWidgetProvider.refreshAll(context)
+                        },
+                        customPalette = customPalette,
+                        onCustomPaletteChange = { palette ->
+                            customPalette = palette
+                            themePrefs.saveCustomPalettes(
+                                light = encodeCustomPalette(palette.light),
+                                dark = encodeCustomPalette(palette.dark),
+                            )
+                        },
                         floatingNavBar = navBarFloating,
                         onFloatingNavBarChange = {
                             navBarFloating = it
@@ -4339,6 +4362,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 gentleReturnPreferences.acknowledgedActivityEpochDay
                             themeMode = themePrefs.mode
                             accentName = themePrefs.accent
+                            customPalette = decodeCustomPaletteSet(
+                                light = themePrefs.customLightPalette,
+                                dark = themePrefs.customDarkPalette,
+                            )
                             navBarFloating = themePrefs.floatingNavBar
                             backgroundStyle = themePrefs.backgroundStyle
                             selectedTitleId = themePrefs.selectedTitleId

@@ -414,13 +414,27 @@ val Accents: List<Accent> = listOf(
     accent("mono", "Mono", MonoLightNazoColors, MonoDarkNazoColors),
 )
 
-fun resolveAccent(id: String, dark: Boolean, highContrast: Boolean = false): NazoColors =
-    (Accents.firstOrNull { it.id == id } ?: Accents.first())
-        .let { if (dark) it.dark else it.light }
-        .let { palette -> if (highContrast) palette.enforceContrast(highContrast = true) else palette }
+fun resolveAccent(
+    id: String,
+    dark: Boolean,
+    highContrast: Boolean = false,
+    customPalette: CustomPaletteSet = DefaultCustomPaletteSet,
+): NazoColors =
+    (if (id == CUSTOM_ACCENT_ID) {
+        customNazoColors(if (dark) customPalette.dark else customPalette.light, dark)
+    } else {
+        (Accents.firstOrNull { it.id == id } ?: Accents.first())
+            .let { if (dark) it.dark else it.light }
+    }).let { palette ->
+        if (highContrast) palette.enforceContrast(highContrast = true) else palette
+    }
 
-fun previewColors(id: String, dark: Boolean): List<Color> {
-    val p = resolveAccent(id, dark)
+fun previewColors(
+    id: String,
+    dark: Boolean,
+    customPalette: CustomPaletteSet = DefaultCustomPaletteSet,
+): List<Color> {
+    val p = resolveAccent(id, dark, customPalette = customPalette)
     return listOf(p.primary, p.surface, p.background, p.textPrimary)
 }
 

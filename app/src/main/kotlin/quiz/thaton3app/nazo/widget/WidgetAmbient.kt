@@ -20,6 +20,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.graphics.toArgb
+import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
+import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
 
 /**
@@ -79,6 +81,7 @@ internal object WidgetAmbient {
         style: String,
         accentId: String,
         dark: Boolean,
+        customPalette: CustomPaletteSet = DefaultCustomPaletteSet,
         widthDp: Int,
         heightDp: Int,
     ): Bitmap? {
@@ -93,7 +96,13 @@ internal object WidgetAmbient {
         val w = max(1, (fullW * scale).roundToInt())
         val h = max(1, (fullH * scale).roundToInt())
 
-        val accent = runCatching { resolveAccent(accentId, dark).primary.toArgb() }
+        val accent = runCatching {
+            resolveAccent(
+                id = accentId,
+                dark = dark,
+                customPalette = customPalette,
+            ).primary.toArgb()
+        }
             .getOrDefault(Color.parseColor("#2E8560"))
 
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

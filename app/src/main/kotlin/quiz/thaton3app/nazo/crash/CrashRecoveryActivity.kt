@@ -70,7 +70,10 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import quiz.thaton3app.nazo.MainActivity
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
+import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
+import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.NazoTypography
+import quiz.thaton3app.nazo.ui.theme.decodeCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
 import java.text.DateFormat
 import java.util.Date
@@ -87,10 +90,17 @@ class CrashRecoveryActivity : ComponentActivity() {
         val themePreferences = runCatching { ThemePreferences(this) }.getOrNull()
         val themeMode = runCatching { themePreferences?.mode }.getOrNull() ?: "system"
         val accentId = runCatching { themePreferences?.accent }.getOrNull() ?: "mint"
+        val customPalette = runCatching {
+            decodeCustomPaletteSet(
+                light = themePreferences?.customLightPalette,
+                dark = themePreferences?.customDarkPalette,
+            )
+        }.getOrDefault(DefaultCustomPaletteSet)
         setContent {
             CrashRecoveryTheme(
                 themeMode = themeMode,
                 accentId = accentId,
+                customPalette = customPalette,
             ) {
                 CrashRecoveryScreen(
                     report = report,
@@ -172,10 +182,17 @@ internal fun recoveryUsesDarkTheme(themeMode: String, systemDark: Boolean): Bool
 private fun CrashRecoveryTheme(
     themeMode: String,
     accentId: String,
+    customPalette: CustomPaletteSet,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = recoveryUsesDarkTheme(themeMode, isSystemInDarkTheme())
-    val palette = remember(accentId, darkTheme) { resolveAccent(accentId, darkTheme) }
+    val palette = remember(accentId, darkTheme, customPalette) {
+        resolveAccent(
+            id = accentId,
+            dark = darkTheme,
+            customPalette = customPalette,
+        )
+    }
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = palette.primary,
