@@ -120,7 +120,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import quiz.thaton3app.nazo.BuildConfig
-import quiz.thaton3app.nazo.crash.CrashReporter
 import quiz.thaton3app.nazo.data.GITHUB_REPO
 import quiz.thaton3app.nazo.data.WorkflowArtifactInstaller
 import quiz.thaton3app.nazo.data.WorkflowBuild
@@ -230,8 +229,6 @@ fun AboutScreen(
     // the dialog survives the orientation change. See RetainedState.kt.
     var showFeedback by rememberRetained("About.showFeedback") { false }
     val feedbackSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showCrashTestConfirmation by rememberRetained("About.showCrashTest") { false }
-    val crashTestSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var performanceReport by rememberRetained<PerformanceSnapshot?>(
         "About.performanceReport"
     ) { null }
@@ -640,15 +637,6 @@ fun AboutScreen(
                         },
                     )
                 }
-                if (BuildConfig.DEBUG || BuildConfig.WORKFLOW_BUILD_SHA.isNotBlank()) {
-                    RowDivider()
-                    ActionRow(
-                        icon = Icons.Filled.BugReport,
-                        title = "Test crash recovery",
-                        subtitle = "Intentionally stop this test build and open Recovery Mode",
-                        onClick = { showCrashTestConfirmation = true },
-                    )
-                }
             }
 
             Spacer(Modifier.height(32.dp))
@@ -672,51 +660,6 @@ fun AboutScreen(
                     Toast.makeText(context, "Performance report copied", Toast.LENGTH_SHORT).show()
                 },
             )
-        }
-    }
-
-    if (showCrashTestConfirmation) {
-        NazoModalSheet(
-            onDismissRequest = { showCrashTestConfirmation = false },
-            sheetState = crashTestSheetState,
-        ) {
-            NazoSheetColumn {
-                NazoSheetHeader(
-                    icon = Icons.Filled.BugReport,
-                    title = "Test crash recovery?",
-                    subtitle = "Available only in debug and workflow snapshot builds.",
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "Nazo will intentionally crash once. Recovery Mode should open with " +
-                        "Restart, Close, technical details, and a shareable ZIP.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NazoTextSecondary,
-                )
-                Spacer(Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    NazoSecondaryButton(
-                        onClick = { showCrashTestConfirmation = false },
-                        modifier = Modifier.weight(1f),
-                        muted = true,
-                    ) {
-                        Text("Cancel")
-                    }
-                    NazoDangerButton(
-                        onClick = {
-                            showCrashTestConfirmation = false
-                            CrashReporter.triggerIntentionalTestCrash()
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Crash Nazo")
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-            }
         }
     }
 

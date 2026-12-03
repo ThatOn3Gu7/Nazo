@@ -13,6 +13,12 @@ class CrashRecoveryLayoutContractTest {
             File("app/src/main/kotlin/quiz/thaton3app/nazo/crash/CrashRecoveryActivity.kt"),
         ).first(File::isFile).readText()
     }
+    private val aboutSource: String by lazy {
+        sequenceOf(
+            File("src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AboutScreen.kt"),
+            File("app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AboutScreen.kt"),
+        ).first(File::isFile).readText()
+    }
 
     @Test
     fun `complete crash report is in the primary reading flow without a disclosure gate`() {
@@ -37,6 +43,14 @@ class CrashRecoveryLayoutContractTest {
         assertTrue(source.contains("customPalette = customPalette"))
         assertTrue(source.contains("lightColorScheme("))
         assertTrue(source.contains("darkColorScheme("))
+    }
+
+    @Test
+    fun `about no longer exposes the destructive recovery test entry`() {
+        assertFalse(aboutSource.contains("Test crash recovery"))
+        assertFalse(aboutSource.contains("triggerIntentionalTestCrash"))
+        assertTrue(source.contains("CrashRecoveryScreen("))
+        assertTrue(source.contains("RecoveryActionDock("))
     }
 
     @Test
