@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,26 +57,35 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import quiz.thaton3app.nazo.data.QuizStats
+import quiz.thaton3app.nazo.data.TopicCrownTier
 import quiz.thaton3app.nazo.data.TopicMastery
 import quiz.thaton3app.nazo.data.TopicMasteryStatus
 import quiz.thaton3app.nazo.data.WeeklyLearningRecap
+import quiz.thaton3app.nazo.data.topicCrownProgress
 import quiz.thaton3app.nazo.data.topicMastery
 import quiz.thaton3app.nazo.data.topicMasteryHighlights
 import quiz.thaton3app.nazo.data.weeklyLearningRecap
 import quiz.thaton3app.nazo.achievements.Achievement
 import quiz.thaton3app.nazo.achievements.AchievementsCard
+import quiz.thaton3app.nazo.progression.LevelRewardCatalog
 import quiz.thaton3app.nazo.progression.PlayerProgress
 import quiz.thaton3app.nazo.progression.PlayerProgression
 import quiz.thaton3app.nazo.records.PersonalBestEvent
 import quiz.thaton3app.nazo.records.PersonalBestKind
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyState
 import quiz.thaton3app.nazo.ui.components.ContextualEmptyStateCard
+import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.ShareResultCardPalette
+import quiz.thaton3app.nazo.ui.components.ShareStatsCard
+import quiz.thaton3app.nazo.ui.components.ShareStatsCardContent
+import quiz.thaton3app.nazo.ui.components.statsShareBadgeHighlights
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
@@ -93,33 +104,16 @@ import quiz.thaton3app.nazo.ui.theme.NazoSurfaceVariant
 import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.Shader
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
-import androidx.core.content.res.ResourcesCompat
-import quiz.thaton3app.nazo.R
-import java.io.File
-import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private data class DifficultyStat(val label: String, val played: Int, val accuracyPercent: Int)
-
-private data class MasteredAnimeStat(val rank: Int, val title: String, val answers: Int, val avgScore: Int)
 
 private data class StatsData(
     val level: Int,
@@ -134,7 +128,6 @@ private data class StatsData(
     val difficulty: List<DifficultyStat>,
     val topicMastery: List<TopicMastery>,
     val weeklyRecap: WeeklyLearningRecap,
-    val topAnime: List<MasteredAnimeStat>,
 )
 
 private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
@@ -154,17 +147,6 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
     }
 
     val mastery = topicMastery()
-    val ranked = animeAnswered.mapNotNull { (anime, answered) ->
-        val correct = animeCorrect[anime] ?: 0
-        val displayAnime = if (anime == "Unknown") "Mixed topics" else anime
-        if (answered <= 0) null else AnimeAcc(displayAnime, answered, correct * 100 / answered)
-    }.sortedWith(
-        compareByDescending<AnimeAcc> { it.avgScore }.thenByDescending { it.answered }
-    ).take(3)
-
-    val topAnime = ranked.mapIndexed { index, e ->
-        MasteredAnimeStat(index + 1, e.anime, e.answered, e.avgScore)
-    }
     val bestTopic = mastery.firstOrNull()?.topic
 
     return StatsData(
@@ -180,19 +162,8 @@ private fun QuizStats.toStatsData(progression: PlayerProgress): StatsData {
         difficulty = difficulty,
         topicMastery = mastery,
         weeklyRecap = weeklyLearningRecap(),
-        topAnime = if (topAnime.isEmpty()) {
-            listOf(
-                MasteredAnimeStat(1, "—", 0, 0),
-                MasteredAnimeStat(2, "—", 0, 0),
-                MasteredAnimeStat(3, "—", 0, 0),
-            )
-        } else {
-            topAnime
-        },
     )
 }
-
-private data class AnimeAcc(val anime: String, val answered: Int, val avgScore: Int)
 
 @Composable
 fun StatisticsScreen(
@@ -346,7 +317,11 @@ fun StatisticsScreen(
                 item { Spacer(Modifier.height(8.dp)) }
             }
             item {
-                ShareButton(data)
+                ShareButton(
+                    data = data,
+                    achievements = achievements,
+                    personalBestEvents = personalBestEvents,
+                )
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -1184,292 +1159,131 @@ private fun TopicMasteryRow(row: TopicMastery, animate: Boolean) {
     }
 }
 
+private fun StatsData.toShareStatsCardContent(
+    achievements: List<Achievement>,
+    personalBestEvents: List<PersonalBestEvent>,
+): ShareStatsCardContent {
+    val unlockedBadges = achievements.filter(Achievement::unlocked)
+    val unlockedTitles = LevelRewardCatalog.unlocked(level)
+    val crowns = topicMastery.map { topicCrownProgress(it).tier }
+    val latestBest = personalBestEvents.firstOrNull()?.let { event ->
+        "${event.valueLabel} • ${event.title}"
+    }
+    return ShareStatsCardContent(
+        level = level,
+        levelTitle = unlockedTitles.lastOrNull()?.title ?: "Otaku in training",
+        totalXp = totalXp,
+        currentLevelXp = currentXp,
+        xpForNextLevel = xpForNextLevel,
+        totalGames = totalQuizzes,
+        accuracyPercent = overallAccuracyPercent,
+        streakDays = currentStreakDays,
+        badgesUnlocked = unlockedBadges.size,
+        badgeCount = achievements.size,
+        badgeHighlights = statsShareBadgeHighlights(unlockedBadges.map(Achievement::title)),
+        titlesUnlocked = unlockedTitles.size,
+        titleCount = LevelRewardCatalog.rewards.size,
+        bronzeCrowns = crowns.count { it == TopicCrownTier.Bronze },
+        silverCrowns = crowns.count { it == TopicCrownTier.Silver },
+        goldCrowns = crowns.count { it == TopicCrownTier.Gold },
+        personalBestCount = personalBestEvents.size,
+        latestPersonalBest = latestBest,
+        bestTopic = bestTopic,
+        bestTopicConfidence = bestTopicConfidence,
+        weeklyActiveDays = weeklyRecap.activeDays,
+        weeklyGames = weeklyRecap.games,
+        weeklyAccuracyPercent = weeklyRecap.accuracyPercent,
+    )
+}
+
 @Composable
-private fun ShareButton(data: StatsData) {
+private fun ShareButton(
+    data: StatsData,
+    achievements: List<Achievement>,
+    personalBestEvents: List<PersonalBestEvent>,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    NazoPrimaryButton(
-        onClick = {
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val file = shareBitmap(data, context)
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        context.packageName + ".fileprovider",
-                        file,
-                    )
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    withContext(Dispatchers.Main) {
-                        context.startActivity(
-                            Intent.createChooser(intent, "Share your Nazo stats"),
+    val content = remember(data, achievements, personalBestEvents) {
+        data.toShareStatsCardContent(achievements, personalBestEvents)
+    }
+    val palette = ShareResultCardPalette(
+        background = NazoBackground,
+        surface = NazoSurface,
+        primary = NazoPrimary,
+        onPrimary = NazoOnPrimary,
+        textPrimary = NazoTextPrimary,
+        textSecondary = NazoTextSecondary,
+    )
+    var sharing by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        NazoPrimaryButton(
+            onClick = {
+                if (!sharing) {
+                    Haptics.light(context)
+                    failed = false
+                    sharing = true
+                    scope.launch {
+                        val shared = ShareStatsCard.share(
+                            context = context,
+                            content = content,
+                            palette = palette,
                         )
+                        sharing = false
+                        failed = !shared
                     }
-                } catch (e: Exception) {
-                    e.printStackTrace()
                 }
+            },
+            enabled = !sharing,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+        ) {
+            if (sharing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(19.dp),
+                    strokeWidth = 2.dp,
+                    color = NazoOnPrimary,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Share,
+                    contentDescription = null,
+                    tint = NazoOnPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp),
-    ) {
-        Text(
-            text = "Share My Stats",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-private fun shareBitmap(data: StatsData, context: Context): File {
-    val W = 1080
-    val H = 1440 
-    val bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-
-    val bgTop = 0xFFF3FCF4.toInt()
-    val bgBottom = 0xFFE6F6EA.toInt()
-    val card = 0xFF163A2A.toInt()        
-    val onCard = 0xFFFFFFFF.toInt()      
-    val onMuted = 0xFFA9C9B6.toInt()     
-    val mint = 0xFFC5E5D4.toInt()        
-    val darkOnMint = card                
-    val innerCard = 0xFF214C39.toInt()   
-    val fabBg = 0xFF214C39.toInt()       
-
-    val fontBold = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans_bold)
-    val fontReg = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans_regular)
-    val fontSemi = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans_semibold)
-
-    fun textCentered(text: String, cx: Float, cy: Float, paint: Paint) {
-        val fm = paint.fontMetrics
-        val baseline = cy - (fm.ascent + fm.descent) / 2f
-        paint.textAlign = Paint.Align.CENTER
-        canvas.drawText(text, cx, baseline, paint)
-    }
-
-    val bgPaint = Paint().apply { isAntiAlias = true }
-    bgPaint.shader = LinearGradient(0f, 0f, 0f, H.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
-    canvas.drawPaint(bgPaint)
-
-    val cardLeft = 48f
-    val cardTop = 48f
-    val cardRight = (W - 48).toFloat()
-    val cardBottom = (H - 48).toFloat()
-    val radius = 72f
-
-    canvas.drawRoundRect(
-        cardLeft, cardTop + 30f, cardRight, cardBottom + 30f, radius, radius,
-        Paint().apply { color = 0x35000000.toInt(); isAntiAlias = true }
-    )
-
-    canvas.drawRoundRect(
-        cardLeft, cardTop, cardRight, cardBottom, radius, radius,
-        Paint().apply { color = card; isAntiAlias = true }
-    )
-
-    val pad = 64f 
-
-    canvas.save()
-    val clip = Path()
-    clip.addRoundRect(cardLeft, cardTop, cardRight, cardBottom, radius, radius, Path.Direction.CW)
-    canvas.clipPath(clip)
-
-    val accentPaint = Paint().apply {
-        isAntiAlias = true
-        color = 0x0FFFFFFF
-        style = Paint.Style.STROKE
-        strokeWidth = 64f
-    }
-    fun cornerAccent(cx: Float, cy: Float) {
-        canvas.drawCircle(cx, cy, 130f, accentPaint)
-        canvas.drawCircle(cx, cy, 210f, accentPaint)
-    }
-    cornerAccent(cardRight, cardTop)
-    cornerAccent(cardLeft, cardBottom)
-
-    canvas.drawText(
-        "Nazo", cardLeft + pad, cardTop + pad + 16f,
-        Paint().apply { color = onCard; textSize = 64f; typeface = fontBold; isAntiAlias = true }
-    )
-    canvas.drawText(
-        "MY ANIME STATS", cardLeft + pad, cardTop + pad + 54f,
-        Paint().apply { color = onMuted; textSize = 22f; typeface = fontSemi; isAntiAlias = true; letterSpacing = 0.15f }
-    )
-
-    val fabCx = cardRight - pad - 20f
-    val fabCy = cardTop + pad + 20f
-    canvas.drawCircle(fabCx, fabCy, 46f, Paint().apply { color = fabBg; isAntiAlias = true })
-    textCentered("✨", fabCx, fabCy, Paint().apply { textSize = 42f; isAntiAlias = true })
-
-    val badgeCx = W / 2f
-    val badgeCy = cardTop + 300f
-    val badgeR = 135f
-    canvas.drawCircle(badgeCx, badgeCy, badgeR + 10f, Paint().apply { color = 0x1AFFFFFF; isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 4f })
-    canvas.drawCircle(badgeCx, badgeCy, badgeR, Paint().apply { color = mint; isAntiAlias = true })
-    
-    drawTrophy(canvas, badgeCx, badgeCy - 60f, 50f, darkOnMint)
-    textCentered(
-        data.level.toString(), badgeCx, badgeCy + 10f,
-        Paint().apply { color = darkOnMint; textSize = 90f; typeface = fontBold; isAntiAlias = true }
-    )
-    textCentered(
-        "LEVEL", badgeCx, badgeCy + 70f,
-        Paint().apply { color = darkOnMint; textSize = 22f; typeface = fontSemi; isAntiAlias = true; letterSpacing = 0.2f }
-    )
-
-    textCentered(
-        "Otaku in training", badgeCx, badgeCy + badgeR + 50f,
-        Paint().apply { color = onCard; textSize = 44f; typeface = fontBold; isAntiAlias = true }
-    )
-    textCentered(
-        String.format("%,d XP earned", data.totalXp), badgeCx, badgeCy + badgeR + 92f,
-        Paint().apply { color = onMuted; textSize = 26f; typeface = fontReg; isAntiAlias = true }
-    )
-
-    val gridTop = badgeCy + badgeR + 135f
-    val gridH = 140f
-    val gap = 20f
-    val gridW = (cardRight - cardLeft - 2 * pad - 2 * gap) / 3f
-    val chips = listOf(
-        Pair(data.totalQuizzes.toString(), "GAMES"),
-        Pair("${data.overallAccuracyPercent}%", "ACCURACY"),
-        Pair("${data.currentStreakDays}", "DAY STREAK")
-    )
-    chips.forEachIndexed { i, (value, label) ->
-        val x = cardLeft + pad + i * (gridW + gap)
-        canvas.drawRoundRect(
-            x, gridTop, x + gridW, gridTop + gridH, 28f, 28f,
-            Paint().apply { color = innerCard; isAntiAlias = true }
-        )
-        textCentered(
-            value, x + gridW / 2f, gridTop + 58f,
-            Paint().apply { color = onCard; textSize = 44f; typeface = fontBold; isAntiAlias = true }
-        )
-        textCentered(
-            label, x + gridW / 2f, gridTop + 106f,
-            Paint().apply { color = onMuted; textSize = 17f; typeface = fontSemi; isAntiAlias = true; letterSpacing = 0.15f }
-        )
-    }
-
-    val btY = gridTop + gridH + 65f
-    canvas.drawText(
-        "BEST TOPIC", cardLeft + pad, btY,
-        Paint().apply { color = onMuted; textSize = 22f; typeface = fontSemi; isAntiAlias = true; letterSpacing = 0.15f }
-    )
-    val pillText = "${data.bestTopicConfidence}%"
-    val pillPaint = Paint().apply { textSize = 26f; typeface = fontBold; isAntiAlias = true }
-    val pillW = pillPaint.measureText(pillText) + 48f
-    val pillX = cardRight - pad - pillW
-    val pillH = 52f
-    
-    var btTitle = data.bestTopic ?: "—"
-    val titlePaint = Paint().apply { textSize = 42f; typeface = fontBold; isAntiAlias = true; color = onCard }
-    val maxTitleW = pillX - 24f - (cardLeft + pad)
-    while (titlePaint.measureText(btTitle) > maxTitleW && btTitle.length > 1) {
-        btTitle = btTitle.dropLast(1)
-    }
-    if (btTitle != (data.bestTopic ?: "—")) btTitle = btTitle.dropLast(1) + "…"
-    
-    canvas.drawText(btTitle, cardLeft + pad, btY + 52f, titlePaint)
-    
-    canvas.drawRoundRect(
-        pillX, btY + 10f, pillX + pillW, btY + 10f + pillH, pillH / 2f, pillH / 2f,
-        Paint().apply { color = mint; isAntiAlias = true }
-    )
-    textCentered(
-        pillText, pillX + pillW / 2f, btY + 10f + pillH / 2f,
-        Paint().apply { color = darkOnMint; textSize = 26f; typeface = fontBold; isAntiAlias = true }
-    )
-
-    val taY = btY + 130f
-    drawFlame(canvas, cardLeft + pad + 10f, taY - 8f, 18f, onMuted)
-    canvas.drawText(
-        "TOP MASTERED ANIME", cardLeft + pad + 38f, taY,
-        Paint().apply { color = onMuted; textSize = 22f; typeface = fontSemi; isAntiAlias = true; letterSpacing = 0.15f }
-    )
-    
-    val listTop = taY + 52f
-    data.topAnime.take(3).forEachIndexed { i, row ->
-        val ry = listTop + i * 104f
-        if (i > 0) {
-            canvas.drawLine(
-                cardLeft + pad, ry - 50f, cardRight - pad, ry - 50f,
-                Paint().apply { color = 0x1AFFFFFF.toInt(); isAntiAlias = true; strokeWidth = 2f }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = when {
+                    sharing -> "Preparing Progress Card…"
+                    failed -> "Retry Share"
+                    else -> "Share My Progress"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        textCentered(
-            String.format("%02d", row.rank), cardLeft + pad + 10f, ry + 6f,
-            Paint().apply { color = onCard; textSize = 30f; typeface = fontBold; isAntiAlias = true }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = "Shares aggregate progress only — never your profile, questions, or answers.",
+            modifier = Modifier.fillMaxWidth(),
+            color = NazoTextSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
         )
-        
-        var rowTitle = row.title
-        val rowTitlePaint = Paint().apply { textSize = 32f; typeface = fontBold; isAntiAlias = true; color = onCard }
-        val maxRowW = cardRight - pad - (cardLeft + pad + 90f)
-        while (rowTitlePaint.measureText(rowTitle) > maxRowW && rowTitle.length > 1) {
-            rowTitle = rowTitle.dropLast(1)
+        if (failed) {
+            Text(
+                text = "Couldn't prepare the image. Please try again.",
+                modifier = Modifier.fillMaxWidth(),
+                color = NazoError,
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+            )
         }
-        if (rowTitle != row.title) rowTitle = rowTitle.dropLast(1) + "…"
-        
-        canvas.drawText(rowTitle, cardLeft + pad + 90f, ry - 4f, rowTitlePaint)
-        canvas.drawText(
-            "${row.answers} answers · ${row.avgScore}% avg", cardLeft + pad + 90f, ry + 32f,
-            Paint().apply { color = onMuted; textSize = 22f; typeface = fontReg; isAntiAlias = true }
-        )
     }
-
-    canvas.restore()
-
-    val footerY = cardBottom - 40f
-    val footerPaint = Paint().apply {
-        color = onMuted; textSize = 20f; typeface = fontReg; isAntiAlias = true; textAlign = Paint.Align.LEFT
-    }
-    canvas.drawText("Quiz. Learn. Level up.", cardLeft + pad, footerY, footerPaint)
-    footerPaint.textAlign = Paint.Align.RIGHT
-    canvas.drawText("nazo.app", cardRight - pad, footerY, footerPaint)
-
-    val dir = context.getExternalFilesDir(null) ?: context.filesDir
-    val file = File(dir, "nazo_stats.png")
-    FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    bitmap.recycle()
-    return file
 }
-
-private fun drawTrophy(c: Canvas, cx: Float, cy: Float, h: Float, color: Int) {
-    val p = Paint().apply { isAntiAlias = true; this.color = color }
-    val topW = h * 0.46f
-    val botW = h * 0.30f
-    val top = cy - h * 0.5f
-    val bot = cy + h * 0.08f
-    val cup = Path().apply {
-        moveTo(cx - topW, top)
-        lineTo(cx + topW, top)
-        lineTo(cx + botW, bot)
-        lineTo(cx - botW, bot)
-        close()
-    }
-    c.drawPath(cup, p)
-    c.drawRect(cx - h * 0.07f, bot, cx + h * 0.07f, bot + h * 0.22f, p)
-    c.drawRect(cx - h * 0.26f, bot + h * 0.22f, cx + h * 0.26f, bot + h * 0.32f, p)
-    val hp = Paint().apply { isAntiAlias = true; this.color = color; style = Paint.Style.STROKE; strokeWidth = h * 0.07f }
-    c.drawCircle(cx - topW + h * 0.04f, top + h * 0.26f, h * 0.16f, hp)
-    c.drawCircle(cx + topW - h * 0.04f, top + h * 0.26f, h * 0.16f, hp)
-}
-
-private fun drawFlame(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
-    val p = Paint().apply { isAntiAlias = true; this.color = color }
-    val path = Path().apply {
-        moveTo(cx, cy - s)
-        quadTo(cx + s * 0.7f, cy - s * 0.1f, cx + s * 0.35f, cy + s * 0.7f)
-        quadTo(cx + s * 0.15f, cy + s * 0.2f, cx, cy + s * 0.85f)
-        quadTo(cx - s * 0.15f, cy + s * 0.2f, cx - s * 0.35f, cy + s * 0.7f)
-        quadTo(cx - s * 0.7f, cy - s * 0.1f, cx, cy - s)
-        close()
-    }
-    c.drawPath(path, p)
-}
-
