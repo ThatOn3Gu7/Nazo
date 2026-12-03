@@ -1,6 +1,8 @@
 package quiz.thaton3app.nazo.ui.screens
 
+import androidx.compose.ui.graphics.Color
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -36,5 +38,47 @@ class AppearanceCustomPaletteContractTest {
         assertTrue(studio.contains("customPaletteSurfaceCompatibilityError"))
         assertTrue(studio.contains("enabled = canSave"))
         assertTrue(studio.contains("onAccentChange(CUSTOM_ACCENT_ID)"))
+    }
+
+    @Test
+    fun recipeSelectorPreviewAndVisualPickerReuseAppContracts() {
+        assertTrue(source.contains("NazoSlidingSegmentedRow("))
+        assertTrue(source.contains("AccentPaletteTransitionDurationMs"))
+        assertTrue(source.contains("interpolateNazoColors(start, target, value)"))
+        assertTrue(source.contains("if (reduceMotion)"))
+        assertTrue(source.contains("CustomPaletteColorPickerDialog("))
+        assertTrue(source.contains("awaitEachGesture"))
+        assertTrue(source.contains("updateFromPosition(change.position)"))
+        assertTrue(source.contains("Text(\"Choose visually\")"))
+        assertTrue(source.contains("label = { Text(\"Hex color\") }"))
+        assertTrue(source.contains("text = \"COLOR TRAY\""))
+    }
+
+    @Test
+    fun visualPickerRoundTripsRgbAndFormatsOpaqueHex() {
+        listOf(
+            Color(0xFFEF4444),
+            Color(0xFF14B8A6),
+            Color(0xFF3B82F6),
+            Color(0xFF18181B),
+            Color.White,
+            Color.Black,
+        ).forEach { color ->
+            assertEquals(customPickerHex(color), customPickerHex(customPickerColor(customPickerHsv(color))))
+        }
+        assertEquals("#7C3AED", customPickerHex(Color(0xFF7C3AED)))
+    }
+
+    @Test
+    fun visualPickerClampsTouchDerivedComponents() {
+        val color = customPickerColor(
+            CustomPickerHsv(hue = -60f, saturation = 4f, value = -2f)
+        )
+        assertEquals("#000000", customPickerHex(color))
+
+        val wrappedRed = customPickerColor(
+            CustomPickerHsv(hue = 360f, saturation = 1f, value = 1f)
+        )
+        assertEquals("#FF0000", customPickerHex(wrappedRed))
     }
 }

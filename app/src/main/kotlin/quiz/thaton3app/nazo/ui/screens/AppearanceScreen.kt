@@ -1,6 +1,7 @@
 package quiz.thaton3app.nazo.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,11 +14,15 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
@@ -58,7 +63,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -69,10 +76,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -89,8 +98,10 @@ import quiz.thaton3app.nazo.ui.components.NazoConfirmButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.NazoModalSheet
 import quiz.thaton3app.nazo.ui.components.NazoSheetColumn
+import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedRow
 import quiz.thaton3app.nazo.ui.components.NazoSheetHeader
 import quiz.thaton3app.nazo.ui.components.NazoTab
+import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
@@ -824,6 +835,10 @@ fun AppearanceScreen(
                 customPalette.light
             }
             val previewSpec = activeDraft.normalizedWithFallback(activeFallback)
+            val previewPalette = rememberAnimatedCustomPalettePreview(
+                target = customNazoColors(previewSpec, customPaletteDarkMode),
+                reduceMotion = reduceMotion,
+            )
             val invalidCount = customPaletteDraft.invalidColorCount()
             val lightCompatibilityError =
                 customPaletteSurfaceCompatibilityError(customPaletteDraft.light)
@@ -852,7 +867,7 @@ fun AppearanceScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 CustomPalettePreview(
-                    palette = customNazoColors(previewSpec, customPaletteDarkMode),
+                    palette = previewPalette,
                     dark = customPaletteDarkMode,
                 )
                 Spacer(modifier = Modifier.height(18.dp))
@@ -1512,24 +1527,30 @@ private fun CustomPaletteModeSelector(
     dark: Boolean,
     onDarkChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(NazoSurfaceVariant)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val options = listOf(false to "Light recipe", true to "Dark recipe")
+    NazoSlidingSegmentedRow(
+        optionCount = options.size,
+        selectedIndex = if (dark) 1 else 0,
+        segmentHeight = 42.dp,
+        modifier = Modifier.selectableGroup(),
+        containerColor = NazoSurfaceVariant,
+        indicatorColor = NazoPrimary,
+        railShape = RoundedCornerShape(16.dp),
+        indicatorShape = RoundedCornerShape(12.dp),
     ) {
-        listOf(false to "Light recipe", true to "Dark recipe").forEach { (value, label) ->
+        options.forEach { (value, label) ->
             val selected = dark == value
-            val shape = RoundedCornerShape(12.dp)
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(shape)
-                    .background(if (selected) NazoPrimary else Color.Transparent)
-                    .clickable { onDarkChange(value) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { onDarkChange(value) },
+                    )
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
@@ -1550,6 +1571,46 @@ private fun CustomPaletteModeSelector(
             }
         }
     }
+}
+
+/**
+ * The miniature preview cannot use the window-level PixelCopy reveal. Instead,
+ * it follows the app's semantic palette morph: the same interpolation, timing,
+ * easing, contrast guard, and reduced-motion behavior as an accent transition.
+ */
+@Composable
+private fun rememberAnimatedCustomPalettePreview(
+    target: NazoColors,
+    reduceMotion: Boolean,
+): NazoColors {
+    var rendered by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(target, reduceMotion) {
+        if (rendered == target) return@LaunchedEffect
+        if (reduceMotion) {
+            progress.snapTo(1f)
+            rendered = target
+            return@LaunchedEffect
+        }
+
+        // Keep the currently displayed intermediate colors when a drag or fast
+        // recipe toggle changes the destination, so the preview never jumps.
+        val start = rendered
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = AccentPaletteTransitionDurationMs,
+                easing = FastOutSlowInEasing,
+            ),
+        ) {
+            rendered = interpolateNazoColors(start, target, value)
+        }
+        rendered = target
+    }
+
+    return rendered
 }
 
 @Composable
@@ -1739,6 +1800,10 @@ private fun CustomPaletteColorEditor(
     val shape = RoundedCornerShape(18.dp)
     val error = customHexInputError(value)
     val normalized = normalizeCustomHex(value)
+    var showVisualPicker by rememberRetained("Appearance.customPaletteVisualPicker") {
+        false
+    }
+    val visualPickerStart = customHexColorOrNull(value) ?: NazoPrimary
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1759,6 +1824,19 @@ private fun CustomPaletteColorEditor(
             color = NazoTextSecondary,
         )
         Spacer(Modifier.height(12.dp))
+        NazoSecondaryButton(
+            onClick = { showVisualPicker = true },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("Choose visually")
+        }
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = value,
             onValueChange = { onValueChange(it.uppercase().take(12)) },
@@ -1829,6 +1907,357 @@ private fun CustomPaletteColorEditor(
                 }
             }
         }
+    }
+
+    if (showVisualPicker) {
+        CustomPaletteColorPickerDialog(
+            role = role,
+            initialColor = visualPickerStart,
+            onDismiss = { showVisualPicker = false },
+            onColorSelected = { color ->
+                onValueChange(customPickerHex(color))
+                showVisualPicker = false
+            },
+        )
+    }
+}
+
+internal data class CustomPickerHsv(
+    val hue: Float,
+    val saturation: Float,
+    val value: Float,
+)
+
+internal fun customPickerHsv(color: Color): CustomPickerHsv {
+    val red = color.red.coerceIn(0f, 1f)
+    val green = color.green.coerceIn(0f, 1f)
+    val blue = color.blue.coerceIn(0f, 1f)
+    val maximum = maxOf(red, green, blue)
+    val minimum = minOf(red, green, blue)
+    val delta = maximum - minimum
+    val rawHue = when {
+        delta == 0f -> 0f
+        maximum == red -> 60f * ((green - blue) / delta)
+        maximum == green -> 60f * (((blue - red) / delta) + 2f)
+        else -> 60f * (((red - green) / delta) + 4f)
+    }
+    val hue = ((rawHue % 360f) + 360f) % 360f
+    return CustomPickerHsv(
+        hue = hue,
+        saturation = if (maximum == 0f) 0f else delta / maximum,
+        value = maximum,
+    )
+}
+
+internal fun customPickerColor(hsv: CustomPickerHsv): Color {
+    val hue = ((hsv.hue % 360f) + 360f) % 360f
+    val saturation = hsv.saturation.coerceIn(0f, 1f)
+    val value = hsv.value.coerceIn(0f, 1f)
+    val chroma = value * saturation
+    val hueSection = hue / 60f
+    val intermediate = chroma * (1f - abs((hueSection % 2f) - 1f))
+    val (red, green, blue) = when (hueSection.toInt()) {
+        0 -> Triple(chroma, intermediate, 0f)
+        1 -> Triple(intermediate, chroma, 0f)
+        2 -> Triple(0f, chroma, intermediate)
+        3 -> Triple(0f, intermediate, chroma)
+        4 -> Triple(intermediate, 0f, chroma)
+        else -> Triple(chroma, 0f, intermediate)
+    }
+    val match = value - chroma
+    return Color(red + match, green + match, blue + match)
+}
+
+internal fun customPickerHex(color: Color): String {
+    fun channel(value: Float): String =
+        (value.coerceIn(0f, 1f) * 255f + 0.5f)
+            .toInt()
+            .toString(16)
+            .uppercase()
+            .padStart(2, '0')
+
+    return "#${channel(color.red)}${channel(color.green)}${channel(color.blue)}"
+}
+
+@Composable
+private fun CustomPaletteColorPickerDialog(
+    role: CustomPaletteRole,
+    initialColor: Color,
+    onDismiss: () -> Unit,
+    onColorSelected: (Color) -> Unit,
+) {
+    var hsv by remember(initialColor) { mutableStateOf(customPickerHsv(initialColor)) }
+    val selectedColor = customPickerColor(hsv)
+    val selectedHex = customPickerHex(selectedColor)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = null,
+                tint = NazoPrimary,
+            )
+        },
+        title = {
+            Text(
+                text = "Choose ${role.label.lowercase()}",
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            val landscape = isLandscape()
+            Column {
+                Text(
+                    text = "Drag across the color field, then fine-tune the hue.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+                Spacer(Modifier.height(if (landscape) 8.dp else 12.dp))
+                if (landscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CustomSaturationValueField(
+                            hsv = hsv,
+                            onHsvChange = { hsv = it },
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(132.dp),
+                        )
+                        CustomColorPickerFineControls(
+                            hsv = hsv,
+                            selectedColor = selectedColor,
+                            selectedHex = selectedHex,
+                            onHsvChange = { hsv = it },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    CustomSaturationValueField(
+                        hsv = hsv,
+                        onHsvChange = { hsv = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.45f),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    CustomColorPickerFineControls(
+                        hsv = hsv,
+                        selectedColor = selectedColor,
+                        selectedHex = selectedHex,
+                        onHsvChange = { hsv = it },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onColorSelected(selectedColor) }) {
+                Text("Use color", color = NazoPrimary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = NazoTextSecondary)
+            }
+        },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = NazoSurface,
+        titleContentColor = NazoTextPrimary,
+        textContentColor = NazoTextSecondary,
+        tonalElevation = 0.dp,
+    )
+}
+
+@Composable
+private fun CustomColorPickerFineControls(
+    hsv: CustomPickerHsv,
+    selectedColor: Color,
+    selectedHex: String,
+    onHsvChange: (CustomPickerHsv) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = "HUE",
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        CustomHueSlider(
+            hsv = hsv,
+            onHsvChange = onHsvChange,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(selectedColor)
+                .border(
+                    width = 1.dp,
+                    color = NazoTextSecondary.copy(alpha = 0.30f),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = selectedHex,
+                style = MaterialTheme.typography.labelLarge,
+                color = readableTextOn(selectedColor, 4.5f, Color.White),
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomSaturationValueField(
+    hsv: CustomPickerHsv,
+    onHsvChange: (CustomPickerHsv) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var fieldSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentHsv by rememberUpdatedState(hsv)
+    val currentOnHsvChange by rememberUpdatedState(onHsvChange)
+    val pureHue = customPickerColor(hsv.copy(saturation = 1f, value = 1f))
+    val updateFromPosition: (Offset) -> Unit = { position ->
+        if (fieldSize.width > 0 && fieldSize.height > 0) {
+            currentOnHsvChange(
+                currentHsv.copy(
+                    saturation = (position.x / fieldSize.width).coerceIn(0f, 1f),
+                    value = (1f - position.y / fieldSize.height).coerceIn(0f, 1f),
+                )
+            )
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .onSizeChanged { fieldSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    updateFromPosition(down.position)
+                    down.consume()
+                    var pressed: Boolean
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null) {
+                            updateFromPosition(change.position)
+                            change.consume()
+                        }
+                        pressed = change?.pressed == true
+                    } while (pressed)
+                }
+            }
+            .semantics {
+                contentDescription = "Saturation and brightness color field"
+            },
+    ) {
+        drawRect(
+            brush = Brush.horizontalGradient(listOf(Color.White, pureHue)),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)),
+        )
+        val marker = Offset(
+            x = hsv.saturation * size.width,
+            y = (1f - hsv.value) * size.height,
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.72f),
+            radius = 9.dp.toPx(),
+            center = marker,
+            style = Stroke(width = 4.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = 8.dp.toPx(),
+            center = marker,
+            style = Stroke(width = 2.dp.toPx()),
+        )
+    }
+}
+
+private val CUSTOM_PICKER_HUES = listOf(
+    Color.Red,
+    Color.Yellow,
+    Color.Green,
+    Color.Cyan,
+    Color.Blue,
+    Color.Magenta,
+    Color.Red,
+)
+
+@Composable
+private fun CustomHueSlider(
+    hsv: CustomPickerHsv,
+    onHsvChange: (CustomPickerHsv) -> Unit,
+) {
+    var sliderSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentHsv by rememberUpdatedState(hsv)
+    val currentOnHsvChange by rememberUpdatedState(onHsvChange)
+    val updateFromPosition: (Offset) -> Unit = { position ->
+        if (sliderSize.width > 0) {
+            currentOnHsvChange(
+                currentHsv.copy(
+                    hue = (position.x / sliderSize.width).coerceIn(0f, 0.9999f) * 360f,
+                )
+            )
+        }
+    }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .clip(RoundedCornerShape(50))
+            .onSizeChanged { sliderSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    updateFromPosition(down.position)
+                    down.consume()
+                    var pressed: Boolean
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null) {
+                            updateFromPosition(change.position)
+                            change.consume()
+                        }
+                        pressed = change?.pressed == true
+                    } while (pressed)
+                }
+            }
+            .semantics { contentDescription = "Hue color slider" },
+    ) {
+        drawRect(brush = Brush.horizontalGradient(CUSTOM_PICKER_HUES))
+        val markerX = (hsv.hue / 360f) * size.width
+        drawLine(
+            color = Color.Black.copy(alpha = 0.68f),
+            start = Offset(markerX, 2.dp.toPx()),
+            end = Offset(markerX, size.height - 2.dp.toPx()),
+            strokeWidth = 5.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = Color.White,
+            start = Offset(markerX, 3.dp.toPx()),
+            end = Offset(markerX, size.height - 3.dp.toPx()),
+            strokeWidth = 2.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
     }
 }
 
