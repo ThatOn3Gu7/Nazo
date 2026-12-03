@@ -359,6 +359,8 @@ private const val PredictiveBackCueEndFraction = 0.22f
 private const val PredictiveBackCueShellFadeFraction = 0.24f
 private const val PredictiveBackCueLabelStartFraction = 0.34f
 private const val PredictiveBackCueLabelEndFraction = 0.80f
+internal const val PredictiveBackCueIntentGateMs = 200
+internal const val PredictiveBackCueEntryDurationMs = 160
 internal const val PredictiveBackCueExitDurationMs = 220
 
 /**
@@ -412,6 +414,15 @@ internal fun predictiveBackCueReveal(progress: Float): Float = (
     (progress.coerceIn(0f, 1f) - PredictiveBackCueStartFraction) /
         (PredictiveBackCueEndFraction - PredictiveBackCueStartFraction)
 ).coerceIn(0f, 1f)
+
+/** Limits a newly admitted gesture to the dot-first entrance ramp. */
+internal fun predictiveBackCueVisibleReveal(
+    progress: Float,
+    entryCeiling: Float,
+): Float = minOf(
+    predictiveBackCueReveal(progress),
+    entryCeiling.coerceIn(0f, 1f),
+)
 
 /**
  * Builds either side of the same reversible visual sequence. Near zero, the
@@ -5315,10 +5326,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
  * Small-scope reader for predictive-back progress. Keeping the cue in a leaf
  * means each finger movement redraws only this pill, not the whole app root.
  *
- * The gesture scrubs the opening directly. Once release or cancellation ends
- * that stream, [exitReveal] retains the last frame and walks the exact same
- * timeline backward. This keeps the cue alive after `gestureInProgress` flips
- * false instead of dropping the composable on the commit frame.
+ * A short intent gate separates an ordinary back flick from a gesture someone
+ * is holding long enough to inspect. Fast swipes finish before [gatedTarget]
+ * exists, so they never compose even a one-frame fill. Once admitted, the
+ * gesture scrubs the opening directly, capped by a brief entry ramp so a
+ * gesture already far along cannot pop in as a complete pill. On release or
+ * cancellation, [exitReveal] retains the last visible frame and walks the same
+ * timeline backward instead of dropping the composable on the commit frame.
  */
 @Composable
 private fun PredictiveBackDestinationCueLayer(
@@ -5326,23 +5340,52 @@ private fun PredictiveBackDestinationCueLayer(
     gestureInProgress: Boolean,
     transitionState: SeekableTransitionState<Screen>,
 ) {
-    val activeTarget = target.takeIf { gestureInProgress }
-    val activeCue = predictiveBackDestinationCue(
-        target = activeTarget,
-        progress = transitionState.fraction,
-        gestureInProgress = activeTarget != null,
-    )
+    val gestureTarget = target.takeIf { gestureInProgress }
+    var gatedTarget by remember { mutableStateOf<Screen?>(null) }
+    val entryCeiling = remember { Animatable(0f) }
     val exitReveal = remember { Animatable(0f) }
     var retainedTarget by remember { mutableStateOf<Screen?>(null) }
 
-    LaunchedEffect(activeTarget) {
-        if (activeTarget != null) {
-            retainedTarget = activeTarget
-            // Keep a current hand-off frame without routing progress through
-            // the large app composition. The active visual reads the gesture
-            // directly; this retained value is used only after release.
-            snapshotFlow { predictiveBackCueReveal(transitionState.fraction) }
-                .collect { exitReveal.snapTo(it) }
+    // A casual flick normally commits before this delay completes. Because the
+    // effect is cancelled as soon as the gesture ends, that route never enters
+    // the visual state and therefore has nothing to flash during dismissal.
+    LaunchedEffect(gestureTarget) {
+        gatedTarget = null
+        if (gestureTarget != null) {
+            delay(PredictiveBackCueIntentGateMs.toLong())
+            // Reset before publishing the target. Otherwise a new gesture could
+            // inherit the previous gesture's fully-open entry ceiling for one
+            // composition and recreate the exact flash this gate prevents.
+            entryCeiling.snapTo(0f)
+            gatedTarget = gestureTarget
+        }
+    }
+
+    LaunchedEffect(gatedTarget) {
+        val destination = gatedTarget
+        if (destination != null) {
+            retainedTarget = destination
+            val entryJob = launch {
+                entryCeiling.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = PredictiveBackCueEntryDurationMs,
+                        easing = LinearEasing,
+                    ),
+                )
+            }
+            try {
+                // `minOf` preserves gesture scrubbing after the ramp catches
+                // up, while rate-limiting the first visible frame to a dot.
+                snapshotFlow {
+                    predictiveBackCueVisibleReveal(
+                        progress = transitionState.fraction,
+                        entryCeiling = entryCeiling.value,
+                    )
+                }.collect { exitReveal.snapTo(it) }
+            } finally {
+                entryJob.cancel()
+            }
         } else if (retainedTarget != null) {
             exitReveal.animateTo(
                 targetValue = 0f,
@@ -5355,6 +5398,15 @@ private fun PredictiveBackDestinationCueLayer(
         }
     }
 
+    val activeCue = gatedTarget?.let { destination ->
+        predictiveBackDestinationCueForReveal(
+            target = destination,
+            reveal = predictiveBackCueVisibleReveal(
+                progress = transitionState.fraction,
+                entryCeiling = entryCeiling.value,
+            ),
+        )
+    }
     val cue = activeCue ?: retainedTarget?.let { destination ->
         predictiveBackDestinationCueForReveal(
             target = destination,

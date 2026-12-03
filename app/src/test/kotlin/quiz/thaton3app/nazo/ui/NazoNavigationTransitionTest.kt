@@ -231,6 +231,32 @@ class NazoNavigationTransitionTest {
     }
 
     @Test
+    fun predictiveBackCueIntentGateKeepsFastFlicksInvisible() {
+        // A completed gesture before this dwell never publishes gatedTarget.
+        assertEquals(200, PredictiveBackCueIntentGateMs)
+        assertTrue(PredictiveBackCueEntryDurationMs > 0)
+        assertTrue(PredictiveBackCueEntryDurationMs < PredictiveBackCueIntentGateMs)
+
+        // Even if Android's screen preview is already at 100%, opening the gate
+        // starts at an invisible dot instead of flashing a complete pill.
+        assertEquals(
+            0f,
+            predictiveBackCueVisibleReveal(progress = 1f, entryCeiling = 0f),
+            0f,
+        )
+        assertEquals(
+            0.1f,
+            predictiveBackCueVisibleReveal(progress = 1f, entryCeiling = 0.1f),
+            0f,
+        )
+        assertEquals(
+            1f,
+            predictiveBackCueVisibleReveal(progress = 1f, entryCeiling = 1f),
+            0f,
+        )
+    }
+
+    @Test
     fun predictiveBackCueDismissalReversesThroughTheDotState() {
         val open = predictiveBackDestinationCueForReveal(Screen.Settings, 1f)
         val closing = predictiveBackDestinationCueForReveal(Screen.Settings, 0.5f)
