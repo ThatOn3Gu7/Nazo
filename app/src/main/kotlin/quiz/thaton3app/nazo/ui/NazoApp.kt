@@ -14,7 +14,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.rememberTransition
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -353,6 +356,10 @@ internal fun screenNavigationDurationMs(reduceMotion: Boolean): Int =
 
 private const val PredictiveBackCueStartFraction = 0.04f
 private const val PredictiveBackCueEndFraction = 0.22f
+private const val PredictiveBackCueShellFadeFraction = 0.24f
+private const val PredictiveBackCueLabelStartFraction = 0.34f
+private const val PredictiveBackCueLabelEndFraction = 0.80f
+internal const val PredictiveBackCueExitDurationMs = 220
 
 /**
  * A short, stable identity for the destination underneath a predictive-back
@@ -388,9 +395,49 @@ internal fun Screen.predictiveBackTitle(): String = when (this) {
 
 internal data class PredictiveBackDestinationCue(
     val label: String,
-    val alpha: Float,
+    /** Linear gesture/exit value retained so dismissal can reverse the entrance. */
+    val reveal: Float,
+    /** Eased geometry value used to grow the cue from a dot into its full pill. */
+    val expansion: Float,
+    val shellAlpha: Float,
+    val labelAlpha: Float,
     val scale: Float,
 )
+
+/**
+ * Converts system gesture progress into the cue's bounded local timeline. The
+ * delay avoids flashing the indicator for tiny accidental edge movements.
+ */
+internal fun predictiveBackCueReveal(progress: Float): Float = (
+    (progress.coerceIn(0f, 1f) - PredictiveBackCueStartFraction) /
+        (PredictiveBackCueEndFraction - PredictiveBackCueStartFraction)
+).coerceIn(0f, 1f)
+
+/**
+ * Builds either side of the same reversible visual sequence. Near zero, the
+ * shell is a tiny circle with no legible text. It then opens in both axes while
+ * the destination label forms inside it; walking [reveal] back to zero removes
+ * the label first, closes the shell into that circle, and only then fades it.
+ */
+internal fun predictiveBackDestinationCueForReveal(
+    target: Screen,
+    reveal: Float,
+): PredictiveBackDestinationCue {
+    val boundedReveal = reveal.coerceIn(0f, 1f)
+    val expansion = FastOutSlowInEasing.transform(boundedReveal)
+    return PredictiveBackDestinationCue(
+        label = "Back to ${target.predictiveBackTitle()}",
+        reveal = boundedReveal,
+        expansion = expansion,
+        shellAlpha = (boundedReveal / PredictiveBackCueShellFadeFraction).coerceIn(0f, 1f),
+        labelAlpha = (
+            (boundedReveal - PredictiveBackCueLabelStartFraction) /
+                (PredictiveBackCueLabelEndFraction - PredictiveBackCueLabelStartFraction)
+        ).coerceIn(0f, 1f),
+        scale = 0.78f +
+            (0.22f * (boundedReveal / PredictiveBackCueShellFadeFraction).coerceIn(0f, 1f)),
+    )
+}
 
 /**
  * Makes the destination identity arrive with the shared transition rather than
@@ -403,14 +450,9 @@ internal fun predictiveBackDestinationCue(
     gestureInProgress: Boolean,
 ): PredictiveBackDestinationCue? {
     if (!gestureInProgress || target == null) return null
-    val reveal = (
-        (progress.coerceIn(0f, 1f) - PredictiveBackCueStartFraction) /
-            (PredictiveBackCueEndFraction - PredictiveBackCueStartFraction)
-    ).coerceIn(0f, 1f)
-    return PredictiveBackDestinationCue(
-        label = "Back to ${target.predictiveBackTitle()}",
-        alpha = reveal,
-        scale = 0.96f + (0.04f * reveal),
+    return predictiveBackDestinationCueForReveal(
+        target = target,
+        reveal = predictiveBackCueReveal(progress),
     )
 }
 
@@ -5272,6 +5314,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 /**
  * Small-scope reader for predictive-back progress. Keeping the cue in a leaf
  * means each finger movement redraws only this pill, not the whole app root.
+ *
+ * The gesture scrubs the opening directly. Once release or cancellation ends
+ * that stream, [exitReveal] retains the last frame and walks the exact same
+ * timeline backward. This keeps the cue alive after `gestureInProgress` flips
+ * false instead of dropping the composable on the commit frame.
  */
 @Composable
 private fun PredictiveBackDestinationCueLayer(
@@ -5279,12 +5326,42 @@ private fun PredictiveBackDestinationCueLayer(
     gestureInProgress: Boolean,
     transitionState: SeekableTransitionState<Screen>,
 ) {
-    val cue = predictiveBackDestinationCue(
-        target = target,
+    val activeTarget = target.takeIf { gestureInProgress }
+    val activeCue = predictiveBackDestinationCue(
+        target = activeTarget,
         progress = transitionState.fraction,
-        gestureInProgress = gestureInProgress,
-    ) ?: return
-    val shape = RoundedCornerShape(50.dp)
+        gestureInProgress = activeTarget != null,
+    )
+    val exitReveal = remember { Animatable(0f) }
+    var retainedTarget by remember { mutableStateOf<Screen?>(null) }
+
+    LaunchedEffect(activeTarget) {
+        if (activeTarget != null) {
+            retainedTarget = activeTarget
+            // Keep a current hand-off frame without routing progress through
+            // the large app composition. The active visual reads the gesture
+            // directly; this retained value is used only after release.
+            snapshotFlow { predictiveBackCueReveal(transitionState.fraction) }
+                .collect { exitReveal.snapTo(it) }
+        } else if (retainedTarget != null) {
+            exitReveal.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = PredictiveBackCueExitDurationMs,
+                    easing = LinearEasing,
+                ),
+            )
+            retainedTarget = null
+        }
+    }
+
+    val cue = activeCue ?: retainedTarget?.let { destination ->
+        predictiveBackDestinationCueForReveal(
+            target = destination,
+            reveal = exitReveal.value,
+        )
+    } ?: return
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -5292,27 +5369,70 @@ private fun PredictiveBackDestinationCueLayer(
             .padding(top = 12.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Text(
-            text = cue.label,
-            modifier = Modifier
-                .graphicsLayer {
-                    alpha = cue.alpha
-                    scaleX = cue.scale
-                    scaleY = cue.scale
-                }
-                .background(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    shape = shape,
-                )
-                .border(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
-                    shape = shape,
-                )
-                .padding(horizontal = 16.dp, vertical = 9.dp),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.labelLarge,
+        PredictiveBackDestinationCuePill(cue)
+    }
+}
+
+/**
+ * Clips a full-size, unscaled label through a shell whose measured width and
+ * height expand from a 12 dp circle. Avoiding a scale transform on the text is
+ * what makes the letters look revealed rather than horizontally squashed.
+ */
+@Composable
+private fun PredictiveBackDestinationCuePill(
+    cue: PredictiveBackDestinationCue,
+) {
+    val shape = RoundedCornerShape(50.dp)
+    val collapsedDiameter = 12.dp
+    val horizontalPadding = 16.dp
+    val verticalPadding = 9.dp
+    Layout(
+        content = {
+            Text(
+                text = cue.label,
+                modifier = Modifier.graphicsLayer { alpha = cue.labelAlpha },
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+            )
+        },
+        modifier = Modifier
+            .graphicsLayer {
+                alpha = cue.shellAlpha
+                scaleX = cue.scale
+                scaleY = cue.scale
+                this.shape = shape
+                clip = true
+            }
+            .background(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                shape = shape,
+            )
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+                shape = shape,
+            ),
+    ) { measurables, constraints ->
+        val text = measurables.single().measure(
+            constraints.copy(minWidth = 0, minHeight = 0)
         )
+        val collapsedPx = collapsedDiameter.roundToPx()
+        val expandedWidth = text.width + (horizontalPadding.roundToPx() * 2)
+        val expandedHeight = text.height + (verticalPadding.roundToPx() * 2)
+        val width = (
+            collapsedPx + ((expandedWidth - collapsedPx) * cue.expansion)
+        ).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = (
+            collapsedPx + ((expandedHeight - collapsedPx) * cue.expansion)
+        ).roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            text.placeRelative(
+                x = (width - text.width) / 2,
+                y = (height - text.height) / 2,
+            )
+        }
     }
 }
 

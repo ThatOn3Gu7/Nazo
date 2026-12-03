@@ -21,6 +21,8 @@ then archived below; there should be no per-version release-note files.
 
 - **Improved** — The app navigation now slides beneath the attached system edge when a full-screen destination hides it and reverses smoothly from its current position during rapid navigation; reduced motion remains immediate. Floating landscape navigation also keeps system insets outside its capsule, giving the selected Home and Settings pills matching edge spacing. Switching Home and Settings now moves one elastic highlight between their measured positions in both portrait bars and landscape rails instead of fading separate fills in and out.
 
+- **Improved** — The predictive-back destination cue now grows from a small dot into its complete “Back to …” label as the preview opens, then reverses through the same shape and fades only after the gesture is committed or cancelled instead of disappearing on release.
+
 - **Fixed** — Next for you now balances its compact status row: Offline practice stacks into two short lines, a guaranteed gutter separates it from Daily cleared, and Daily cleared combines score, XP, and challenge set into one traveling detail line beneath its heading. Both badges now share a similar two-line height; reduced motion keeps overflowing details still with an ellipsis.
 
 - **Fixed** — Quiz progress milestones now derive their dot, label, flame, check, and miss colors from the active palette and measured contrast instead of assuming black or white content. The halfway marker, final “F,” and related gameplay status icons remain readable in both monochrome themes and every other accent.

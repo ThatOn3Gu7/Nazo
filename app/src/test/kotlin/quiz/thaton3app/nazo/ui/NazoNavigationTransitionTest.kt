@@ -156,7 +156,10 @@ class NazoNavigationTransitionTest {
         )
         requireNotNull(cue)
         assertEquals("Back to Home", cue.label)
-        assertEquals(1f, cue.alpha, 0f)
+        assertEquals(1f, cue.reveal, 0f)
+        assertEquals(1f, cue.expansion, 0f)
+        assertEquals(1f, cue.shellAlpha, 0f)
+        assertEquals(1f, cue.labelAlpha, 0f)
         assertEquals(1f, cue.scale, 0f)
     }
 
@@ -186,6 +189,13 @@ class NazoNavigationTransitionTest {
                 gestureInProgress = true,
             )
         )
+        val forming = requireNotNull(
+            predictiveBackDestinationCue(
+                target = Screen.Home,
+                progress = 0.13f,
+                gestureInProgress = true,
+            )
+        )
         val revealed = requireNotNull(
             predictiveBackDestinationCue(
                 target = Screen.Home,
@@ -200,11 +210,45 @@ class NazoNavigationTransitionTest {
                 gestureInProgress = true,
             )
         )
-        assertEquals(0f, starting.alpha, 0f)
-        assertEquals(0.96f, starting.scale, 0f)
-        assertEquals(1f, revealed.alpha, 0f)
+        assertEquals(0f, starting.reveal, 0f)
+        assertEquals(0f, starting.expansion, 0f)
+        assertEquals(0f, starting.shellAlpha, 0f)
+        assertEquals(0f, starting.labelAlpha, 0f)
+        assertEquals(0.78f, starting.scale, 0f)
+
+        // The shell becomes established while the clipped destination letters
+        // are still forming, so the entrance reads as dot → pill → label.
+        assertTrue(forming.reveal in 0f..1f)
+        assertTrue(forming.expansion in 0f..1f)
+        assertEquals(1f, forming.shellAlpha, 0f)
+        assertTrue(forming.labelAlpha >= 0f && forming.labelAlpha < 1f)
+        assertEquals(1f, revealed.reveal, 0f)
+        assertEquals(1f, revealed.expansion, 0f)
+        assertEquals(1f, revealed.shellAlpha, 0f)
+        assertEquals(1f, revealed.labelAlpha, 0f)
         assertEquals(1f, revealed.scale, 0f)
         assertEquals(revealed, clamped)
+    }
+
+    @Test
+    fun predictiveBackCueDismissalReversesThroughTheDotState() {
+        val open = predictiveBackDestinationCueForReveal(Screen.Settings, 1f)
+        val closing = predictiveBackDestinationCueForReveal(Screen.Settings, 0.5f)
+        val dot = predictiveBackDestinationCueForReveal(Screen.Settings, 0.1f)
+        val gone = predictiveBackDestinationCueForReveal(Screen.Settings, 0f)
+
+        assertEquals("Back to Settings", open.label)
+        assertTrue(open.expansion > closing.expansion)
+        assertTrue(closing.expansion > dot.expansion)
+        assertTrue(dot.expansion > gone.expansion)
+        assertEquals(0f, dot.labelAlpha, 0f)
+        assertTrue(dot.shellAlpha > 0f)
+        assertEquals(0f, gone.shellAlpha, 0f)
+        assertTrue(PredictiveBackCueExitDurationMs > 0)
+        assertTrue(
+            PredictiveBackCueExitDurationMs <=
+                quiz.thaton3app.nazo.ui.components.ScreenNavigationTransitionDurationMs
+        )
     }
 
     @Test
