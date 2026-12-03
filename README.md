@@ -35,23 +35,28 @@ device unless the player explicitly exports a backup or shares a result.
 
 | Home | Quiz |
 |:---:|:---:|
-| <img src="assets/screenshots/home.png" width="180" alt="Nazo Home screen"/> | <img src="assets/screenshots/quiz.png" width="180" alt="Active quiz screen"/> |
+| <img src="assets/screenshots/Home.png" width="180" alt="Nazo Home screen"/> | <img src="assets/screenshots/Quiz.png" width="180" alt="Active quiz screen"/> |
 
 | Results | Review |
 |:---:|:---:|
-| <img src="assets/screenshots/results.png" width="180" alt="Quiz results screen"/> | <img src="assets/screenshots/review.png" width="180" alt="Answer review screen"/> |
+| <img src="assets/screenshots/Results.png" width="180" alt="Quiz results screen"/> | <img src="assets/screenshots/Review.png" width="180" alt="Answer review screen"/> |
 
 | Profile | Backup |
 |:---:|:---:|
-| <img src="assets/screenshots/profile.png" width="180" alt="Profile screen"/> | <img src="assets/screenshots/backup.png" width="180" alt="Backup and restore screen"/> |
+| <img src="assets/screenshots/Profile.png" width="180" alt="Profile screen"/> | <img src="assets/screenshots/Backup.png" width="180" alt="Backup and restore screen"/> |
 
 | Guessing Game | Statistics |
 |:---:|:---:|
-| <img src="assets/screenshots/guessing.png" width="180" alt="Guessing Game screen"/> | <img src="assets/screenshots/stats.png" width="180" alt="Statistics screen"/> |
+| <img src="assets/screenshots/Guessing.png" width="180" alt="Guessing Game screen"/> | <img src="assets/screenshots/Stats.png" width="180" alt="Statistics screen"/> |
 
 | Appearance | AI Providers |
 |:---:|:---:|
-| <img src="assets/screenshots/appearance.png" width="180" alt="Appearance settings"/> | <img src="assets/screenshots/providers.png" width="180" alt="AI provider settings"/> |
+| <img src="assets/screenshots/Appearance.png" width="180" alt="Appearance settings"/> | <img src="assets/screenshots/Provider.png" width="180" alt="AI provider settings"/> |
+
+| Topic Mastery Map | Weekly Recap |
+|:---:|:---:|
+| <img src="assets/screenshots/TopicMasteryMap.png" width="180" alt="Topic Mastery Map screen"/> | <img src="assets/screenshots/WeeklyRecap.png" width="180" alt="Weekly Recap screen"/> |
+
 
 ## Play modes
 
