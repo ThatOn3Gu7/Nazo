@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.DesktopMac
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
@@ -1824,19 +1825,6 @@ private fun CustomPaletteColorEditor(
             color = NazoTextSecondary,
         )
         Spacer(Modifier.height(12.dp))
-        NazoSecondaryButton(
-            onClick = { showVisualPicker = true },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Palette,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("Choose visually")
-        }
-        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = value,
             onValueChange = { onValueChange(it.uppercase().take(12)) },
@@ -1878,6 +1866,27 @@ private fun CustomPaletteColorEditor(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .semantics { contentDescription = "Open visual color picker" }
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NazoPrimary.copy(alpha = 0.12f))
+                    .border(
+                        width = 1.5.dp,
+                        color = NazoPrimary,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable { showVisualPicker = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Colorize,
+                    contentDescription = null,
+                    tint = NazoPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             CUSTOM_PALETTE_SWATCHES.forEach { hex ->
                 val color = requireNotNull(customHexColorOrNull(hex))
                 val selected = normalized == hex
