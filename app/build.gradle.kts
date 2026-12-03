@@ -21,8 +21,8 @@ android {
         applicationId = "quiz.thaton3app.nazo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 14
-        versionName = "14.0"
+        versionCode = 15
+        versionName = "15.0"
 
         // Empty for local and tagged release builds. PR-assemble injects these
         // so About can identify the exact successful workflow snapshot that is
