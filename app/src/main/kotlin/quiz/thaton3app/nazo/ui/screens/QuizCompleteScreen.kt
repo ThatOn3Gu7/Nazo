@@ -45,10 +45,9 @@ import quiz.thaton3app.nazo.ui.components.ChallengePackResultCard
 import quiz.thaton3app.nazo.ui.components.FriendlyRivalResultCard
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
-import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
-import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
+import quiz.thaton3app.nazo.ui.components.ResultActionLayout
+import quiz.thaton3app.nazo.ui.components.ResultAlternativeAction
 import quiz.thaton3app.nazo.ui.components.RewardConstellation
-import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
@@ -113,7 +112,7 @@ internal data class QuizResultActionHierarchy(
     val showSeparateHomeUtility: Boolean,
 )
 
-/** One accent action, one outlined alternative, then quiet Review/Home utilities. */
+/** One filled bottom action; alternate replay and quiet destinations share a compact grid. */
 internal fun quizResultActionHierarchy(
     mistakeCount: Int,
     daily: Boolean,
@@ -519,25 +518,57 @@ fun QuizCompleteScreen(
                     visible = showButtons,
                     enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)) { 100 } + fadeIn()
                 ) {
-                    Column {
-                        val actionHierarchy = quizResultActionHierarchy(
-                            mistakeCount = mistakeCount,
+                    val actionHierarchy = quizResultActionHierarchy(
+                        mistakeCount = mistakeCount,
+                        daily = daily,
+                        modeLabel = modeLabel,
+                    )
+                    val returnsHome = quizResultReturnsHome(daily, modeLabel)
+                    val playAgainLabel = quizResultReturnLabel(
+                        daily = daily,
+                        modeLabel = modeLabel,
+                    )
+                    val playAgainIcon = if (returnsHome) {
+                        Icons.Outlined.Home
+                    } else {
+                        Icons.Filled.Replay
+                    }
+                    val alternativeAction = if (
+                        actionHierarchy.showReplayOrHomeAlternative
+                    ) {
+                        ResultAlternativeAction(
+                            // Home joins the compact utility row, while replay
+                            // keeps its mode-specific wording in the two-column grid.
+                            label = if (returnsHome) "Home" else playAgainLabel,
+                            icon = playAgainIcon,
+                            accent = !returnsHome,
+                            onClick = onPlayAnother,
+                        )
+                    } else {
+                        null
+                    }
+
+                    ResultActionLayout(
+                        shareContent = ShareResultCardContent.quiz(
+                            score = score,
+                            totalQuestions = totalQuestions,
+                            elapsedMillis = elapsedMillis,
+                            difficulty = difficulty,
                             daily = daily,
                             modeLabel = modeLabel,
-                        )
-                        val returnsHome = quizResultReturnsHome(daily, modeLabel)
-                        val playAgainLabel = quizResultReturnLabel(
-                            daily = daily,
-                            modeLabel = modeLabel,
-                        )
-                        val playAgainIcon = if (returnsHome) {
-                            Icons.Outlined.Home
+                            adaptiveFinalDifficulty = adaptiveFinalDifficulty,
+                            confidenceSummary = confidenceSummary,
+                            isNewRecord = isNewRecord,
+                        ),
+                        alternativeAction = alternativeAction,
+                        onReviewAnswers = onReviewAnswers,
+                        onHomeClick = if (actionHierarchy.showSeparateHomeUtility) {
+                            onHomeClick
                         } else {
-                            Icons.Filled.Replay
-                        }
+                            null
+                        },
+                    ) {
                         if (actionHierarchy.primary == QuizResultPrimaryAction.PracticeMisses) {
-                            // Practice the exact misses first. A true replay stays
-                            // visibly stronger than quiet navigation utilities.
                             NazoPrimaryButton(
                                 onClick = {
                                     Haptics.light(context)
@@ -581,67 +612,11 @@ fun QuizCompleteScreen(
                                     text = playAgainLabel,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
-
-                        if (actionHierarchy.showReplayOrHomeAlternative) {
-                            val alternativeColor = if (returnsHome) NazoTextPrimary else NazoPrimary
-                            Spacer(Modifier.height(12.dp))
-                            NazoSecondaryButton(
-                                onClick = {
-                                    Haptics.light(context)
-                                    onPlayAnother()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                containerColor = NazoBackground,
-                                // Replay is an accent outline; Home stays quiet.
-                                muted = returnsHome,
-                            ) {
-                                Icon(
-                                    playAgainIcon,
-                                    contentDescription = null,
-                                    tint = alternativeColor,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = playAgainLabel,
-                                    color = alternativeColor,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        ResultUtilityActions(
-                            onReviewAnswers = onReviewAnswers,
-                            onHomeClick = if (actionHierarchy.showSeparateHomeUtility) {
-                                onHomeClick
-                            } else {
-                                null
-                            },
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        ShareResultButton(
-                            content = ShareResultCardContent.quiz(
-                                score = score,
-                                totalQuestions = totalQuestions,
-                                elapsedMillis = elapsedMillis,
-                                difficulty = difficulty,
-                                daily = daily,
-                                modeLabel = modeLabel,
-                                adaptiveFinalDifficulty = adaptiveFinalDifficulty,
-                                confidenceSummary = confidenceSummary,
-                                isNewRecord = isNewRecord,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                 }
                     },

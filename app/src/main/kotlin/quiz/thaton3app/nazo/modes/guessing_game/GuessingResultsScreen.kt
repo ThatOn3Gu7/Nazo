@@ -65,9 +65,8 @@ import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
-import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
+import quiz.thaton3app.nazo.ui.components.ResultActionLayout
 import quiz.thaton3app.nazo.ui.components.RewardConstellation
-import quiz.thaton3app.nazo.ui.components.ShareResultButton
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.theme.*
@@ -337,7 +336,17 @@ fun GuessingResultsScreen(
                     visible = showButtons,
                     enter = slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow)) { 100 } + fadeIn()
                 ) {
-                    Column {
+                    ResultActionLayout(
+                        shareContent = ShareResultCardContent.guessing(
+                            score = score,
+                            solvedRounds = solved,
+                            totalRounds = total,
+                            difficulty = difficulty,
+                            isNewRecord = isNewRecord,
+                        ),
+                        onReviewAnswers = null,
+                        onHomeClick = onHomeClick,
+                    ) {
                         NazoPrimaryButton(
                             onClick = {
                                 Haptics.light(context)
@@ -347,29 +356,15 @@ fun GuessingResultsScreen(
                                 .fillMaxWidth()
                                 .height(56.dp),
                         ) {
-                            Icon(Icons.Filled.Replay, contentDescription = null, tint = NazoOnPrimary, modifier = Modifier.size(20.dp))
+                            Icon(
+                                Icons.Filled.Replay,
+                                contentDescription = null,
+                                tint = NazoOnPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
                             Spacer(Modifier.width(8.dp))
                             Text("Play Again", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
-
-                        Spacer(Modifier.height(12.dp))
-                        ResultUtilityActions(
-                            onReviewAnswers = null,
-                            onHomeClick = onHomeClick,
-                        )
-
-                        Spacer(Modifier.height(12.dp))
-
-                        ShareResultButton(
-                            content = ShareResultCardContent.guessing(
-                                score = score,
-                                solvedRounds = solved,
-                                totalRounds = total,
-                                difficulty = difficulty,
-                                isNewRecord = isNewRecord,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                 }
                 Spacer(Modifier.height(16.dp))
