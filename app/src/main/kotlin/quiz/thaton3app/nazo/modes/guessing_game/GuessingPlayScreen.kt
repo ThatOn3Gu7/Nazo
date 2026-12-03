@@ -25,6 +25,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -62,8 +63,10 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,6 +87,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,6 +128,7 @@ import quiz.thaton3app.nazo.ui.components.GameplayHeaderState
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoGameplayFrame
 import quiz.thaton3app.nazo.ui.components.NazoGameplayHeader
+import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoQuitDialog
 import quiz.thaton3app.nazo.ui.components.WavySpinner
 import quiz.thaton3app.nazo.ui.components.gameplayReadingSurfaceMaxWidth
@@ -138,6 +143,35 @@ import quiz.thaton3app.nazo.vision.PortraitCrop
 
 /** Fully-blurred at the start of the timer; 0 = fully sharp at the end. */
 private const val MAX_BLUR = 28f
+internal const val GuessFeedbackDelayMs = 280L
+internal const val GuessActionDelayMs = 600L
+
+internal enum class GuessAnswerChoreographyStage { Choosing, Graded, Explained, ActionReady }
+
+internal fun guessFeedbackVisible(stage: GuessAnswerChoreographyStage): Boolean =
+    stage == GuessAnswerChoreographyStage.Explained ||
+        stage == GuessAnswerChoreographyStage.ActionReady
+
+internal fun guessStickyActionVisible(
+    result: GuessRoundResult?,
+    stage: GuessAnswerChoreographyStage,
+): Boolean = result != null && stage == GuessAnswerChoreographyStage.ActionReady
+
+internal fun guessAdvanceActionLabel(round: Int, totalRounds: Int): String =
+    if (round < totalRounds) "Next Round" else "See Results"
+
+/** Guessing always tethers its reveal to the actual correct choice. */
+internal fun guessChoiceTetherAnchor(revealed: Boolean, correctAnswer: Boolean): Boolean =
+    revealed && correctAnswer
+
+internal fun guessAnswerOptionRevealDelayMillis(
+    selected: Boolean,
+    correctAnswer: Boolean,
+): Int = when {
+    selected -> 0
+    correctAnswer -> 90
+    else -> 120
+}
 
 /**
  * The active guessing-game screen: a mystery image with an on-device reveal
@@ -233,6 +267,49 @@ internal fun GuessingPlayScreen(
     var hintLetters by remember(round) { mutableStateOf(0) }
 
     val revealed = submitted != null || timedOut || roundResult != null
+    var stagedResultRound by remember(phase) { mutableStateOf(roundResult?.round) }
+    var answerStage by remember(phase) {
+        mutableStateOf(
+            if (roundResult == null) GuessAnswerChoreographyStage.Choosing
+            else GuessAnswerChoreographyStage.ActionReady
+        )
+    }
+    var animateFeedbackEntrance by remember(phase) { mutableStateOf(false) }
+    var advanceInFlight by remember(phase) { mutableStateOf(false) }
+    LaunchedEffect(roundResult, reduceMotion, phase) {
+        val result = roundResult
+        if (result == null) {
+            stagedResultRound = null
+            answerStage = GuessAnswerChoreographyStage.Choosing
+            animateFeedbackEntrance = false
+            advanceInFlight = false
+            return@LaunchedEffect
+        }
+        if (stagedResultRound == result.round) {
+            if (reduceMotion && answerStage != GuessAnswerChoreographyStage.ActionReady) {
+                answerStage = GuessAnswerChoreographyStage.ActionReady
+            }
+            return@LaunchedEffect
+        }
+
+        stagedResultRound = result.round
+        animateFeedbackEntrance = !reduceMotion
+        answerStage = GuessAnswerChoreographyStage.Graded
+        if (reduceMotion) {
+            answerStage = GuessAnswerChoreographyStage.ActionReady
+            return@LaunchedEffect
+        }
+        delay(GuessFeedbackDelayMs)
+        answerStage = GuessAnswerChoreographyStage.Explained
+        delay(GuessActionDelayMs - GuessFeedbackDelayMs)
+        answerStage = GuessAnswerChoreographyStage.ActionReady
+    }
+    val shownSubmission = roundResult?.answerText ?: submitted
+    val feedbackVisible = guessFeedbackVisible(answerStage)
+    val stickyActionVisible = guessStickyActionVisible(roundResult, answerStage)
+    val stickyActionLabel = roundResult?.let { result ->
+        guessAdvanceActionLabel(result.round, totalRounds)
+    } ?: "Next Round"
     val timerFrac = remember(durationMs) {
         { if (durationMs > 0) (remainingMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
     }
@@ -403,7 +480,8 @@ internal fun GuessingPlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxHeight()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
             Column(
                 modifier = Modifier
@@ -491,8 +569,7 @@ internal fun GuessingPlayScreen(
                         .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
                         .align(Alignment.CenterHorizontally)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp)
-                        .navigationBarsPadding(),
+                        .padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedContent(
@@ -530,8 +607,7 @@ internal fun GuessingPlayScreen(
                         .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
                         .align(Alignment.CenterHorizontally)
                         .padding(horizontal = 20.dp)
-                        .navigationBarsPadding()
-                        .padding(bottom = 24.dp),
+                        .padding(bottom = 12.dp),
                     image = {
                         key(phase) {
                             MysteryImageCard(
@@ -578,27 +654,60 @@ internal fun GuessingPlayScreen(
                             GuessInputMode.CHOICE -> ChoiceInput(
                                 payload = phase.payload,
                                 revealed = revealed,
-                                submitted = submitted,
+                                submitted = shownSubmission,
+                                result = roundResult,
+                                feedbackVisible = feedbackVisible,
+                                animateFeedbackEntrance = animateFeedbackEntrance,
+                                motionAllowed = !reduceMotion,
                                 onSubmit = { answer -> submitAnswer(answer) },
                             )
                             GuessInputMode.AUTOCOMPLETE -> AutocompleteInput(
                                 payload = phase.payload,
                                 revealed = revealed,
-                                onSubmit = { answer -> submitAnswer(answer) },
-                            )
-                        }
-                        if (roundResult != null) {
-                            Spacer(Modifier.height(16.dp))
-                            RevealCard(
+                                submitted = shownSubmission,
                                 result = roundResult,
-                                totalRounds = totalRounds,
-                                onNext = { onNextRound(progressionTicket) },
+                                feedbackVisible = feedbackVisible,
+                                animateFeedbackEntrance = animateFeedbackEntrance,
+                                onSubmit = { answer -> submitAnswer(answer) },
                             )
                         }
                     },
                 )
 
                 GuessPhase.Idle -> Box(Modifier.weight(1f))
+            }
+
+            AnimatedVisibility(
+                visible = stickyActionVisible,
+                enter = if (!reduceMotion) {
+                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { height -> height } +
+                        fadeIn(tween(160))
+                } else {
+                    fadeIn(tween(1))
+                },
+                exit = if (!reduceMotion) {
+                    slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { height -> height } +
+                        fadeOut(tween(120))
+                } else {
+                    fadeOut(tween(1))
+                },
+                label = "stickyGuessAction",
+            ) {
+                StickyGuessActionZone(
+                    landscape = landscape,
+                    label = stickyActionLabel,
+                    enabled = !advanceInFlight,
+                    modifier = Modifier
+                        .widthIn(max = gameplayReadingSurfaceMaxWidth(landscape))
+                        .align(Alignment.CenterHorizontally),
+                    onClick = {
+                        if (!advanceInFlight) {
+                            advanceInFlight = true
+                            Haptics.light(context)
+                            onNextRound(progressionTicket)
+                        }
+                    },
+                )
             }
         }
 
@@ -928,6 +1037,10 @@ private fun ChoiceInput(
     payload: GuessPayload,
     revealed: Boolean,
     submitted: String?,
+    result: GuessRoundResult?,
+    feedbackVisible: Boolean,
+    animateFeedbackEntrance: Boolean,
+    motionAllowed: Boolean,
     onSubmit: (String) -> Unit,
 ) {
     val labels = listOf("A", "B", "C", "D")
@@ -935,7 +1048,18 @@ private fun ChoiceInput(
     options.forEachIndexed { index, optionText ->
         val isThisSelected = submitted == optionText
         val isThisCorrect = payload.isCorrect(optionText)
-
+        val revealDelay = guessAnswerOptionRevealDelayMillis(
+            selected = isThisSelected,
+            correctAnswer = isThisCorrect,
+        )
+        val optionEmphasis by animateFloatAsState(
+            targetValue = if (revealed && !isThisSelected && !isThisCorrect) 0.58f else 1f,
+            animationSpec = tween(
+                durationMillis = if (motionAllowed) 180 else 0,
+                delayMillis = if (motionAllowed && revealed) revealDelay else 0,
+            ),
+            label = "guessChoiceEmphasis",
+        )
         val bgColor by animateColorAsState(
             targetValue = when {
                 !revealed -> NazoSurfaceVariant
@@ -943,8 +1067,11 @@ private fun ChoiceInput(
                 isThisSelected -> NazoErrorBg
                 else -> NazoSurfaceVariant
             },
-            animationSpec = tween(220),
-            label = "choiceBg"
+            animationSpec = tween(
+                durationMillis = if (motionAllowed) 220 else 0,
+                delayMillis = if (motionAllowed && revealed) revealDelay else 0,
+            ),
+            label = "choiceBg",
         )
         val borderColor by animateColorAsState(
             targetValue = when {
@@ -953,8 +1080,11 @@ private fun ChoiceInput(
                 isThisSelected -> NazoError
                 else -> Color.Transparent
             },
-            animationSpec = tween(220),
-            label = "choiceBorder"
+            animationSpec = tween(
+                durationMillis = if (motionAllowed) 220 else 0,
+                delayMillis = if (motionAllowed && revealed) revealDelay else 0,
+            ),
+            label = "choiceBorder",
         )
         val interactionSource = remember(optionText) { MutableInteractionSource() }
         val shape = rememberNazoPillCornerMorphShape(
@@ -962,52 +1092,72 @@ private fun ChoiceInput(
             enabled = !revealed,
         )
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 12.dp)
-                .clip(shape)
-                .background(bgColor, shape)
-                .border(1.dp, borderColor, shape)
-                .clickable(
-                    enabled = !revealed,
-                    interactionSource = interactionSource,
-                    indication = LocalIndication.current,
-                ) { onSubmit(optionText) }
-                .padding(horizontal = 20.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .graphicsLayer { alpha = optionEmphasis },
         ) {
-            val circleColor = animateColorAsState(
-                targetValue = when {
-                    !revealed -> NazoBackground
-                    isThisCorrect -> NazoSuccess
-                    isThisSelected -> NazoError
-                    else -> NazoBackground
-                },
-                animationSpec = tween(220),
-                label = "choiceCircle"
-            ).value
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(circleColor),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(bgColor, shape)
+                    .border(1.dp, borderColor, shape)
+                    .clickable(
+                        enabled = !revealed,
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                    ) { onSubmit(optionText) }
+                    .padding(horizontal = 20.dp, vertical = 15.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                val circleColor by animateColorAsState(
+                    targetValue = when {
+                        !revealed -> NazoBackground
+                        isThisCorrect -> NazoSuccess
+                        isThisSelected -> NazoError
+                        else -> NazoBackground
+                    },
+                    animationSpec = tween(
+                        durationMillis = if (motionAllowed) 220 else 0,
+                        delayMillis = if (motionAllowed && revealed) revealDelay else 0,
+                    ),
+                    label = "choiceCircle",
+                )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(circleColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = labels[index],
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (revealed && (isThisCorrect || isThisSelected)) {
+                            readableTextOn(circleColor, 3f, NazoTextSecondary)
+                        } else {
+                            NazoTextSecondary
+                        },
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
                 Text(
-                    text = labels[index],
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (revealed && (isThisCorrect || isThisSelected)) Color.White else NazoTextSecondary,
-                    fontWeight = FontWeight.Bold
+                    text = optionText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = NazoTextPrimary,
+                    fontWeight = FontWeight.Medium,
                 )
             }
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = optionText,
-                style = MaterialTheme.typography.bodyLarge,
-                color = NazoTextPrimary,
-                fontWeight = FontWeight.Medium
-            )
+            if (result != null && guessChoiceTetherAnchor(revealed, isThisCorrect)) {
+                GuessTetheredFeedbackPanel(
+                    result = result,
+                    visible = feedbackVisible,
+                    animateEntrance = animateFeedbackEntrance,
+                )
+            }
         }
     }
 }
@@ -1016,6 +1166,10 @@ private fun ChoiceInput(
 private fun AutocompleteInput(
     payload: GuessPayload,
     revealed: Boolean,
+    submitted: String?,
+    result: GuessRoundResult?,
+    feedbackVisible: Boolean,
+    animateFeedbackEntrance: Boolean,
     onSubmit: (String) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -1105,6 +1259,23 @@ private fun AutocompleteInput(
             }
         }
 
+        if (revealed && result != null) {
+            Spacer(Modifier.height(14.dp))
+            if (!result.correct && !submitted.isNullOrBlank()) {
+                GuessAutocompleteOutcomeRow(
+                    label = "YOUR ANSWER",
+                    answer = submitted,
+                    successful = false,
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            GuessCorrectAnswerAnchor(
+                result = result,
+                feedbackVisible = feedbackVisible,
+                animateFeedbackEntrance = animateFeedbackEntrance,
+            )
+        }
+
         if (!revealed) {
             Spacer(Modifier.height(14.dp))
             suggestions.forEach { suggestion ->
@@ -1186,111 +1357,238 @@ private fun AutocompleteInput(
 }
 
 @Composable
-private fun RevealCard(
-    result: GuessRoundResult,
-    totalRounds: Int,
-    onNext: () -> Unit,
+private fun GuessAutocompleteOutcomeRow(
+    label: String,
+    answer: String,
+    successful: Boolean,
 ) {
-    val context = LocalContext.current
-    val isSuccess = result.correct
-    AnimatedVisibility(
-        visible = true,
-        enter = expandVertically(tween(350)) + fadeIn(tween(350)),
+    val accent = if (successful) NazoSuccess else NazoError
+    val background = if (successful) NazoSuccessBg else NazoErrorBg
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(background)
+            .border(1.dp, accent, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(NazoSurface)
-                .padding(20.dp)
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(accent),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (isSuccess) NazoSuccess else NazoError),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isSuccess) Icons.Filled.Check else Icons.Filled.Close,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = if (isSuccess) "Correct!" else "Missed!",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = if (isSuccess) NazoSuccess else NazoError,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (isSuccess) {
-                            "${(result.remainingFraction * 100).toInt()}% time left — +${result.points} pts"
-                        } else {
-                            result.answerText?.let { "You answered \"$it\"" } ?: "Time's up!"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NazoTextSecondary
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
+            Icon(
+                imageVector = if (successful) Icons.Filled.Check else Icons.Filled.Close,
+                contentDescription = null,
+                tint = readableTextOn(accent, 3f, Color.White),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "It was",
+                text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = NazoTextSecondary,
+                color = accent,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
+                letterSpacing = 0.8.sp,
             )
-            Spacer(Modifier.height(4.dp))
             Text(
-                text = result.target,
-                style = MaterialTheme.typography.headlineSmall,
+                text = answer,
+                style = MaterialTheme.typography.bodyLarge,
                 color = NazoTextPrimary,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold,
             )
-            if (result.aliases.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "also known as: ${result.aliases.joinToString(" • ")}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NazoTextSecondary
-                )
-            }
-            Spacer(Modifier.height(20.dp))
-            val nextInteraction = remember { MutableInteractionSource() }
-            val nextShape = rememberNazoPillCornerMorphShape(nextInteraction)
-            Row(
+        }
+    }
+}
+
+@Composable
+private fun GuessCorrectAnswerAnchor(
+    result: GuessRoundResult,
+    feedbackVisible: Boolean,
+    animateFeedbackEntrance: Boolean,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        GuessAutocompleteOutcomeRow(
+            label = "CORRECT ANSWER",
+            answer = result.target,
+            successful = true,
+        )
+        GuessTetheredFeedbackPanel(
+            result = result,
+            visible = feedbackVisible,
+            animateEntrance = animateFeedbackEntrance,
+        )
+    }
+}
+
+@Composable
+private fun GuessTetheredFeedbackPanel(
+    result: GuessRoundResult,
+    visible: Boolean,
+    animateEntrance: Boolean,
+) {
+    val timedOut = !result.correct && result.answerText == null
+    val outcomeTitle = when {
+        result.correct -> "Correct!"
+        timedOut -> "Time's up"
+        else -> "Not quite"
+    }
+    val outcomeColor = if (result.correct) NazoSuccess else NazoError
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (animateEntrance) {
+            expandVertically(
+                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(180))
+        } else {
+            fadeIn(tween(0))
+        },
+        exit = if (animateEntrance) {
+            shrinkVertically(tween(160)) + fadeOut(tween(120))
+        } else {
+            fadeOut(tween(0))
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 34.dp)
+                    .width(2.dp)
+                    .height(10.dp)
+                    .background(NazoSuccess.copy(alpha = 0.62f)),
+            )
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(nextShape)
-                    .background(NazoPrimary, nextShape)
-                    .clickable(
-                        interactionSource = nextInteraction,
-                        indication = LocalIndication.current,
-                    ) {
-                        Haptics.light(context)
-                        onNext()
-                    }
-                    .padding(vertical = 16.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to NazoSuccess.copy(alpha = 0.12f),
+                            0.45f to NazoSurface,
+                            1f to NazoSurface,
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        NazoSuccess.copy(alpha = 0.28f),
+                        RoundedCornerShape(20.dp),
+                    )
+                    .padding(18.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = when {
+                            timedOut -> Icons.Filled.Schedule
+                            result.correct -> Icons.Filled.Check
+                            else -> Icons.Filled.Close
+                        },
+                        contentDescription = null,
+                        tint = outcomeColor,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = outcomeTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = outcomeColor,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "EXPLANATION",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NazoTextSecondary,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = when {
+                        result.correct ->
+                            "${(result.remainingFraction * 100).toInt()}% time left · +${result.points} pts"
+                        timedOut -> "The mystery was fully revealed before an answer was locked."
+                        else -> "You answered · ${result.answerText}"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = outcomeColor,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "The mystery image was ${result.target}.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextSecondary,
+                    lineHeight = 22.sp,
+                )
+                if (result.aliases.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Also known as · ${result.aliases.joinToString(" • ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NazoTextSecondary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StickyGuessActionZone(
+    landscape: Boolean,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (landscape) Modifier.padding(horizontal = 20.dp) else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (landscape) {
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(20.dp))
+        }
+        Surface(
+            modifier = if (landscape) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = NazoBackground,
+            shadowElevation = 10.dp,
+        ) {
+            NazoPrimaryButton(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = Modifier
+                    .padding(
+                        horizontal = if (landscape) 8.dp else 20.dp,
+                        vertical = 8.dp,
+                    )
+                    .fillMaxWidth()
+                    .height(52.dp),
             ) {
                 Text(
-                    text = if (result.round < totalRounds) "Next Round" else "See Results",
+                    text = label,
                     color = NazoOnPrimary,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.width(8.dp))
                 Icon(
-                    Icons.AutoMirrored.Filled.ArrowForward,
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = null,
                     tint = NazoOnPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
