@@ -3,15 +3,21 @@ package quiz.thaton3app.nazo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.FrameMetrics
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.doOnPreDraw
 import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.memory.MemoryCache
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.crash.CrashRecoveryActivity
 import quiz.thaton3app.nazo.crash.CrashReporter
@@ -21,10 +27,16 @@ import quiz.thaton3app.nazo.data.UpdatePrefs
 import quiz.thaton3app.nazo.data.profile.ProfileImageStore
 import quiz.thaton3app.nazo.data.UpdateScheduler
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
+import quiz.thaton3app.nazo.performance.PerformanceBudget
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
 import quiz.thaton3app.nazo.ui.NazoApp
 import quiz.thaton3app.nazo.widget.NazoWidgetProvider
 
 open class MainActivity : ComponentActivity() {
+    private var frameMetricsThread: HandlerThread? = null
+    private var frameMetricsListener: Window.OnFrameMetricsAvailableListener? = null
+    private var frameMetricsRegistered = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Fallback for launches that DON'T come from a per-icon launcher activity
         // (e.g. the Daily Challenge shortcut, which targets MainActivity directly):
@@ -36,6 +48,7 @@ open class MainActivity : ComponentActivity() {
         // MUST be the first statement after that (before super.onCreate) so the system
         // splash window is installed and handed off before any content is drawn.
         installSplashScreen()
+        PerformanceMonitor.markActivityLaunch()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // The isolated recovery process is started directly by the uncaught
@@ -71,6 +84,15 @@ open class MainActivity : ComponentActivity() {
             Coil.setImageLoader(object : ImageLoaderFactory {
                 override fun newImageLoader(): ImageLoader =
                     ImageLoader.Builder(applicationContext)
+                        .memoryCache {
+                            MemoryCache.Builder(applicationContext)
+                                .maxSizeBytes(
+                                    PerformanceBudget.imageBudgetBytes(
+                                        Runtime.getRuntime().maxMemory()
+                                    ).toInt()
+                                )
+                                .build()
+                        }
                         .components {
                             if (Build.VERSION.SDK_INT >= 28) {
                                 add(ImageDecoderDecoder.Factory())
@@ -97,6 +119,17 @@ open class MainActivity : ComponentActivity() {
         setContent {
             NazoApp(launchDailyChallenge = intent?.action == ACTION_DAILY)
         }
+        window.decorView.doOnPreDraw {
+            PerformanceMonitor.markFirstFrame()
+            reportFullyDrawn()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        PerformanceMonitor.onForeground(applicationContext)
+        startFrameMetrics()
+        sampleGlobalImageCache()
     }
 
     /**
@@ -120,11 +153,55 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        sampleGlobalImageCache()
+        stopFrameMetrics()
+        PerformanceMonitor.onBackground(applicationContext)
         super.onStop()
         CrashReporter.note("Main activity stopped")
         // Don't swap during a config-change-driven restart (e.g. rotation).
         if (isChangingConfigurations) return
         syncIconToOsTheme()
+    }
+
+    override fun onDestroy() {
+        stopFrameMetrics()
+        super.onDestroy()
+    }
+
+    private fun startFrameMetrics() {
+        if (frameMetricsRegistered) return
+        val thread = frameMetricsThread ?: HandlerThread("nazo-frame-metrics").also {
+            it.start()
+            frameMetricsThread = it
+        }
+        val listener = frameMetricsListener ?: Window.OnFrameMetricsAvailableListener {
+                _, metrics, droppedSinceLastInvocation ->
+            PerformanceMonitor.recordFrame(
+                durationNanos = metrics.getMetric(FrameMetrics.TOTAL_DURATION),
+                droppedReports = droppedSinceLastInvocation,
+            )
+        }.also { frameMetricsListener = it }
+        window.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper))
+        frameMetricsRegistered = true
+    }
+
+    private fun stopFrameMetrics() {
+        if (frameMetricsRegistered) {
+            frameMetricsListener?.let(window::removeOnFrameMetricsAvailableListener)
+            frameMetricsRegistered = false
+        }
+        frameMetricsThread?.quitSafely()
+        frameMetricsThread = null
+        frameMetricsListener = null
+    }
+
+    private fun sampleGlobalImageCache() {
+        runCatching {
+            PerformanceMonitor.sampleImageLoader(
+                owner = "coil-global-cache",
+                imageLoader = Coil.imageLoader(applicationContext),
+            )
+        }
     }
 
     // Silently sync the launcher icon to the current OS theme when leaving the app.

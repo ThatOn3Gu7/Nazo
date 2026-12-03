@@ -16,16 +16,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +69,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
  * untouched. The caller owns the picked source (retained across rotation);
  * this composable keeps only transient decode state keyed on [source].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileCoverPreviewDialog(
     source: ProfileImageSource,
@@ -120,16 +126,22 @@ fun ProfileCoverPreviewDialog(
         coverTopExtensionDp = coverTopExtensionDp,
     )
 
-    AlertDialog(
+    val savingNow by rememberUpdatedState(saving)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target -> target != SheetValue.Hidden || !savingNow },
+    )
+    NazoModalSheet(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = {
-            Text(
-                text = "Cover photo",
-                fontWeight = FontWeight.Bold,
-                color = NazoTextPrimary,
+        sheetState = sheetState,
+    ) {
+        NazoSheetColumn {
+            NazoSheetHeader(
+                icon = Icons.Filled.Image,
+                title = "Cover photo",
+                subtitle = "Preview the exact crop before applying it.",
             )
-        },
-        text = {
+            Spacer(Modifier.height(16.dp))
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -174,10 +186,9 @@ fun ProfileCoverPreviewDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
+            Spacer(Modifier.height(20.dp))
             // One action row (same layout as the avatar preview): Cancel and
-            // Accept weighted evenly so neither wraps in a narrow dialog.
+            // Accept weighted evenly so neither wraps in a narrow sheet.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -221,6 +232,7 @@ fun ProfileCoverPreviewDialog(
                     }
                 }
             }
-        },
-    )
+            Spacer(Modifier.height(6.dp))
+        }
+    }
 }

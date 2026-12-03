@@ -24,6 +24,7 @@ internal data class CrashReportData(
     val deviceModel: String,
     val availableMemoryBytes: Long,
     val breadcrumbs: List<String>,
+    val performanceSummary: String = "",
 )
 
 internal data class CrashArchive(
@@ -74,6 +75,9 @@ internal object CrashReportFormatter {
             appendLine("Android: ${data.androidRelease} (API ${data.androidApi})")
             appendLine("Device: ${data.deviceManufacturer} ${data.deviceModel}")
             appendLine("Available runtime memory: ${data.availableMemoryBytes} bytes")
+            data.performanceSummary.takeIf(String::isNotBlank)?.let { summary ->
+                appendLine("Performance: $summary")
+            }
             appendLine("Exception: ${data.exceptionClass}")
             data.exceptionMessage?.takeIf(String::isNotBlank)?.let { message ->
                 appendLine("Message: $message")

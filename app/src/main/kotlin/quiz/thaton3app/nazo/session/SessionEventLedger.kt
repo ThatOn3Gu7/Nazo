@@ -12,6 +12,7 @@ import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.SuddenDeath
+import quiz.thaton3app.nazo.daily.SeededChallengeSets
 import quiz.thaton3app.nazo.records.RivalGhostPolicy
 import quiz.thaton3app.nazo.records.RivalGhostSetup
 
@@ -33,6 +34,7 @@ internal data class QuizCompletionEvent(
     val bonusXpEarned: Int = 0,
     val confidenceResponses: List<ConfidenceResponse> = emptyList(),
     val dailyEpochDay: Long? = null,
+    val dailyChallengeCode: String? = null,
     val elapsedMillis: Long = 0L,
     val challengePackId: String? = null,
     val rivalSetup: RivalGhostSetup? = null,
@@ -143,7 +145,7 @@ internal data class LedgerState(
 )
 
 internal object SessionEventJson {
-    private const val Version = 1
+    private const val Version = 2
     private const val MaxQuestions = 200
     private const val MaxText = 20_000
     private val quizModes = setOf(
@@ -172,13 +174,14 @@ internal object SessionEventJson {
 
     fun decodeLedger(raw: String): LedgerState {
         val root = JSONObject(raw)
-        require(root.getInt("version") == Version)
+        val version = root.getInt("version")
+        require(version in 1..Version)
         val pendingJson = root.getJSONArray("pending")
         val appliedJson = root.getJSONArray("applied")
         require(pendingJson.length() <= SessionEventLedger.MaxPendingEvents)
         require(appliedJson.length() <= SessionEventLedger.MaxAppliedEventIds)
         val pending = List(pendingJson.length()) { index ->
-            eventFromJson(pendingJson.getJSONObject(index)).also(::validate)
+            eventFromJson(pendingJson.getJSONObject(index), version).also(::validate)
         }
         val applied = List(appliedJson.length()) { appliedJson.getString(it) }
         require(pending.map(GameplayCompletionEvent::eventId).distinct().size == pending.size)
@@ -205,6 +208,16 @@ internal object SessionEventJson {
                     event.confidenceResponses.size == event.questions.size)
                 require(event.dailyEpochDay == null || event.mode == "normal")
                 require(event.dailyEpochDay == null || event.dailyEpochDay >= 0L)
+                require((event.dailyEpochDay == null) == (event.dailyChallengeCode == null))
+                event.dailyEpochDay?.let { epochDay ->
+                    require(
+                        SeededChallengeSets.isExactDailyCode(
+                            code = checkNotNull(event.dailyChallengeCode),
+                            epochDay = epochDay,
+                            questions = event.questions,
+                        )
+                    )
+                }
                 event.challengePackId?.let { packId ->
                     require(event.mode == "normal" && event.dailyEpochDay == null)
                     require(event.rivalSetup == null)
@@ -257,6 +270,7 @@ internal object SessionEventJson {
                     }
                 })
                 put("dailyEpochDay", event.dailyEpochDay ?: JSONObject.NULL)
+                put("dailyChallengeCode", event.dailyChallengeCode ?: JSONObject.NULL)
                 put("elapsed", event.elapsedMillis)
                 put("challengePackId", event.challengePackId ?: JSONObject.NULL)
                 put("rivalSetup", event.rivalSetup?.let(::rivalSetupJson) ?: JSONObject.NULL)
@@ -272,7 +286,7 @@ internal object SessionEventJson {
         }
     }
 
-    private fun eventFromJson(value: JSONObject): GameplayCompletionEvent {
+    private fun eventFromJson(value: JSONObject, version: Int): GameplayCompletionEvent {
         val sessionId = value.getString("sessionId")
         val createdAt = value.getLong("createdAt")
         val previousBest = value.getInt("previousBestStreak")
@@ -299,6 +313,21 @@ internal object SessionEventJson {
                         assisted = item.getBoolean("assisted"),
                     )
                 }
+                val dailyEpochDay = if (value.isNull("dailyEpochDay")) {
+                    null
+                } else {
+                    value.getLong("dailyEpochDay")
+                }
+                val dailyChallengeCode = when {
+                    dailyEpochDay == null -> null
+                    version >= 2 -> value.optString("dailyChallengeCode")
+                        .takeIf { !value.isNull("dailyChallengeCode") && it.isNotBlank() }
+                    else -> SeededChallengeSets.exactDailyCode(
+                        epochDay = dailyEpochDay,
+                        questions = questions,
+                        algorithmVersion = 0,
+                    )
+                }
                 QuizCompletionEvent(
                     sessionId = sessionId,
                     createdAtEpochMillis = createdAt,
@@ -308,11 +337,8 @@ internal object SessionEventJson {
                     userAnswers = answers,
                     bonusXpEarned = value.getInt("bonusXp"),
                     confidenceResponses = confidence,
-                    dailyEpochDay = if (value.isNull("dailyEpochDay")) {
-                        null
-                    } else {
-                        value.getLong("dailyEpochDay")
-                    },
+                    dailyEpochDay = dailyEpochDay,
+                    dailyChallengeCode = dailyChallengeCode,
                     elapsedMillis = value.getLong("elapsed"),
                     challengePackId = value.optString("challengePackId")
                         .takeIf { !value.isNull("challengePackId") && it.isNotBlank() },

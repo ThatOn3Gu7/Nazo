@@ -16,6 +16,34 @@ import quiz.thaton3app.nazo.ui.mode.resolveLaunchRoute
 class HomeModeControlsTest {
 
     @Test
+    fun focusBadgesShareCompactTwoLineGeometry() {
+        assertEquals(
+            listOf("OFFLINE", "PRACTICE"),
+            personalizedFocusMetaLines(
+                action = HomeFocusAction.Practice,
+                dailyChallengeCode = null,
+                difficulty = "Adaptive",
+                questionCount = 10,
+            ),
+        )
+        assertEquals(
+            "SET D1-G1H-73C8D3E533",
+            dailyCompletedChallengeLabel(" D1-G1H-73C8D3E533 "),
+        )
+        assertEquals(
+            "4/5 · +30 XP · SET D1-G1H-73C8D3E533",
+            dailyCompletedDetailLabel(
+                score = 4,
+                total = 5,
+                bonus = 30,
+                challengeCode = "D1-G1H-73C8D3E533",
+            ),
+        )
+        assertEquals(null, dailyCompletedChallengeLabel("   "))
+        assertEquals(1, DAILY_COMPLETED_DETAIL_MAX_LINES)
+    }
+
+    @Test
     fun modeSignaturesKeepArtworkInsetFromBothContainerEdges() {
         assertTrue(MODE_SIGNATURE_HORIZONTAL_INSET_DP >= 8)
     }

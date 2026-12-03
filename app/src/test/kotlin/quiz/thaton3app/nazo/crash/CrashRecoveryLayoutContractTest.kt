@@ -22,6 +22,7 @@ class CrashRecoveryLayoutContractTest {
         assertTrue(source.contains("SelectionContainer"))
         assertFalse(source.contains("detailsExpanded"))
         assertFalse(source.contains("Tap to inspect"))
+        assertFalse(source.contains("APP STOPPED · REPORT"))
     }
 
     @Test
@@ -32,7 +33,8 @@ class CrashRecoveryLayoutContractTest {
         assertTrue(recoveryUsesDarkTheme(themeMode = "system", systemDark = true))
 
         assertTrue(source.contains("ThemePreferences(this)"))
-        assertTrue(source.contains("resolveAccent(accentId, darkTheme)"))
+        assertTrue(source.contains("decodeCustomPaletteSet("))
+        assertTrue(source.contains("customPalette = customPalette"))
         assertTrue(source.contains("lightColorScheme("))
         assertTrue(source.contains("darkColorScheme("))
     }

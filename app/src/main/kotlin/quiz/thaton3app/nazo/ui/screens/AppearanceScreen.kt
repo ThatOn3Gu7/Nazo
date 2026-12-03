@@ -1,6 +1,7 @@
 package quiz.thaton3app.nazo.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -13,12 +14,17 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,12 +36,14 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.DesktopMac
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ModeNight
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -56,17 +64,25 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -83,8 +99,10 @@ import quiz.thaton3app.nazo.ui.components.NazoConfirmButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.NazoModalSheet
 import quiz.thaton3app.nazo.ui.components.NazoSheetColumn
+import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedRow
 import quiz.thaton3app.nazo.ui.components.NazoSheetHeader
 import quiz.thaton3app.nazo.ui.components.NazoTab
+import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
@@ -127,6 +145,8 @@ fun AppearanceScreen(
     currentAccent: String = "mint",
     onModeChange: (String) -> Unit = {},
     onAccentChange: (String) -> Unit = {},
+    customPalette: CustomPaletteSet = DefaultCustomPaletteSet,
+    onCustomPaletteChange: (CustomPaletteSet) -> Unit = {},
     iconFollowsOsTheme: Boolean = true,
     onIconFollowsOsThemeChange: (Boolean) -> Unit = {},
     appIcon: String = LauncherIconSwitcher.ID_LIGHT,
@@ -177,6 +197,13 @@ fun AppearanceScreen(
     // the dialog survives the orientation change. See RetainedState.kt.
     var showEffectsSheet by rememberRetained("Appearance.showEffectsSheet") { false }
     val effectsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var showCustomPaletteSheet by rememberRetained("Appearance.showCustomPaletteSheet") { false }
+    val customPaletteSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var customPaletteDraft by rememberRetained("Appearance.customPaletteDraft") { customPalette }
+    var customPaletteDarkMode by rememberRetained("Appearance.customPaletteDarkMode") { isDark }
+    var customPaletteRole by rememberRetained("Appearance.customPaletteRole") {
+        CustomPaletteRole.Accent
+    }
     var showCelebrationSheet by rememberRetained("Appearance.showCelebrationSheet") { false }
     val celebrationSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showIconSheet by rememberRetained("Appearance.showIconSheet") { false }
@@ -313,6 +340,22 @@ fun AppearanceScreen(
                         reduceMotion = reduceMotion,
                         onClick = { Haptics.soft(context); onAccentChange(defaultAccent.id) }
                     )
+                    CustomPaletteAccentCircle(
+                        previewColors = previewColors(
+                            id = CUSTOM_ACCENT_ID,
+                            dark = isDark,
+                            customPalette = customPalette,
+                        ),
+                        isSelected = currentAccent == CUSTOM_ACCENT_ID,
+                        reduceMotion = reduceMotion,
+                        onClick = {
+                            Haptics.soft(context)
+                            customPaletteDraft = customPalette
+                            customPaletteDarkMode = isDark
+                            customPaletteRole = CustomPaletteRole.Accent
+                            showCustomPaletteSheet = true
+                        },
+                    )
                     VerticalDivider(
                         modifier = Modifier
                             .height(32.dp)
@@ -333,9 +376,9 @@ fun AppearanceScreen(
                 
                 Text(
                     text = buildAnnotatedString {
-                        append("Each accent themes the whole app — background, cards, toggles and text.\nCurrently using ")
+                        append("Each accent themes the whole app — background, cards, toggles and text. The painter’s palette opens the experimental custom studio.\nCurrently using ")
                         withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) {
-                            append(Accents.firstOrNull { it.id == currentAccent }?.label ?: "Mint Green")
+                            append(customPaletteDisplayName(currentAccent))
                         }
                         append(".")
                     },
@@ -776,6 +819,172 @@ fun AppearanceScreen(
         }
     }
 
+    // --- EXPERIMENTAL CUSTOM PALETTE STUDIO ---
+    if (showCustomPaletteSheet) {
+        NazoModalSheet(
+            onDismissRequest = { showCustomPaletteSheet = false },
+            sheetState = customPaletteSheetState,
+        ) {
+            val activeDraft = if (customPaletteDarkMode) {
+                customPaletteDraft.dark
+            } else {
+                customPaletteDraft.light
+            }
+            val activeFallback = if (customPaletteDarkMode) {
+                customPalette.dark
+            } else {
+                customPalette.light
+            }
+            val previewSpec = activeDraft.normalizedWithFallback(activeFallback)
+            val previewPalette = rememberAnimatedCustomPalettePreview(
+                target = customNazoColors(previewSpec, customPaletteDarkMode),
+                reduceMotion = reduceMotion,
+            )
+            val invalidCount = customPaletteDraft.invalidColorCount()
+            val lightCompatibilityError =
+                customPaletteSurfaceCompatibilityError(customPaletteDraft.light)
+            val darkCompatibilityError =
+                customPaletteSurfaceCompatibilityError(customPaletteDraft.dark)
+            val canSave = invalidCount == 0 &&
+                lightCompatibilityError == null && darkCompatibilityError == null
+
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Outlined.Palette,
+                    title = "Custom palette",
+                    subtitle = "Mix your own canvas, cards, ink and status colors. Light and dark recipes are saved together.",
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                CustomPaletteExperimentalBadge()
+                Spacer(modifier = Modifier.height(16.dp))
+
+                CustomPaletteModeSelector(
+                    dark = customPaletteDarkMode,
+                    onDarkChange = {
+                        Haptics.soft(context)
+                        customPaletteDarkMode = it
+                    },
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                CustomPalettePreview(
+                    palette = previewPalette,
+                    dark = customPaletteDarkMode,
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Text(
+                    text = "PAINT ROLES",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                CustomPaletteRoleGrid(
+                    spec = activeDraft,
+                    selectedRole = customPaletteRole,
+                    onRoleSelected = {
+                        Haptics.soft(context)
+                        customPaletteRole = it
+                    },
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                CustomPaletteColorEditor(
+                    role = customPaletteRole,
+                    value = activeDraft[customPaletteRole],
+                    onValueChange = { value ->
+                        customPaletteDraft = if (customPaletteDarkMode) {
+                            customPaletteDraft.copy(
+                                dark = customPaletteDraft.dark.withColor(customPaletteRole, value)
+                            )
+                        } else {
+                            customPaletteDraft.copy(
+                                light = customPaletteDraft.light.withColor(customPaletteRole, value)
+                            )
+                        }
+                    },
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Nazo checks label and control contrast when the palette is applied. Your six colors stay the creative source; supporting shades are mixed automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+                if (invalidCount > 0) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "$invalidCount invalid ${if (invalidCount == 1) "color" else "colors"} must be fixed before saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NazoError,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                listOf(
+                    "Light recipe" to lightCompatibilityError,
+                    "Dark recipe" to darkCompatibilityError,
+                ).forEach { (mode, error) ->
+                    error?.let {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "$mode: $it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NazoError,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+
+                NazoSecondaryButton(
+                    onClick = {
+                        Haptics.soft(context)
+                        customPaletteDraft = if (customPaletteDarkMode) {
+                            customPaletteDraft.copy(dark = DefaultCustomPaletteSet.dark)
+                        } else {
+                            customPaletteDraft.copy(light = DefaultCustomPaletteSet.light)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    muted = true,
+                ) {
+                    Text("Reset ${if (customPaletteDarkMode) "dark" else "light"} recipe")
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NazoSecondaryButton(
+                        onClick = { showCustomPaletteSheet = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel")
+                    }
+                    NazoConfirmButton(
+                        onClick = {
+                            val saved = CustomPaletteSet(
+                                light = requireNotNull(customPaletteDraft.light.normalizedOrNull()),
+                                dark = requireNotNull(customPaletteDraft.dark.normalizedOrNull()),
+                            )
+                            onCustomPaletteChange(saved)
+                            onAccentChange(CUSTOM_ACCENT_ID)
+                            showCustomPaletteSheet = false
+                        },
+                        modifier = Modifier.weight(1.35f),
+                        enabled = canSave,
+                    ) {
+                        Text("Save & use", maxLines = 1)
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+    }
+
     // --- PROFILE TITLE SHEET ---
     if (showTitleSheet) {
         NazoModalSheet(
@@ -864,21 +1073,25 @@ fun AppearanceScreen(
             onDismissRequest = { showSparkleSheet = false },
             sheetState = sparkleSheetState,
         ) {
-            val loop = rememberInfiniteTransition(label = "sparkle_preview")
-            val previewProgress by loop.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = keyframes<Float> {
-                        durationMillis = 2200
-                        0f at 0
-                        1f at 900 using LinearEasing
-                        1f at 2200            // rest between plays
-                    },
-                    repeatMode = RepeatMode.Restart,
-                ),
-                label = "sparkle_preview_progress",
-            )
+            val previewProgress = if (reduceMotion) {
+                0.55f
+            } else {
+                val loop = rememberInfiniteTransition(label = "sparkle_preview")
+                loop.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = keyframes<Float> {
+                            durationMillis = 2200
+                            0f at 0
+                            1f at 900 using LinearEasing
+                            1f at 2200            // rest between plays
+                        },
+                        repeatMode = RepeatMode.Restart,
+                    ),
+                    label = "sparkle_preview_progress",
+                ).value
+            }
 
             NazoSheetColumn {
                 NazoSheetHeader(
@@ -905,6 +1118,9 @@ fun AppearanceScreen(
         }
     }
 
+    // This consequential confirmation intentionally overlays the still-mounted
+    // icon picker. A second bottom sheet would stack drag gestures and scrims;
+    // replacing the picker would make Cancel lose the user's browsing context.
     pendingIcon?.let { option ->
         AlertDialog(
             onDismissRequest = { pendingIcon = null },
@@ -958,7 +1174,11 @@ fun AppearanceScreen(
             // monotonic (same seamless-loop principle as AmbientBackground).
             // Lives only while the sheet is composed.
             val previewTime = remember { mutableFloatStateOf(0f) }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(reduceMotion) {
+                if (reduceMotion) {
+                    previewTime.floatValue = 0f
+                    return@LaunchedEffect
+                }
                 val startNanos = withFrameNanos { it }
                 while (true) {
                     withFrameNanos { now ->
@@ -1003,7 +1223,11 @@ fun AppearanceScreen(
             sheetState = celebrationSheetState,
         ) {
             val previewTime = remember { mutableFloatStateOf(0f) }
-            LaunchedEffect(Unit) {
+            LaunchedEffect(reduceMotion) {
+                if (reduceMotion) {
+                    previewTime.floatValue = 0f
+                    return@LaunchedEffect
+                }
                 val startNanos = withFrameNanos { it }
                 while (true) {
                     withFrameNanos { now ->
@@ -1261,12 +1485,799 @@ private fun ThemeModeRow(
     }
 }
 
+private val CUSTOM_PALETTE_SWATCHES = listOf(
+    "#EF4444", "#F97316", "#EAB308", "#22C55E", "#14B8A6", "#06B6D4",
+    "#3B82F6", "#6366F1", "#8B5CF6", "#D946EF", "#EC4899", "#F8FAFC",
+    "#CBD5E1", "#64748B", "#334155", "#18181B", "#0F172A", "#000000",
+)
+
+@Composable
+private fun CustomPaletteExperimentalBadge() {
+    Surface(
+        shape = RoundedCornerShape(50.dp),
+        color = NazoPrimary.copy(alpha = 0.12f),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            NazoPrimary.copy(alpha = 0.30f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = null,
+                tint = NazoPrimary,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = "EXPERIMENTAL · SAVED WITH APPEARANCE",
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.35.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomPaletteModeSelector(
+    dark: Boolean,
+    onDarkChange: (Boolean) -> Unit,
+) {
+    val options = listOf(false to "Light recipe", true to "Dark recipe")
+    NazoSlidingSegmentedRow(
+        optionCount = options.size,
+        selectedIndex = if (dark) 1 else 0,
+        segmentHeight = 42.dp,
+        modifier = Modifier.selectableGroup(),
+        containerColor = NazoSurfaceVariant,
+        indicatorColor = NazoPrimary,
+        railShape = RoundedCornerShape(16.dp),
+        indicatorShape = RoundedCornerShape(12.dp),
+    ) {
+        options.forEach { (value, label) ->
+            val selected = dark == value
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .selectable(
+                        selected = selected,
+                        role = Role.RadioButton,
+                        onClick = { onDarkChange(value) },
+                    )
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = if (value) Icons.Outlined.ModeNight else Icons.Outlined.LightMode,
+                    contentDescription = null,
+                    tint = if (selected) NazoOnPrimary else NazoTextSecondary,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (selected) NazoOnPrimary else NazoTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The miniature preview cannot use the window-level PixelCopy reveal. Instead,
+ * it follows the app's semantic palette morph: the same interpolation, timing,
+ * easing, contrast guard, and reduced-motion behavior as an accent transition.
+ */
+@Composable
+private fun rememberAnimatedCustomPalettePreview(
+    target: NazoColors,
+    reduceMotion: Boolean,
+): NazoColors {
+    var rendered by remember { mutableStateOf(target) }
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(target, reduceMotion) {
+        if (rendered == target) return@LaunchedEffect
+        if (reduceMotion) {
+            progress.snapTo(1f)
+            rendered = target
+            return@LaunchedEffect
+        }
+
+        // Keep the currently displayed intermediate colors when a drag or fast
+        // recipe toggle changes the destination, so the preview never jumps.
+        val start = rendered
+        progress.snapTo(0f)
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = AccentPaletteTransitionDurationMs,
+                easing = FastOutSlowInEasing,
+            ),
+        ) {
+            rendered = interpolateNazoColors(start, target, value)
+        }
+        rendered = target
+    }
+
+    return rendered
+}
+
+@Composable
+private fun CustomPalettePreview(
+    palette: NazoColors,
+    dark: Boolean,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(palette.background)
+            .border(
+                width = 1.dp,
+                color = palette.textSecondary.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(22.dp),
+            )
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (dark) "Dark preview" else "Light preview",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Your Nazo palette",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(palette.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Palette,
+                    contentDescription = null,
+                    tint = palette.onPrimary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(15.dp))
+                .background(palette.surface)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Cards and readable ink",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "Supporting shades are mixed for you",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(palette.primary)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "Action",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.height(9.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CustomPaletteStatusPreview("SUCCESS", palette.successBg, palette.success)
+            CustomPaletteStatusPreview("ERROR", palette.errorBg, palette.error)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.CustomPaletteStatusPreview(
+    label: String,
+    background: Color,
+    content: Color,
+) {
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(background)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = content,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun CustomPaletteRoleGrid(
+    spec: CustomPaletteSpec,
+    selectedRole: CustomPaletteRole,
+    onRoleSelected: (CustomPaletteRole) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        CustomPaletteRole.entries.chunked(2).forEach { roles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                roles.forEach { role ->
+                    val selected = role == selectedRole
+                    val shape = RoundedCornerShape(14.dp)
+                    val swatch = customHexColorOrNull(spec[role]) ?: NazoError
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(shape)
+                            .background(
+                                if (selected) NazoPrimary.copy(alpha = 0.12f)
+                                else NazoSurface,
+                            )
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) NazoPrimary
+                                else NazoTextSecondary.copy(alpha = 0.16f),
+                                shape = shape,
+                            )
+                            .clickable { onRoleSelected(role) }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(swatch)
+                                .border(
+                                    1.dp,
+                                    NazoTextSecondary.copy(alpha = 0.30f),
+                                    CircleShape,
+                                ),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = role.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) NazoPrimary else NazoTextPrimary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                if (roles.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomPaletteColorEditor(
+    role: CustomPaletteRole,
+    value: String,
+    onValueChange: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val error = customHexInputError(value)
+    val normalized = normalizeCustomHex(value)
+    var showVisualPicker by rememberRetained("Appearance.customPaletteVisualPicker") {
+        false
+    }
+    val visualPickerStart = customHexColorOrNull(value) ?: NazoPrimary
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(NazoSurface)
+            .border(1.dp, NazoTextSecondary.copy(alpha = 0.14f), shape)
+            .padding(14.dp),
+    ) {
+        Text(
+            text = role.label,
+            style = MaterialTheme.typography.titleSmall,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+        Text(
+            text = role.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = { onValueChange(it.uppercase().take(12)) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Hex color") },
+            placeholder = { Text("#7C3AED") },
+            leadingIcon = {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(customHexColorOrNull(value) ?: NazoError)
+                        .border(1.dp, NazoTextSecondary.copy(alpha = 0.35f), CircleShape),
+                )
+            },
+            supportingText = {
+                Text(error ?: "Use #RGB or #RRGGBB. Transparency is not supported.")
+            },
+            isError = error != null,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Ascii,
+                imeAction = ImeAction.Done,
+            ),
+            shape = RoundedCornerShape(14.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "COLOR TRAY",
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .semantics { contentDescription = "Open visual color picker" }
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NazoPrimary.copy(alpha = 0.12f))
+                    .border(
+                        width = 1.5.dp,
+                        color = NazoPrimary,
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable { showVisualPicker = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Colorize,
+                    contentDescription = null,
+                    tint = NazoPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            CUSTOM_PALETTE_SWATCHES.forEach { hex ->
+                val color = requireNotNull(customHexColorOrNull(hex))
+                val selected = normalized == hex
+                Box(
+                    modifier = Modifier
+                        .semantics { contentDescription = "Use color $hex" }
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(
+                            width = if (selected) 3.dp else 1.dp,
+                            color = if (selected) NazoPrimary
+                            else NazoTextSecondary.copy(alpha = 0.32f),
+                            shape = CircleShape,
+                        )
+                        .clickable { onValueChange(hex) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = null,
+                            tint = readableTextOn(color, 3f, Color.White),
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showVisualPicker) {
+        CustomPaletteColorPickerDialog(
+            role = role,
+            initialColor = visualPickerStart,
+            onDismiss = { showVisualPicker = false },
+            onColorSelected = { color ->
+                onValueChange(customPickerHex(color))
+                showVisualPicker = false
+            },
+        )
+    }
+}
+
+internal data class CustomPickerHsv(
+    val hue: Float,
+    val saturation: Float,
+    val value: Float,
+)
+
+internal fun customPickerHsv(color: Color): CustomPickerHsv {
+    val red = color.red.coerceIn(0f, 1f)
+    val green = color.green.coerceIn(0f, 1f)
+    val blue = color.blue.coerceIn(0f, 1f)
+    val maximum = maxOf(red, green, blue)
+    val minimum = minOf(red, green, blue)
+    val delta = maximum - minimum
+    val rawHue = when {
+        delta == 0f -> 0f
+        maximum == red -> 60f * ((green - blue) / delta)
+        maximum == green -> 60f * (((blue - red) / delta) + 2f)
+        else -> 60f * (((red - green) / delta) + 4f)
+    }
+    val hue = ((rawHue % 360f) + 360f) % 360f
+    return CustomPickerHsv(
+        hue = hue,
+        saturation = if (maximum == 0f) 0f else delta / maximum,
+        value = maximum,
+    )
+}
+
+internal fun customPickerColor(hsv: CustomPickerHsv): Color {
+    val hue = ((hsv.hue % 360f) + 360f) % 360f
+    val saturation = hsv.saturation.coerceIn(0f, 1f)
+    val value = hsv.value.coerceIn(0f, 1f)
+    val chroma = value * saturation
+    val hueSection = hue / 60f
+    val intermediate = chroma * (1f - abs((hueSection % 2f) - 1f))
+    val (red, green, blue) = when (hueSection.toInt()) {
+        0 -> Triple(chroma, intermediate, 0f)
+        1 -> Triple(intermediate, chroma, 0f)
+        2 -> Triple(0f, chroma, intermediate)
+        3 -> Triple(0f, intermediate, chroma)
+        4 -> Triple(intermediate, 0f, chroma)
+        else -> Triple(chroma, 0f, intermediate)
+    }
+    val match = value - chroma
+    return Color(red + match, green + match, blue + match)
+}
+
+internal fun customPickerHex(color: Color): String {
+    fun channel(value: Float): String =
+        (value.coerceIn(0f, 1f) * 255f + 0.5f)
+            .toInt()
+            .toString(16)
+            .uppercase()
+            .padStart(2, '0')
+
+    return "#${channel(color.red)}${channel(color.green)}${channel(color.blue)}"
+}
+
+@Composable
+private fun CustomPaletteColorPickerDialog(
+    role: CustomPaletteRole,
+    initialColor: Color,
+    onDismiss: () -> Unit,
+    onColorSelected: (Color) -> Unit,
+) {
+    var hsv by remember(initialColor) { mutableStateOf(customPickerHsv(initialColor)) }
+    val selectedColor = customPickerColor(hsv)
+    val selectedHex = customPickerHex(selectedColor)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.Palette,
+                contentDescription = null,
+                tint = NazoPrimary,
+            )
+        },
+        title = {
+            Text(
+                text = "Choose ${role.label.lowercase()}",
+                color = NazoTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            val landscape = isLandscape()
+            Column {
+                Text(
+                    text = "Drag across the color field, then fine-tune the hue.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NazoTextSecondary,
+                )
+                Spacer(Modifier.height(if (landscape) 8.dp else 12.dp))
+                if (landscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CustomSaturationValueField(
+                            hsv = hsv,
+                            onHsvChange = { hsv = it },
+                            modifier = Modifier
+                                .weight(1.15f)
+                                .height(132.dp),
+                        )
+                        CustomColorPickerFineControls(
+                            hsv = hsv,
+                            selectedColor = selectedColor,
+                            selectedHex = selectedHex,
+                            onHsvChange = { hsv = it },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    CustomSaturationValueField(
+                        hsv = hsv,
+                        onHsvChange = { hsv = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.45f),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    CustomColorPickerFineControls(
+                        hsv = hsv,
+                        selectedColor = selectedColor,
+                        selectedHex = selectedHex,
+                        onHsvChange = { hsv = it },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onColorSelected(selectedColor) }) {
+                Text("Use color", color = NazoPrimary, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = NazoTextSecondary)
+            }
+        },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = NazoSurface,
+        titleContentColor = NazoTextPrimary,
+        textContentColor = NazoTextSecondary,
+        tonalElevation = 0.dp,
+    )
+}
+
+@Composable
+private fun CustomColorPickerFineControls(
+    hsv: CustomPickerHsv,
+    selectedColor: Color,
+    selectedHex: String,
+    onHsvChange: (CustomPickerHsv) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = "HUE",
+            style = MaterialTheme.typography.labelSmall,
+            color = NazoTextSecondary,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.6.sp,
+        )
+        Spacer(Modifier.height(6.dp))
+        CustomHueSlider(
+            hsv = hsv,
+            onHsvChange = onHsvChange,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(selectedColor)
+                .border(
+                    width = 1.dp,
+                    color = NazoTextSecondary.copy(alpha = 0.30f),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = selectedHex,
+                style = MaterialTheme.typography.labelLarge,
+                color = readableTextOn(selectedColor, 4.5f, Color.White),
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomSaturationValueField(
+    hsv: CustomPickerHsv,
+    onHsvChange: (CustomPickerHsv) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var fieldSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentHsv by rememberUpdatedState(hsv)
+    val currentOnHsvChange by rememberUpdatedState(onHsvChange)
+    val pureHue = customPickerColor(hsv.copy(saturation = 1f, value = 1f))
+    val updateFromPosition: (Offset) -> Unit = { position ->
+        if (fieldSize.width > 0 && fieldSize.height > 0) {
+            currentOnHsvChange(
+                currentHsv.copy(
+                    saturation = (position.x / fieldSize.width).coerceIn(0f, 1f),
+                    value = (1f - position.y / fieldSize.height).coerceIn(0f, 1f),
+                )
+            )
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .onSizeChanged { fieldSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    updateFromPosition(down.position)
+                    down.consume()
+                    var pressed: Boolean
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null) {
+                            updateFromPosition(change.position)
+                            change.consume()
+                        }
+                        pressed = change?.pressed == true
+                    } while (pressed)
+                }
+            }
+            .semantics {
+                contentDescription = "Saturation and brightness color field"
+            },
+    ) {
+        drawRect(
+            brush = Brush.horizontalGradient(listOf(Color.White, pureHue)),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)),
+        )
+        val marker = Offset(
+            x = hsv.saturation * size.width,
+            y = (1f - hsv.value) * size.height,
+        )
+        drawCircle(
+            color = Color.Black.copy(alpha = 0.72f),
+            radius = 9.dp.toPx(),
+            center = marker,
+            style = Stroke(width = 4.dp.toPx()),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = 8.dp.toPx(),
+            center = marker,
+            style = Stroke(width = 2.dp.toPx()),
+        )
+    }
+}
+
+private val CUSTOM_PICKER_HUES = listOf(
+    Color.Red,
+    Color.Yellow,
+    Color.Green,
+    Color.Cyan,
+    Color.Blue,
+    Color.Magenta,
+    Color.Red,
+)
+
+@Composable
+private fun CustomHueSlider(
+    hsv: CustomPickerHsv,
+    onHsvChange: (CustomPickerHsv) -> Unit,
+) {
+    var sliderSize by remember { mutableStateOf(IntSize.Zero) }
+    val currentHsv by rememberUpdatedState(hsv)
+    val currentOnHsvChange by rememberUpdatedState(onHsvChange)
+    val updateFromPosition: (Offset) -> Unit = { position ->
+        if (sliderSize.width > 0) {
+            currentOnHsvChange(
+                currentHsv.copy(
+                    hue = (position.x / sliderSize.width).coerceIn(0f, 0.9999f) * 360f,
+                )
+            )
+        }
+    }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .clip(RoundedCornerShape(50))
+            .onSizeChanged { sliderSize = it }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    updateFromPosition(down.position)
+                    down.consume()
+                    var pressed: Boolean
+                    do {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null) {
+                            updateFromPosition(change.position)
+                            change.consume()
+                        }
+                        pressed = change?.pressed == true
+                    } while (pressed)
+                }
+            }
+            .semantics { contentDescription = "Hue color slider" },
+    ) {
+        drawRect(brush = Brush.horizontalGradient(CUSTOM_PICKER_HUES))
+        val markerX = (hsv.hue / 360f) * size.width
+        drawLine(
+            color = Color.Black.copy(alpha = 0.68f),
+            start = Offset(markerX, 2.dp.toPx()),
+            end = Offset(markerX, size.height - 2.dp.toPx()),
+            strokeWidth = 5.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = Color.White,
+            start = Offset(markerX, 3.dp.toPx()),
+            end = Offset(markerX, size.height - 3.dp.toPx()),
+            strokeWidth = 2.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
 @Composable
 private fun ColorAccentCircle(
     previewColors: List<Color>,
     isSelected: Boolean,
     reduceMotion: Boolean,
     onClick: () -> Unit,
+    centerIcon: ImageVector? = null,
+    centerIconDescription: String? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
@@ -1324,7 +2335,39 @@ private fun ColorAccentCircle(
                 )
             }
         }
-        if (isSelected) {
+        if (centerIcon != null) {
+            Box(
+                modifier = Modifier
+                    .size(29.dp)
+                    .clip(CircleShape)
+                    .background(NazoSurface.copy(alpha = 0.94f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = centerIcon,
+                    contentDescription = centerIconDescription,
+                    tint = NazoTextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(NazoTextPrimary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Selected custom palette",
+                        tint = NazoBackground,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
+        } else if (isSelected) {
             Icon(
                 imageVector = Icons.Outlined.Check,
                 contentDescription = "Selected Accent",
@@ -1333,6 +2376,23 @@ private fun ColorAccentCircle(
             )
         }
     }
+}
+
+@Composable
+private fun CustomPaletteAccentCircle(
+    previewColors: List<Color>,
+    isSelected: Boolean,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+) {
+    ColorAccentCircle(
+        previewColors = previewColors,
+        isSelected = isSelected,
+        reduceMotion = reduceMotion,
+        onClick = onClick,
+        centerIcon = Icons.Outlined.Palette,
+        centerIconDescription = "Open experimental custom palette",
+    )
 }
 
 @Composable

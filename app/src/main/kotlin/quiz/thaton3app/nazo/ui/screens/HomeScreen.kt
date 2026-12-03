@@ -29,6 +29,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +55,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -82,18 +82,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import quiz.thaton3app.nazo.R
@@ -409,6 +412,123 @@ internal fun collectionTopicRevealFrames(
     }
 }
 
+/** Unicode-safe, bounded type-in frames for a topic chosen from a chip. */
+internal fun topicSelectionRevealFrames(
+    topic: String,
+    motionAllowed: Boolean,
+): List<String> = if (motionAllowed) {
+    collectionTopicRevealFrames(topic, maxFrames = 18)
+} else {
+    listOf(topic)
+}
+
+/** Keeps short names readable while bounding long-name animation time. */
+internal fun topicSelectionFrameDelayMillis(frameCount: Int): Long =
+    (420L / frameCount.coerceAtLeast(1)).coerceIn(24L, 56L)
+
+internal fun topicSelectionDisplayTopic(
+    committedTopic: String,
+    pendingSelection: String?,
+): String = pendingSelection ?: committedTopic
+
+/** Places the editable cursor after every staged frame, including surrogate pairs. */
+internal fun topicSelectionFieldValue(topic: String): TextFieldValue = TextFieldValue(
+    text = topic,
+    selection = TextRange(topic.length),
+)
+
+private data class AnimatedTopicEntry(
+    val value: TextFieldValue,
+    val selectedTopic: String,
+    val onManualChange: (TextFieldValue) -> Unit,
+    val onSelection: (String) -> Unit,
+)
+
+/**
+ * Selects a chip immediately, then animates its text before committing the
+ * final topic. Intermediate frames remain local so partial names such as
+ * "One P" cannot flash validation errors or enter recent-topic history.
+ */
+@Composable
+private fun rememberAnimatedTopicEntry(
+    topic: String,
+    reduceMotion: Boolean,
+    onTopicChange: (String) -> Unit,
+    onSelectionComplete: () -> Unit,
+): AnimatedTopicEntry {
+    val scope = rememberCoroutineScope()
+    val latestTopicChange by rememberUpdatedState(onTopicChange)
+    val latestSelectionComplete by rememberUpdatedState(onSelectionComplete)
+    var fillJob by remember { mutableStateOf<Job?>(null) }
+    var fieldValue by remember { mutableStateOf(topicSelectionFieldValue(topic)) }
+    var selectionAnimating by remember { mutableStateOf(false) }
+    var pendingSelection by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(topic) {
+        if (!selectionAnimating && fieldValue.text != topic) {
+            fieldValue = topicSelectionFieldValue(topic)
+        }
+    }
+    LaunchedEffect(topic, pendingSelection, selectionAnimating) {
+        val selected = pendingSelection
+        if (
+            !selectionAnimating &&
+            selected != null &&
+            topic.trim().equals(selected.trim(), ignoreCase = true)
+        ) {
+            pendingSelection = null
+        }
+    }
+
+    return AnimatedTopicEntry(
+        value = fieldValue,
+        selectedTopic = topicSelectionDisplayTopic(topic, pendingSelection),
+        onManualChange = { value ->
+            val wasAnimating = selectionAnimating
+            val textChanged = value.text != fieldValue.text
+            fillJob?.cancel()
+            fillJob = null
+            selectionAnimating = false
+            pendingSelection = null
+            if (textChanged) {
+                fieldValue = value
+                latestTopicChange(value.text)
+            } else if (wasAnimating) {
+                // A cursor-only gesture cancels staging without committing a
+                // partial chip label to validation or recent-topic history.
+                fieldValue = topicSelectionFieldValue(topic)
+            } else {
+                fieldValue = value
+            }
+        },
+        onSelection = { selected ->
+            fillJob?.cancel()
+            fillJob = null
+            pendingSelection = selected
+            val frames = topicSelectionRevealFrames(selected, motionAllowed = !reduceMotion)
+            fieldValue = topicSelectionFieldValue(frames.first())
+            if (reduceMotion) {
+                selectionAnimating = false
+                latestTopicChange(selected)
+                latestSelectionComplete()
+            } else {
+                selectionAnimating = true
+                fillJob = scope.launch {
+                    val frameDelay = topicSelectionFrameDelayMillis(frames.size)
+                    frames.drop(1).forEach { frame ->
+                        delay(frameDelay)
+                        fieldValue = topicSelectionFieldValue(frame)
+                    }
+                    latestTopicChange(selected)
+                    selectionAnimating = false
+                    fillJob = null
+                    latestSelectionComplete()
+                }
+            }
+        },
+    )
+}
+
 private val HOME_TOPIC_STARTERS = listOf(
     "Naruto",
     "One Piece",
@@ -440,6 +560,12 @@ internal fun homeRecentTopics(topics: List<String>): List<String> = topics.asSeq
     .distinctBy { it.lowercase(Locale.ROOT) }
     .take(QuizStats.RECENT_TOPIC_LIMIT)
     .toList()
+
+/** Focused Home gives the active suggestion tray sole ownership of this space. */
+internal fun focusedHomeRecentTopicsVisible(
+    recentTopics: List<String>,
+    topicFieldFocused: Boolean,
+): Boolean = recentTopics.isNotEmpty() && !topicFieldFocused
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -495,6 +621,7 @@ fun HomeScreen(
     dailyCompleted: Boolean = false,
     dailyScore: Int = 0,
     dailyBonus: Int = 0,
+    dailyChallengeCode: String? = DailyChallenge.challengeCodeForToday(),
     personalizedFocus: PersonalizedHomeFocus = PersonalizedHomeFocus(
         action = HomeFocusAction.Daily,
         title = "Climb today's Daily Ladder",
@@ -855,6 +982,7 @@ fun HomeScreen(
             dailyCompleted = dailyCompleted,
             dailyScore = dailyScore,
             dailyBonus = dailyBonus,
+            dailyChallengeCode = dailyChallengeCode,
             enabled = true,
             motionAllowed = !reduceMotion,
             onPrimaryClick = { launchPersonalizedFocus() },
@@ -933,6 +1061,7 @@ fun HomeScreen(
             dailyCompleted = dailyCompleted,
             dailyScore = dailyScore,
             dailyBonus = dailyBonus,
+            dailyChallengeCode = dailyChallengeCode,
             enabled = collectionLoadProgress == null,
             motionAllowed = !reduceMotion,
             onPrimaryClick = { launchPersonalizedFocus() },
@@ -1364,28 +1493,12 @@ fun HomeScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                     }
-                    val cancelInteraction = remember { MutableInteractionSource() }
-                    val cancelShape = rememberNazoRoundedCornerMorphShape(
-                        interactionSource = cancelInteraction,
-                        restingCorner = 12.dp,
-                        pressedCorner = 6.dp,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(cancelShape)
-                            .clickable(
-                                interactionSource = cancelInteraction,
-                                indication = LocalIndication.current,
-                            ) { dismissModeSheet() },
-                        contentAlignment = Alignment.Center,
+                    NazoSecondaryButton(
+                        onClick = { dismissModeSheet() },
+                        modifier = Modifier.fillMaxWidth(),
+                        muted = true,
                     ) {
-                        Text(
-                            text = "Cancel",
-                            color = NazoTextSecondary,
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
+                        Text("Cancel")
                     }
                     Spacer(Modifier.height(16.dp))
                 }
@@ -1897,6 +2010,7 @@ private fun StreakFlameChip(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
+    val reduceMotion = rememberSystemReduceMotion()
     val flameColor = when {
         streakDays >= 7 -> Color(0xFFE53935) // red-hot
         streakDays >= 3 -> Color(0xFFFF6D00) // deep orange
@@ -1935,16 +2049,20 @@ private fun StreakFlameChip(
         // graphicsLayer is a DRAW-phase read of the animation value, so the
         // flicker never recomposes this chip (let alone HomeScreen) — it only
         // redraws the icon.
-        val flicker = rememberInfiniteTransition(label = "streakFlame")
-        val t by flicker.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "streakFlamePhase",
-        )
+        val t = if (reduceMotion || streakDays <= 0) {
+            0f
+        } else {
+            val flicker = rememberInfiniteTransition(label = "streakFlame")
+            flicker.animateFloat(
+                initialValue = 0f,
+                targetValue = (2f * PI).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "streakFlamePhase",
+            ).value
+        }
         Icon(
             imageVector = if (streakDays > 0) {
                 Icons.Filled.LocalFireDepartment
@@ -2009,7 +2127,7 @@ private fun StreakFlameChip(
     }
 
     if (expanded) {
-        StreakDetailDialog(
+        StreakDetailSheet(
             streakDays = streakDays,
             bestStreakDays = bestStreakDays,
             lastQuizEpochDay = lastQuizEpochDay,
@@ -2029,16 +2147,14 @@ private fun StreakFlameChip(
 /**
  * The expanded streak card.
  *
- * Rendered in a [Dialog] rather than inline on Home. Expanding a chip in place
- * would reflow the page and shove the mode cards down — and in landscape, where
- * Home is already short, straight off the bottom. A dialog floats above the
- * layout, so Home never moves and no new scroll region appears.
- *
- * Landscape puts the art beside the stats instead of above them, because a
- * stacked card does not fit a ~360dp-tall window; the content is identical.
+ * Rendered in the shared bottom sheet rather than inline on Home, so expanding
+ * the chip never reflows the mode cards. Momentum, protection, and routine are
+ * grouped into aligned tables; bounded scrolling keeps every row and the close
+ * action reachable in short landscape windows.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StreakDetailDialog(
+private fun StreakDetailSheet(
     streakDays: Int,
     bestStreakDays: Int,
     lastQuizEpochDay: Long?,
@@ -2052,90 +2168,44 @@ private fun StreakDetailDialog(
     flameColor: Color,
     onDismiss: () -> Unit,
 ) {
-    val landscape = isLandscape()
     val today = QuizStats.localEpochDay()
     val playedToday = lastQuizEpochDay == today
     // Best is stored separately and can lag the current run on the very day a
     // record is set, so show whichever is actually larger.
     val best = maxOf(bestStreakDays, streakDays)
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = if (landscape) 460.dp else 340.dp)
-                // A short window still gets a scroll of last resort rather than
-                // clipping the dismiss button.
-                .heightIn(max = if (landscape) 300.dp else 560.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(NazoSurface)
-                .border(1.dp, flameColor.copy(alpha = 0.25f), RoundedCornerShape(28.dp))
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (landscape) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StreakArt(streakDays = streakDays, flameColor = flameColor, compact = true)
-                    Spacer(Modifier.width(20.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        StreakHeadline(streakDays, flameColor, centered = false)
-                        Spacer(Modifier.height(12.dp))
-                        StreakFacts(
-                            best = best,
-                            totalQuizzes = totalQuizzes,
-                            playedToday = playedToday,
-                            streakDays = streakDays,
-                            protectionTokens = streakProtectionTokens,
-                            protectionProgress = streakProtectionProgress,
-                            protectedYesterday = protectedStreakEpochDay == today - 1,
-                            flameColor = flameColor,
-                        )
-                    }
-                }
-            } else {
-                StreakArt(streakDays = streakDays, flameColor = flameColor, compact = false)
-                Spacer(Modifier.height(14.dp))
-                StreakHeadline(streakDays, flameColor, centered = true)
-                Spacer(Modifier.height(16.dp))
-                StreakFacts(
-                    best = best,
-                    totalQuizzes = totalQuizzes,
-                    playedToday = playedToday,
-                    streakDays = streakDays,
-                    protectionTokens = streakProtectionTokens,
-                    protectionProgress = streakProtectionProgress,
-                    protectedYesterday = protectedStreakEpochDay == today - 1,
-                    flameColor = flameColor,
-                )
-            }
-
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = "YOUR ROUTINE",
-                style = MaterialTheme.typography.labelSmall,
-                color = NazoTextSecondary,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.sp,
-                modifier = Modifier.fillMaxWidth(),
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    NazoModalSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        NazoSheetColumn {
+            NazoSheetHeader(
+                icon = if (streakDays > 0) Icons.Filled.LocalFireDepartment else Icons.Filled.Shield,
+                title = "Streak & routine",
+                subtitle = "Review your momentum, protection, and active-day goal.",
             )
-            Spacer(Modifier.height(8.dp))
-            StreakRoutine.entries.forEach { routine ->
-                StreakRoutineOption(
-                    routine = routine,
-                    selected = routine == streakRoutine,
-                    progress = if (routine == streakRoutine) streakRoutineProgress else null,
-                    onClick = { onStreakRoutineChange(routine) },
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            Text(
-                text = "Changing your routine never erases your best daily streak or spends a shield.",
-                style = MaterialTheme.typography.bodySmall,
-                color = NazoTextSecondary,
-                modifier = Modifier.fillMaxWidth(),
+            Spacer(Modifier.height(16.dp))
+            StreakOverviewTable(
+                streakDays = streakDays,
+                best = best,
+                totalQuizzes = totalQuizzes,
+                playedToday = playedToday,
+                flameColor = flameColor,
             )
-
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(12.dp))
+            StreakProtectionTable(
+                protectionTokens = streakProtectionTokens,
+                protectionProgress = streakProtectionProgress,
+                protectedYesterday = protectedStreakEpochDay == today - 1,
+            )
+            Spacer(Modifier.height(12.dp))
+            StreakRoutineTable(
+                selectedRoutine = streakRoutine,
+                progress = streakRoutineProgress,
+                onRoutineChange = onStreakRoutineChange,
+            )
+            Spacer(Modifier.height(16.dp))
             NazoSecondaryButton(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
@@ -2143,7 +2213,285 @@ private fun StreakDetailDialog(
             ) {
                 Text("Close")
             }
+            Spacer(Modifier.height(6.dp))
         }
+    }
+}
+
+@Composable
+private fun StreakOverviewTable(
+    streakDays: Int,
+    best: Int,
+    totalQuizzes: Int,
+    playedToday: Boolean,
+    flameColor: Color,
+) {
+    StreakSectionTable(
+        title = "MOMENTUM",
+        subtitle = "Your current run and all-time activity",
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StreakArt(streakDays = streakDays, flameColor = flameColor)
+            Spacer(Modifier.width(14.dp))
+            StreakHeadline(streakDays, flameColor)
+        }
+        HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+        StreakTableValueRow(
+            icon = Icons.Filled.EmojiEvents,
+            label = "Best streak",
+            value = if (best == 1) "1 day" else "$best days",
+            tint = flameColor,
+        )
+        HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+        StreakTableValueRow(
+            icon = Icons.Filled.Quiz,
+            label = "Quizzes played",
+            value = "$totalQuizzes",
+            tint = flameColor,
+        )
+        HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+        StreakTableValueRow(
+            icon = if (playedToday) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
+            label = "Today",
+            value = if (playedToday) "Done" else "Not yet",
+            tint = if (playedToday) flameColor else NazoTextSecondary,
+        )
+        if (!playedToday) {
+            HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+            StreakTableNote(
+                icon = Icons.Filled.Info,
+                text = if (streakDays > 0) {
+                    "Play a quiz today to keep this streak moving."
+                } else {
+                    "Complete games to start a streak and earn protection."
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreakProtectionTable(
+    protectionTokens: Int,
+    protectionProgress: Int,
+    protectedYesterday: Boolean,
+) {
+    val inventoryFull = protectionTokens >= StreakProtection.MAX_TOKENS
+    val progress = if (inventoryFull) {
+        1f
+    } else {
+        protectionProgress.toFloat() / StreakProtection.GAMES_PER_TOKEN
+    }
+    StreakSectionTable(
+        title = "PROTECTION",
+        subtitle = "Shields automatically cover an eligible missed day",
+    ) {
+        StreakTableValueRow(
+            icon = Icons.Filled.Shield,
+            label = "Shields ready",
+            value = "$protectionTokens / ${StreakProtection.MAX_TOKENS}",
+            tint = NazoPrimary,
+        )
+        HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (inventoryFull) "INVENTORY" else "NEXT SHIELD",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoTextSecondary,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = if (inventoryFull) {
+                        "FULL"
+                    } else {
+                        "$protectionProgress/${StreakProtection.GAMES_PER_TOKEN} GAMES"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = progress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = NazoPrimary,
+                trackColor = NazoTextSecondary.copy(alpha = 0.12f),
+            )
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = if (inventoryFull) {
+                    "Shields are spent automatically when they are needed."
+                } else {
+                    "Complete games to earn the next shield."
+                },
+                color = NazoTextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        if (protectedYesterday) {
+            HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+            StreakTableNote(
+                icon = Icons.Filled.VerifiedUser,
+                text = "A shield protected your streak yesterday.",
+                emphasized = true,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StreakRoutineTable(
+    selectedRoutine: StreakRoutine,
+    progress: StreakRoutineProgress,
+    onRoutineChange: (StreakRoutine) -> Unit,
+) {
+    StreakSectionTable(
+        title = "ROUTINE",
+        subtitle = "Choose the active-day rhythm that fits your week",
+    ) {
+        Column(Modifier.selectableGroup()) {
+            StreakRoutine.entries.forEachIndexed { index, routine ->
+                StreakRoutineOption(
+                    routine = routine,
+                    selected = routine == selectedRoutine,
+                    progress = if (routine == selectedRoutine) progress else null,
+                    onClick = { onRoutineChange(routine) },
+                )
+                if (index != StreakRoutine.entries.lastIndex) {
+                    HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+                }
+            }
+        }
+        HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+        StreakTableNote(
+            icon = Icons.Filled.Info,
+            text = "Changing routine never erases your best streak or spends a shield.",
+        )
+    }
+}
+
+@Composable
+private fun StreakSectionTable(
+    title: String,
+    subtitle: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(NazoBackground, shape)
+            .border(1.dp, NazoTextSecondary.copy(alpha = 0.14f), shape),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(NazoSurfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+        }
+        HorizontalDivider(color = NazoTextSecondary.copy(alpha = 0.10f))
+        content()
+    }
+}
+
+@Composable
+private fun StreakTableValueRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+    tint: Color,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(11.dp))
+        Text(
+            text = label,
+            color = NazoTextSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            color = NazoTextPrimary,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun StreakTableNote(
+    icon: ImageVector,
+    text: String,
+    emphasized: Boolean = false,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (emphasized) NazoPrimary.copy(alpha = 0.07f) else Color.Transparent)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (emphasized) NazoPrimary else NazoTextSecondary,
+            modifier = Modifier.size(17.dp),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = text,
+            color = if (emphasized) NazoPrimary else NazoTextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
@@ -2155,22 +2503,19 @@ private fun StreakRoutineOption(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(if (selected) NazoPrimary.copy(alpha = 0.10f) else NazoBackground)
-            .border(
-                if (selected) 2.dp else 1.dp,
-                if (selected) NazoPrimary else NazoTextSecondary.copy(alpha = 0.10f),
-                shape,
+            .background(if (selected) NazoPrimary.copy(alpha = 0.09f) else Color.Transparent)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = {
+                    Haptics.soft(context)
+                    onClick()
+                },
             )
-            .clickable {
-                Haptics.soft(context)
-                onClick()
-            }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -2179,20 +2524,27 @@ private fun StreakRoutineOption(
             tint = if (selected) NazoPrimary else NazoTextSecondary,
             modifier = Modifier.size(20.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = routine.title,
                 style = MaterialTheme.typography.bodyMedium,
-                color = NazoTextPrimary,
+                color = if (selected) NazoPrimary else NazoTextPrimary,
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = progress?.let {
-                    "${it.completedDays}/${it.targetDays} active days · ${routine.description}"
-                } ?: routine.description,
+                text = routine.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = NazoTextSecondary,
+            )
+        }
+        if (progress != null) {
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "${progress.completedDays}/${progress.targetDays}",
+                style = MaterialTheme.typography.labelLarge,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
             )
         }
     }
@@ -2203,19 +2555,24 @@ private fun StreakRoutineOption(
  * three-sine flicker as the chip so the two clearly belong together.
  */
 @Composable
-private fun StreakArt(streakDays: Int, flameColor: Color, compact: Boolean) {
-    val outer = if (compact) 84.dp else 108.dp
-    val flame = if (compact) 40.dp else 54.dp
-    val glow = rememberInfiniteTransition(label = "streakArt")
-    val t by glow.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "streakArtPhase",
-    )
+private fun StreakArt(streakDays: Int, flameColor: Color) {
+    val outer = 84.dp
+    val flame = 40.dp
+    val reduceMotion = rememberSystemReduceMotion()
+    val t = if (reduceMotion || streakDays <= 0) {
+        0f
+    } else {
+        val glow = rememberInfiniteTransition(label = "streakArt")
+        glow.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "streakArtPhase",
+        ).value
+    }
     Box(
         modifier = Modifier.size(outer),
         contentAlignment = Alignment.Center,
@@ -2251,10 +2608,8 @@ private fun StreakArt(streakDays: Int, flameColor: Color, compact: Boolean) {
 }
 
 @Composable
-private fun StreakHeadline(streakDays: Int, flameColor: Color, centered: Boolean) {
-    Column(
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
+private fun StreakHeadline(streakDays: Int, flameColor: Color) {
+    Column(horizontalAlignment = Alignment.Start) {
         Text(
             text = if (streakDays > 0) "$streakDays" else "Shield",
             color = flameColor,
@@ -2269,118 +2624,6 @@ private fun StreakHeadline(streakDays: Int, flameColor: Color, centered: Boolean
             },
             color = NazoTextSecondary,
             style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-}
-
-@Composable
-private fun StreakFacts(
-    best: Int,
-    totalQuizzes: Int,
-    playedToday: Boolean,
-    streakDays: Int,
-    protectionTokens: Int,
-    protectionProgress: Int,
-    protectedYesterday: Boolean,
-    flameColor: Color,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        StreakFactRow(
-            icon = Icons.Filled.EmojiEvents,
-            label = "Best streak",
-            value = if (best == 1) "1 day" else "$best days",
-            tint = flameColor,
-        )
-        Spacer(Modifier.height(10.dp))
-        StreakFactRow(
-            icon = Icons.Filled.Quiz,
-            label = "Quizzes played",
-            value = "$totalQuizzes",
-            tint = flameColor,
-        )
-        Spacer(Modifier.height(10.dp))
-        StreakFactRow(
-            icon = Icons.Filled.Shield,
-            label = "Streak shields",
-            value = "$protectionTokens / ${StreakProtection.MAX_TOKENS}",
-            tint = NazoPrimary,
-        )
-        Spacer(Modifier.height(7.dp))
-        LinearProgressIndicator(
-            progress = if (protectionTokens >= StreakProtection.MAX_TOKENS) {
-                1f
-            } else {
-                protectionProgress.toFloat() / StreakProtection.GAMES_PER_TOKEN
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(50)),
-            color = NazoPrimary,
-            trackColor = NazoTextSecondary.copy(alpha = 0.12f),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (protectionTokens >= StreakProtection.MAX_TOKENS) {
-                "Inventory full · shields are spent automatically when needed."
-            } else {
-                "$protectionProgress/${StreakProtection.GAMES_PER_TOKEN} completed games toward the next shield"
-            },
-            color = NazoTextSecondary,
-            style = MaterialTheme.typography.labelSmall,
-        )
-        if (protectedYesterday) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "A shield protected your streak yesterday.",
-                color = NazoPrimary,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        StreakFactRow(
-            icon = if (playedToday) Icons.Filled.CheckCircle else Icons.Filled.Schedule,
-            label = "Today",
-            value = if (playedToday) "Done" else "Not yet",
-            tint = if (playedToday) flameColor else NazoTextSecondary,
-        )
-        if (!playedToday) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = if (streakDays > 0) {
-                    "Play a quiz today to keep the streak alive."
-                } else {
-                    "Complete games to earn protection for your next streak."
-                },
-                color = NazoTextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun StreakFactRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    tint: Color,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = label,
-            color = NazoTextSecondary,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            color = NazoTextPrimary,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
         )
     }
 }
@@ -3089,11 +3332,17 @@ private fun CompactTopicField(
     }
     val retainedMessage = retainedValidationMessage(validationMessage)
     var focused by remember { mutableStateOf(false) }
+    val animatedTopic = rememberAnimatedTopicEntry(
+        topic = topic,
+        reduceMotion = reduceMotion,
+        onTopicChange = onTopicChange,
+        onSelectionComplete = { focusManager.clearFocus() },
+    )
     val fieldShape = RoundedCornerShape(17.dp)
     Column {
         BasicTextField(
-            value = topic,
-            onValueChange = onTopicChange,
+            value = animatedTopic.value,
+            onValueChange = animatedTopic.onManualChange,
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Words,
@@ -3163,7 +3412,7 @@ private fun CompactTopicField(
                             letterSpacing = 0.6.sp,
                         )
                         Box {
-                            if (topic.isEmpty()) {
+                            if (animatedTopic.value.text.isEmpty()) {
                                 Text(
                                     text = "Anime, character, arc, or mixed",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -3174,9 +3423,11 @@ private fun CompactTopicField(
                             innerField()
                         }
                     }
-                    if (topic.isNotEmpty()) {
+                    if (animatedTopic.value.text.isNotEmpty()) {
                         IconButton(
-                            onClick = { onTopicChange("") },
+                            onClick = {
+                                animatedTopic.onManualChange(topicSelectionFieldValue(""))
+                            },
                             modifier = Modifier.size(42.dp),
                         ) {
                             Icon(
@@ -3190,13 +3441,36 @@ private fun CompactTopicField(
                 }
             },
         )
-        if (recentTopics.isNotEmpty()) {
-            Spacer(Modifier.height(5.dp))
-            RecentTopicsRow(
-                topics = recentTopics,
-                selectedTopic = topic,
-                onTopicSelected = onTopicChange,
-            )
+        AnimatedVisibility(
+            visible = focusedHomeRecentTopicsVisible(recentTopics, focused),
+            enter = if (reduceMotion) {
+                fadeIn(tween(1))
+            } else {
+                fadeIn(tween(150, easing = FastOutSlowInEasing)) +
+                    expandVertically(
+                        expandFrom = Alignment.Top,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    )
+            },
+            exit = if (reduceMotion) {
+                fadeOut(tween(1))
+            } else {
+                fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(
+                        shrinkTowards = Alignment.Top,
+                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                    )
+            },
+            label = "focusedHomeRecentTopics",
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(5.dp))
+                RecentTopicsRow(
+                    topics = recentTopics,
+                    selectedTopic = animatedTopic.selectedTopic,
+                    onTopicSelected = animatedTopic.onSelection,
+                )
+            }
         }
         AnimatedVisibility(
             visible = validationMessage != null,
@@ -3252,10 +3526,7 @@ private fun CompactTopicField(
                 suggestions.take(6).forEach { suggestion ->
                     TopicSuggestionChip(
                         suggestion = suggestion,
-                        onClick = {
-                            onTopicChange(suggestion)
-                            focusManager.clearFocus()
-                        },
+                        onClick = { animatedTopic.onSelection(suggestion) },
                     )
                 }
             }
@@ -3426,6 +3697,12 @@ private fun TopicInputCard(
     val reduceMotion = rememberSystemReduceMotion()
     val allSuggestions = remember { LocalQuestionBank.suggestions() }
     var focused by remember { mutableStateOf(false) }
+    val animatedTopic = rememberAnimatedTopicEntry(
+        topic = topic,
+        reduceMotion = reduceMotion,
+        onTopicChange = onTopicChange,
+        onSelectionComplete = { focusManager.clearFocus() },
+    )
     val suggestions = remember(topic, allSuggestions) {
         homeTopicSuggestions(topic, allSuggestions)
     }
@@ -3516,8 +3793,8 @@ private fun TopicInputCard(
         Spacer(Modifier.height(13.dp))
 
         BasicTextField(
-            value = topic,
-            onValueChange = onTopicChange,
+            value = animatedTopic.value,
+            onValueChange = animatedTopic.onManualChange,
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Words,
@@ -3563,7 +3840,7 @@ private fun TopicInputCard(
                     )
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f)) {
-                        if (topic.isEmpty()) {
+                        if (animatedTopic.value.text.isEmpty()) {
                             Text(
                                 text = "Anime, character, arc, or theme",
                                 style = MaterialTheme.typography.bodyLarge,
@@ -3573,7 +3850,7 @@ private fun TopicInputCard(
                         }
                         innerTextField()
                     }
-                    if (topic.isNotEmpty()) {
+                    if (animatedTopic.value.text.isNotEmpty()) {
                         Spacer(Modifier.width(6.dp))
                         val clearInteraction = remember { MutableInteractionSource() }
                         val clearShape = rememberNazoPillCornerMorphShape(
@@ -3589,7 +3866,9 @@ private fun TopicInputCard(
                                     interactionSource = clearInteraction,
                                     indication = LocalIndication.current,
                                     role = Role.Button,
-                                ) { onTopicChange("") },
+                                ) {
+                                    animatedTopic.onManualChange(topicSelectionFieldValue(""))
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -3608,8 +3887,8 @@ private fun TopicInputCard(
             Spacer(Modifier.height(5.dp))
             RecentTopicsRow(
                 topics = recentTopics,
-                selectedTopic = topic,
-                onTopicSelected = onTopicChange,
+                selectedTopic = animatedTopic.selectedTopic,
+                onTopicSelected = animatedTopic.onSelection,
                 onDarkSurface = true,
             )
         }
@@ -3722,10 +4001,7 @@ private fun TopicInputCard(
                         TopicSuggestionChip(
                             suggestion = suggestion,
                             onDarkSurface = true,
-                            onClick = {
-                                onTopicChange(suggestion)
-                                focusManager.clearFocus()
-                            },
+                            onClick = { animatedTopic.onSelection(suggestion) },
                         )
                     }
                 }
@@ -3873,19 +4149,21 @@ private fun RecentTopicChip(
         pressedCornerPercent = 30f,
     )
     val background = when {
-        onDarkSurface && selected -> NazoOnDarkCard.copy(alpha = 0.20f)
+        onDarkSurface && selected -> NazoPrimary.copy(alpha = 0.20f)
         onDarkSurface -> NazoOnDarkCard.copy(alpha = 0.08f)
         selected -> NazoPrimary.copy(alpha = 0.20f)
         else -> NazoSurfaceVariant
     }
     val border = when {
-        onDarkSurface && selected -> NazoOnDarkCard.copy(alpha = 0.36f)
+        onDarkSurface && selected -> NazoPrimary.copy(alpha = 0.56f)
         onDarkSurface -> NazoOnDarkCard.copy(alpha = 0.15f)
         selected -> NazoPrimary.copy(alpha = 0.46f)
         else -> NazoTextSecondary.copy(alpha = 0.12f)
     }
-    val foreground = if (onDarkSurface) NazoOnDarkCard else {
-        if (selected) NazoPrimary else NazoTextPrimary
+    val foreground = when {
+        selected -> NazoPrimary
+        onDarkSurface -> NazoOnDarkCard
+        else -> NazoTextPrimary
     }
     Box(
         modifier = Modifier
@@ -3920,15 +4198,6 @@ private fun RecentTopicChip(
                 .padding(horizontal = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = foreground,
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-            }
             Text(
                 text = topic,
                 style = MaterialTheme.typography.labelMedium,
@@ -4657,6 +4926,7 @@ private fun PersonalizedHomeFocusCard(
     dailyCompleted: Boolean,
     dailyScore: Int,
     dailyBonus: Int,
+    dailyChallengeCode: String?,
     enabled: Boolean,
     motionAllowed: Boolean,
     onPrimaryClick: () -> Unit,
@@ -4787,53 +5057,89 @@ private fun PersonalizedHomeFocusCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val metaLines = personalizedFocusMetaLines(
+                        action = recommendation.action,
+                        dailyChallengeCode = dailyChallengeCode,
+                        difficulty = recommendation.difficulty,
+                        questionCount = recommendation.questionCount,
+                    )
                     Surface(
-                        shape = RoundedCornerShape(50.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = accent.copy(alpha = 0.12f),
                     ) {
-                        Text(
-                            text = when (recommendation.action) {
-                                HomeFocusAction.Daily -> "WARM-UP → CLIMB → SUMMIT"
-                                HomeFocusAction.Practice -> "OFFLINE PRACTICE"
-                                HomeFocusAction.TopicQuiz ->
-                                    "${recommendation.difficulty.uppercase()} · ${recommendation.questionCount} Q"
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = accent,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    if (recommendation.action != HomeFocusAction.Daily) {
-                        if (dailyCompleted) {
-                            DailyCompletedBadge(
-                                score = dailyScore,
-                                bonus = dailyBonus,
-                            )
-                        } else {
-                            val dailyInteraction = remember { MutableInteractionSource() }
-                            Surface(
-                                shape = RoundedCornerShape(50.dp),
-                                color = NazoPrimary.copy(alpha = 0.12f),
-                                modifier = Modifier.clickable(
-                                    enabled = enabled,
-                                    interactionSource = dailyInteraction,
-                                    indication = LocalIndication.current,
-                                ) {
-                                    Haptics.light(context)
-                                    onDailyClick()
-                                },
-                            ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            metaLines.forEach { line ->
                                 Text(
-                                    text = "Daily ready",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    text = line,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = NazoPrimary,
+                                    color = accent,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
+                    }
+                    if (recommendation.action != HomeFocusAction.Daily) {
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            if (dailyCompleted) {
+                                DailyCompletedBadge(
+                                    score = dailyScore,
+                                    bonus = dailyBonus,
+                                    challengeCode = dailyChallengeCode,
+                                    motionAllowed = motionAllowed,
+                                    modifier = Modifier
+                                        .widthIn(max = 232.dp)
+                                        .fillMaxWidth(),
+                                )
+                            } else {
+                                val dailyInteraction = remember { MutableInteractionSource() }
+                                Surface(
+                                    shape = RoundedCornerShape(50.dp),
+                                    color = NazoPrimary.copy(alpha = 0.12f),
+                                    modifier = Modifier.clickable(
+                                        enabled = enabled,
+                                        interactionSource = dailyInteraction,
+                                        indication = LocalIndication.current,
+                                    ) {
+                                        Haptics.light(context)
+                                        onDailyClick()
+                                    },
+                                ) {
+                                    Text(
+                                        text = dailyChallengeCode?.let { "Set $it" } ?: "Daily ready",
+                                        modifier = Modifier
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .then(
+                                                if (motionAllowed) {
+                                                    Modifier.basicMarquee(repeatDelayMillis = 1_200)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = NazoPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = if (motionAllowed) {
+                                            TextOverflow.Clip
+                                        } else {
+                                            TextOverflow.Ellipsis
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -4841,22 +5147,68 @@ private fun PersonalizedHomeFocusCard(
     }
 }
 
+internal fun personalizedFocusMetaLines(
+    action: HomeFocusAction,
+    dailyChallengeCode: String?,
+    difficulty: String,
+    questionCount: Int,
+): List<String> = when (action) {
+    HomeFocusAction.Daily -> listOf(
+        dailyChallengeCode?.let { "SET $it · 3 STAGES" } ?: "WARM-UP → CLIMB → SUMMIT"
+    )
+    HomeFocusAction.Practice -> listOf("OFFLINE", "PRACTICE")
+    HomeFocusAction.TopicQuiz -> listOf("${difficulty.uppercase()} · $questionCount Q")
+}
+
+internal const val DAILY_COMPLETED_DETAIL_MAX_LINES = 1
+
+internal fun dailyCompletedChallengeLabel(challengeCode: String?): String? =
+    challengeCode?.trim()?.takeIf(String::isNotEmpty)?.let { "SET $it" }
+
+internal fun dailyCompletedDetailLabel(
+    score: Int,
+    total: Int,
+    bonus: Int,
+    challengeCode: String?,
+): String = buildList {
+    add("$score/${total.coerceAtLeast(0)}")
+    if (bonus > 0) add("+$bonus XP")
+    dailyCompletedChallengeLabel(challengeCode)?.let(::add)
+}.joinToString(" · ")
+
 @Composable
-private fun DailyCompletedBadge(score: Int, bonus: Int) {
+private fun DailyCompletedBadge(
+    score: Int,
+    bonus: Int,
+    challengeCode: String?,
+    motionAllowed: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val copy = contextualEmptyStateCopy(
         state = ContextualEmptyState.DailyComplete,
         dailyScore = score,
         dailyTotal = DailyChallenge.QUESTION_COUNT,
         dailyBonus = bonus,
     )
+    val detailLabel = dailyCompletedDetailLabel(
+        score = score,
+        total = DailyChallenge.QUESTION_COUNT,
+        bonus = bonus,
+        challengeCode = challengeCode,
+    )
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier = Modifier
+        modifier = modifier
+            // The parent gives this badge the row's remaining lane. Its two
+            // text lines stay fixed while only the overflowing detail travels.
             .clip(shape)
             .background(NazoSuccess.copy(alpha = 0.11f), shape)
             .border(1.dp, NazoSuccess.copy(alpha = 0.24f), shape)
             .clearAndSetSemantics {
-                contentDescription = "${copy.title}. ${copy.supporting}"
+                contentDescription = buildString {
+                    append("${copy.title}. ${copy.supporting}")
+                    challengeCode?.let { append(". Challenge set $it.") }
+                }
             }
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -4864,25 +5216,37 @@ private fun DailyCompletedBadge(score: Int, bonus: Int) {
         ContextualEmptyStateArtwork(
             state = ContextualEmptyState.DailyComplete,
             accent = NazoSuccess,
-            modifier = Modifier.size(width = 38.dp, height = 30.dp),
+            modifier = Modifier.size(width = 34.dp, height = 28.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "DAILY CLEARED",
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoSuccess,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 0.45.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = buildString {
-                    append("$score/${DailyChallenge.QUESTION_COUNT}")
-                    if (bonus > 0) append(" · +$bonus XP")
-                },
+                text = detailLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = NazoTextPrimary,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = DAILY_COMPLETED_DETAIL_MAX_LINES,
+                softWrap = false,
+                overflow = if (motionAllowed) TextOverflow.Clip else TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (motionAllowed) {
+                            Modifier.basicMarquee(repeatDelayMillis = 1_200)
+                        } else {
+                            Modifier
+                        }
+                    ),
             )
         }
     }

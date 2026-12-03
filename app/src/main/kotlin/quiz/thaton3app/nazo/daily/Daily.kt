@@ -52,22 +52,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import quiz.thaton3app.nazo.data.LocalQuestionBank
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoSuccess
 import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
-import kotlin.random.Random
 
 /**
  * Daily Challenge (Phase 5): one date-seeded 5-question run per day, drawn
- * entirely from the LOCAL question bank so it works fully offline. The seed
- * is the epoch day, so everyone (and every retry of the composable) gets the
- * same puzzle for the same date. Completing it feeds the normal stats/streak
+ * entirely from the LOCAL question bank so it works fully offline. A versioned
+ * epoch-day contract gives everyone with a matching challenge code the exact
+ * same deck and option order. Completing it feeds the normal stats/streak
  * pipeline (it runs through the regular quiz flow) and pays bonus XP on top.
  */
 object DailyChallenge {
@@ -84,34 +83,20 @@ object DailyChallenge {
 
     fun questionsForToday(): List<Question> = questionsFor(todayEpochDay())
 
+    /** Compact identifier for comparing today's exact deck in reports or screenshots. */
+    fun challengeCodeForToday(): String = challengeCodeFor(todayEpochDay())
+
+    fun challengeCodeFor(epochDay: Long): String =
+        SeededChallengeSets.daily(epochDay).code
+
     /**
-     * Deterministic selection from the local bank. The pool is the bank's
-     * stable, unshuffled order (LocalQuestionBank.stablePool) — no unseeded
-     * shuffle stands anywhere in this pipeline — and the epoch-day seed drives
-     * BOTH the pick (a difficulty ramp of 2 Easy, 2 Medium, 1 Hard/Otaku
-     * Master, topped up from the whole bank when a pool runs short) and each
-     * question's option order. Repeated calls for the same day therefore return
-     * the identical five questions in the identical order with the identical
-     * options, across restarts. The day boundary is QuizStats.localEpochDay.
+     * Versioned deterministic selection from the local bank. Stable identities,
+     * calendar period, algorithm version, question order, and option order all
+     * participate in the generated challenge code. The same code therefore
+     * means the same exact ladder on every supported device.
      */
-    fun questionsFor(epochDay: Long): List<Question> {
-        val all = LocalQuestionBank.stablePool()
-        val rng = Random(epochDay * 31 + 7)
-        val picked = mutableListOf<Question>()
-        fun pickFrom(pool: List<Question>, n: Int) {
-            val remaining = pool.filter { p -> picked.none { it.identity == p.identity } }
-            picked += remaining.shuffled(rng).take(n)
-        }
-        fun pool(stage: DailyLadderStage) =
-            all.filter { question -> stage.acceptsDifficulty(question.difficulty) }
-        DailyLadder.stages.forEach { stage ->
-            pickFrom(pool(stage), stage.questionCount)
-        }
-        if (picked.size < QUESTION_COUNT) pickFrom(all, QUESTION_COUNT - picked.size)
-        return picked.mapIndexed { i, q ->
-            q.copy(options = q.options.shuffled(Random(epochDay * 131 + i)))
-        }
-    }
+    fun questionsFor(epochDay: Long): List<Question> =
+        SeededChallengeSets.daily(epochDay).questions
 }
 
 /**
@@ -135,6 +120,9 @@ class DailyStore internal constructor(
 
     fun lastBonus(): Int = prefs.getInt("last_bonus", 0)
 
+    fun lastChallengeCode(): String? = prefs.getString(LAST_CHALLENGE_CODE_KEY, null)
+        ?.takeIf { it.isNotBlank() && it.length <= 80 }
+
     fun completedCount(): Int = prefs.getInt("completed_count", 0)
 
     fun totalBonusXp(): Int = prefs.getInt("bonus_xp_total", 0)
@@ -147,6 +135,7 @@ class DailyStore internal constructor(
         epochDay = DailyChallenge.todayEpochDay(),
         correct = correct,
         total = total,
+        challengeCode = DailyChallenge.challengeCodeForToday(),
     )
 
     /** Daily reward and event acknowledgement are committed together for replay safety. */
@@ -156,9 +145,11 @@ class DailyStore internal constructor(
         correct: Int,
         total: Int,
         eventId: String? = null,
+        challengeCode: String = DailyChallenge.challengeCodeFor(epochDay),
     ): Int {
         require(epochDay >= 0L)
         require(total > 0 && correct in 0..total)
+        require(challengeCode.isNotBlank() && challengeCode.length <= 80)
         val applied = appliedEventIds()
         if (eventId != null && eventId in applied) return 0
         val lastDay = prefs.getLong("last_day", -1L)
@@ -183,6 +174,7 @@ class DailyStore internal constructor(
                     .putInt("last_score", correct)
                     .putInt("last_total", total)
                     .putInt("last_bonus", bonus)
+                    .putString(LAST_CHALLENGE_CODE_KEY, challengeCode)
             }
         }
         if (eventId == null) {
@@ -217,6 +209,7 @@ class DailyStore internal constructor(
     }.getOrDefault(listOfNotNull(lastDay.takeIf { it >= 0L }))
 
     private companion object {
+        const val LAST_CHALLENGE_CODE_KEY = "last_challenge_code"
         const val APPLIED_EVENTS_KEY = "applied_gameplay_events_v1"
         const val REWARDED_DAYS_KEY = "rewarded_epoch_days_v1"
         const val MAX_APPLIED_EVENTS = 128
@@ -239,6 +232,7 @@ fun DailyChallengeCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val indication = LocalIndication.current
+    val challengeCode = remember { DailyChallenge.challengeCodeForToday() }
     val shape = rememberNazoRoundedCornerMorphShape(
         interactionSource = interactionSource,
         restingCorner = 20.dp,
@@ -246,16 +240,21 @@ fun DailyChallengeCard(
         enabled = !completed,
     )
     // Gentle heartbeat on the bolt while today's ladder is waiting.
-    val pulse = rememberInfiniteTransition(label = "dailyPulse")
-    val iconScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (completed) 1f else 1.12f,
-        animationSpec = infiniteRepeatable(
-            tween(900, easing = FastOutSlowInEasing),
-            RepeatMode.Reverse,
-        ),
-        label = "dailyPulseScale",
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val iconScale = if (reduceMotion || completed) {
+        1f
+    } else {
+        val pulse = rememberInfiniteTransition(label = "dailyPulse")
+        pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                tween(900, easing = FastOutSlowInEasing),
+                RepeatMode.Reverse,
+            ),
+            label = "dailyPulseScale",
+        ).value
+    }
 
     Column(
         modifier = modifier
@@ -275,7 +274,7 @@ fun DailyChallengeCard(
                 onClick = onPlay,
             )
             .padding(16.dp)
-            .animateContentSize(tween(260)),
+            .animateContentSize(tween(if (reduceMotion) 0 else 260)),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -324,9 +323,9 @@ fun DailyChallengeCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = if (completed) {
-                        "All 3 stages complete · new ladder tomorrow"
+                        "Set $challengeCode · new ladder tomorrow"
                     } else {
-                        "Easy to hard · works fully offline"
+                        "Set $challengeCode · matching codes share one ladder"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = NazoTextSecondary,
@@ -421,7 +420,10 @@ internal fun DailyLadderRail(
 
 /** A definitive end-cap used by Daily Results after all five questions. */
 @Composable
-fun DailyLadderClearCard(modifier: Modifier = Modifier) {
+fun DailyLadderClearCard(
+    challengeCode: String? = null,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -468,7 +470,8 @@ fun DailyLadderClearCard(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "A fresh ladder opens tomorrow.",
+            text = challengeCode?.let { "Set $it · a fresh ladder opens tomorrow." }
+                ?: "A fresh ladder opens tomorrow.",
             style = MaterialTheme.typography.bodySmall,
             color = NazoTextSecondary,
             modifier = Modifier.align(Alignment.End),

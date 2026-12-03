@@ -16,6 +16,7 @@ import quiz.thaton3app.nazo.daily.DailyChallenge
 import quiz.thaton3app.nazo.daily.DailyStore
 import quiz.thaton3app.nazo.data.settings.QuizStatsStore
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
+import quiz.thaton3app.nazo.ui.theme.decodeCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
 
 /**
@@ -128,7 +129,14 @@ class NazoWidgetProvider : AppWidgetProvider() {
             // also just keeps that default.
             runCatching {
                 val prefs = ThemePreferences(context)
-                val accent = resolveAccent(prefs.accent, isDarkMode(context, prefs)).primary
+                val accent = resolveAccent(
+                    id = prefs.accent,
+                    dark = isDarkMode(context, prefs),
+                    customPalette = decodeCustomPaletteSet(
+                        light = prefs.customLightPalette,
+                        dark = prefs.customDarkPalette,
+                    ),
+                ).primary
                 views.setTextColor(R.id.widget_title, accent.toArgb())
             }
             val streak = stats.currentStreakDays
@@ -189,6 +197,10 @@ class NazoWidgetProvider : AppWidgetProvider() {
                     style = prefs.backgroundStyle,
                     accentId = prefs.accent,
                     dark = isDarkMode(context, prefs),
+                    customPalette = decodeCustomPaletteSet(
+                        light = prefs.customLightPalette,
+                        dark = prefs.customDarkPalette,
+                    ),
                     widthDp = widthDp,
                     heightDp = heightDp,
                 ) ?: return@runCatching

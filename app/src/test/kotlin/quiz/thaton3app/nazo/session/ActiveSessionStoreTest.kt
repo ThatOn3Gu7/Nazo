@@ -1,5 +1,6 @@
 package quiz.thaton3app.nazo.session
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,6 +18,7 @@ import quiz.thaton3app.nazo.data.ConfidenceResponse
 import quiz.thaton3app.nazo.data.Question
 import quiz.thaton3app.nazo.data.ReverseQuiz
 import quiz.thaton3app.nazo.data.settings.FakeSharedPreferences
+import quiz.thaton3app.nazo.daily.SeededChallengeSets
 import quiz.thaton3app.nazo.modes.guessing_game.GuessPayload
 import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
 import quiz.thaton3app.nazo.records.RivalGhostSetup
@@ -74,20 +76,35 @@ class ActiveSessionStoreTest {
         assertEquals(listOf("A2", "B2", "C2", "D2"), restored.questions[1].options)
         assertEquals("B2", restored.pendingAnswer)
         assertTrue(restored.aiGenerated)
-        assertEquals(
-            10_345L,
-            ActiveSessionStore.remainingAfterRestore(
+        assertEquals(GameplayTimerPhase.FROZEN, restored.questionTimerPhase)
+        val restoredTimer = GameplayTimerState.restore(
+            saved = SavedGameplayTimer(
+                restored.questionTimerPhase,
                 restored.questionRemainingMs,
-                restored.savedAtEpochMs,
-                now + 2_000L,
             ),
+            savedAtEpochMs = restored.savedAtEpochMs,
+            nowEpochMs = now + 2_000L,
+            nowElapsedMs = 10L,
         )
+        assertEquals(12_345L, restoredTimer.remainingAt(10L))
     }
 
     @Test
-    fun dailyRoundTripPreservesTheRunDayAcrossMidnightRestoration() {
+    fun dailyRoundTripPreservesTheRunDayAndExactCodeAcrossMidnightRestoration() {
         val day = 23_456L
-        val original = quiz().copy(daily = true, dailyEpochDay = day, aiGenerated = false)
+        val questions = quiz().questions
+        val challengeCode = SeededChallengeSets.exactDailyCode(
+            epochDay = day,
+            questions = questions,
+            algorithmVersion = SeededChallengeSets.ALGORITHM_VERSION,
+        )
+        val original = quiz().copy(
+            questions = questions,
+            daily = true,
+            dailyEpochDay = day,
+            dailyChallengeCode = challengeCode,
+            aiGenerated = false,
+        )
         val store = ActiveSessionStore(FakeSharedPreferences()) { now + 2_000L }
 
         store.save(original)
@@ -95,6 +112,39 @@ class ActiveSessionStoreTest {
         val restored = store.load() as ActiveQuizSession
         assertTrue(restored.daily)
         assertEquals(day, restored.dailyEpochDay)
+        assertEquals(challengeCode, restored.dailyChallengeCode)
+    }
+
+    @Test
+    fun versionEightDailySnapshotGetsAnExactLegacyDeckCode() {
+        val day = 23_456L
+        val questions = quiz().questions
+        val modern = quiz().copy(
+            questions = questions,
+            daily = true,
+            dailyEpochDay = day,
+            dailyChallengeCode = SeededChallengeSets.exactDailyCode(
+                epochDay = day,
+                questions = questions,
+                algorithmVersion = SeededChallengeSets.ALGORITHM_VERSION,
+            ),
+            aiGenerated = false,
+        )
+        val legacyJson = JSONObject(ActiveSessionJson.encode(modern)).apply {
+            put("version", 8)
+            remove("dailyChallengeCode")
+        }
+
+        val restored = ActiveSessionJson.decode(legacyJson.toString()) as ActiveQuizSession
+
+        assertTrue(checkNotNull(restored.dailyChallengeCode).startsWith("D0-"))
+        assertTrue(
+            SeededChallengeSets.isExactDailyCode(
+                code = checkNotNull(restored.dailyChallengeCode),
+                epochDay = day,
+                questions = restored.questions,
+            )
+        )
     }
 
     @Test
@@ -176,6 +226,7 @@ class ActiveSessionStoreTest {
             ),
             confidenceHintsRemaining = 0,
             confidenceCurrentHintUsed = true,
+            questionTimerPhase = GameplayTimerPhase.RUNNING,
         )
         val store = ActiveSessionStore(FakeSharedPreferences()) { now }
 
@@ -244,7 +295,7 @@ class ActiveSessionStoreTest {
     fun versionFiveSnapshotDefaultsAllConfidenceStateOff() {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(quiz())
-            .replace("\"version\":7", "\"version\":5")
+            .replace("\"version\":9", "\"version\":5")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -265,6 +316,7 @@ class ActiveSessionStoreTest {
                 ConfidenceResponse(ConfidenceRating.CERTAIN, assisted = false)
             ),
             confidencePendingAssisted = true,
+            questionTimerPhase = GameplayTimerPhase.RUNNING,
         )
 
         try {
@@ -323,7 +375,7 @@ class ActiveSessionStoreTest {
     fun versionFourSnapshotDefaultsChallengePackIdentityOff() {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(quiz())
-            .replace("\"version\":7", "\"version\":4")
+            .replace("\"version\":9", "\"version\":4")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -336,7 +388,7 @@ class ActiveSessionStoreTest {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(
             quiz().copy(rivalSetup = RivalGhostSetup("Naruto", "Hard", 3))
-        ).replace("\"version\":7", "\"version\":3")
+        ).replace("\"version\":9", "\"version\":3")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -360,7 +412,7 @@ class ActiveSessionStoreTest {
                 adaptiveState = adaptive,
                 bossEnabled = true,
             )
-        ).replace("\"version\":7", "\"version\":2")
+        ).replace("\"version\":9", "\"version\":2")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -373,7 +425,7 @@ class ActiveSessionStoreTest {
     fun versionOneQuizSnapshotStillRestoresWithoutAdaptiveOrBossState() {
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(quiz().copy(bossEnabled = true))
-            .replace("\"version\":7", "\"version\":1")
+            .replace("\"version\":9", "\"version\":1")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
@@ -482,12 +534,130 @@ class ActiveSessionStoreTest {
         )
         val prefs = FakeSharedPreferences()
         val legacy = ActiveSessionJson.encode(modern)
-            .replace("\"version\":7", "\"version\":6")
+            .replace("\"version\":9", "\"version\":6")
         prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
 
         val restored = ActiveSessionStore(prefs) { now }.load() as ActiveGuessSession
 
         assertEquals("legacy-guess-$now", restored.sessionId)
+    }
+
+    @Test
+    fun schemaEightRoundTripsPausedAndZeroValuedTerminalTimers() {
+        val paused = quiz().copy(
+            pendingAnswer = null,
+            questionRemainingMs = 7_500L,
+            questionTimerPhase = GameplayTimerPhase.PAUSED,
+        )
+        val frozenAtZero = quiz().copy(
+            questionRemainingMs = 0L,
+            questionTimerPhase = GameplayTimerPhase.FROZEN,
+        )
+        val expired = quiz().copy(
+            pendingAnswer = null,
+            questionRemainingMs = 0L,
+            questionTimerPhase = GameplayTimerPhase.EXPIRED,
+        )
+
+        listOf(paused, frozenAtZero, expired).forEach { original ->
+            val store = ActiveSessionStore(FakeSharedPreferences()) { now }
+            store.save(original)
+            assertEquals(original, store.load())
+        }
+    }
+
+    @Test
+    fun versionSevenSnapshotsInferTimerPhasesFromLegacyFields() {
+        val running = quiz().copy(
+            pendingAnswer = null,
+            questionTimerPhase = GameplayTimerPhase.RUNNING,
+        )
+        val prefs = FakeSharedPreferences()
+        val legacy = ActiveSessionJson.encode(running)
+            .replace("\"version\":9", "\"version\":7")
+        prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
+
+        val restored = ActiveSessionStore(prefs) { now }.load() as ActiveQuizSession
+
+        assertEquals(GameplayTimerPhase.RUNNING, restored.questionTimerPhase)
+        assertEquals(GameplayTimerPhase.NOT_STARTED, restored.blitzTimerPhase)
+    }
+
+    @Test
+    fun versionSevenGuessSnapshotInfersExpiredStartedTimerAtZero() {
+        val payload = GuessPayload(
+            targetEntity = "Satoru Gojo",
+            aliases = listOf("Gojo"),
+            imageQuery = "Satoru Gojo Jujutsu Kaisen",
+            easyMediumOptions = listOf("Satoru Gojo", "Yuji", "Megumi", "Nobara"),
+            hardAutocompletePool = listOf("Satoru Gojo", "Yuji", "Megumi", "Nobara"),
+        )
+        val modern = ActiveGuessSession(
+            savedAtEpochMs = now,
+            topic = "Jujutsu Kaisen",
+            difficulty = "Medium",
+            totalRounds = 3,
+            round = 1,
+            score = 0,
+            results = emptyList(),
+            roundResult = null,
+            phase = SavedGuessPhase.Playing(payload, null),
+            roundTimerStarted = true,
+            roundRemainingMs = 0L,
+            roundTimerPhase = GameplayTimerPhase.EXPIRED,
+        )
+        val prefs = FakeSharedPreferences()
+        val legacy = ActiveSessionJson.encode(modern)
+            .replace("\"version\":9", "\"version\":7")
+        prefs.edit().putString(ActiveSessionStore.KEY, legacy).commit()
+
+        val restored = ActiveSessionStore(prefs) { now }.load() as ActiveGuessSession
+
+        assertEquals(GameplayTimerPhase.EXPIRED, restored.roundTimerPhase)
+    }
+
+    @Test
+    fun schemaEightRejectsUnknownTimerPhases() {
+        val malformed = ActiveSessionJson.encode(quiz()).replace(
+            "\"questionTimerPhase\":\"FROZEN\"",
+            "\"questionTimerPhase\":\"BROKEN\"",
+        )
+
+        try {
+            ActiveSessionJson.decode(malformed)
+            fail("unknown timer phase should be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Enum decoding is intentionally strict.
+        }
+    }
+
+    @Test
+    fun timerPhaseValueInvariantsRejectImpossibleSnapshots() {
+        val invalid = listOf(
+            quiz().copy(
+                pendingAnswer = null,
+                questionRemainingMs = 0L,
+                questionTimerPhase = GameplayTimerPhase.RUNNING,
+            ),
+            quiz().copy(
+                pendingAnswer = null,
+                questionRemainingMs = 1L,
+                questionTimerPhase = GameplayTimerPhase.EXPIRED,
+            ),
+            quiz().copy(
+                blitzRemainingMs = 1L,
+                blitzTimerPhase = GameplayTimerPhase.RUNNING,
+            ),
+        )
+
+        invalid.forEach { snapshot ->
+            try {
+                ActiveSessionJson.encode(snapshot)
+                fail("impossible timer snapshot should be rejected")
+            } catch (_: IllegalArgumentException) {
+                // Phase/value and mode ownership are validated together.
+            }
+        }
     }
 
     @Test

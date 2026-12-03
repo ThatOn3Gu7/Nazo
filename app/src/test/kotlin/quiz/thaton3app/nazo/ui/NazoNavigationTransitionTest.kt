@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.ui.components.NazoTab
 
 /** Lifecycle policy contracts for Profile inside the root AnimatedContent. */
 class NazoNavigationTransitionTest {
@@ -101,6 +102,42 @@ class NazoNavigationTransitionTest {
         assertTrue(
             screenNavigationDurationMs(reduceMotion = true) <
                 screenNavigationDurationMs(reduceMotion = false)
+        )
+    }
+
+    @Test
+    fun navigationChromeHidesForPortraitDetailsButRetainsItsSettingsSelection() {
+        assertEquals(
+            NazoNavigationChromeTarget(selectedTab = NazoTab.Home, visible = true),
+            nazoNavigationChromeTarget(
+                screen = Screen.Home,
+                landscape = false,
+                showOnboarding = false,
+            ),
+        )
+        assertEquals(
+            NazoNavigationChromeTarget(selectedTab = NazoTab.Settings, visible = false),
+            nazoNavigationChromeTarget(
+                screen = Screen.Appearance,
+                landscape = false,
+                showOnboarding = false,
+            ),
+        )
+        assertEquals(
+            NazoNavigationChromeTarget(selectedTab = NazoTab.Settings, visible = true),
+            nazoNavigationChromeTarget(
+                screen = Screen.Appearance,
+                landscape = true,
+                showOnboarding = false,
+            ),
+        )
+        assertEquals(
+            NazoNavigationChromeTarget(selectedTab = NazoTab.Home, visible = false),
+            nazoNavigationChromeTarget(
+                screen = Screen.Home,
+                landscape = false,
+                showOnboarding = true,
+            ),
         )
     }
 

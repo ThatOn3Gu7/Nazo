@@ -184,8 +184,8 @@ internal val settingsSearchCatalog: List<SettingsSearchEntry> = listOf(
     ),
     searchEntry(
         SettingsSearchIds.AccentColor, SettingsSearchRoute.Appearance,
-        "Accent color", "Color accents", "Choose the color used across surfaces, controls, and text.",
-        "accent", "palette", "colour", "green", "mint",
+        "Accent color", "Color accents", "Choose a built-in palette or mix custom hex colors for canvas, cards, controls, text, success, and error states.",
+        "accent", "palette", "colour", "green", "mint", "custom color", "hex", "paint",
     ),
     searchEntry(
         SettingsSearchIds.ProfileTitle, SettingsSearchRoute.Appearance,

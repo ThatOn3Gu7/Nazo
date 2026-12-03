@@ -101,9 +101,9 @@ internal fun elapsedGameplayMillis(
 ).coerceAtLeast(0L)
 
 /**
- * One quit-confirmation interaction for every game. Portrait uses the shared
- * restrained dialog motion; short landscape windows use the standard draggable
- * Nazo sheet, so the actions can never be clipped below the fold.
+ * One bottom-sheet quit interaction for every game and orientation. The shared
+ * height cap keeps its actions reachable in short landscape and split-screen
+ * windows without introducing a second centered-popup presentation.
  *
  * Back and scrim taps mean "stay". Only the explicit destructive button leaves
  * the current game, keeping navigation and predictive-back behaviour reliable.
@@ -119,7 +119,6 @@ fun NazoQuitDialog(
     onQuit: () -> Unit,
 ) {
     val context = LocalContext.current
-    val landscape = isLandscape()
     var quitPending by remember { mutableStateOf(false) }
     LaunchedEffect(visible) {
         if (visible) quitPending = false
@@ -133,22 +132,8 @@ fun NazoQuitDialog(
     ) {
         Column(
             modifier = Modifier
-                .then(
-                    if (landscape) {
-                        Modifier.fillMaxWidth()
-                    } else {
-                        Modifier
-                            .widthIn(max = 340.dp)
-                            .clip(RoundedCornerShape(32.dp))
-                            .background(NazoSurface)
-                            .border(
-                                1.5.dp,
-                                NazoTextSecondary.copy(alpha = 0.3f),
-                                RoundedCornerShape(32.dp),
-                            )
-                    }
-                )
-                .padding(28.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(

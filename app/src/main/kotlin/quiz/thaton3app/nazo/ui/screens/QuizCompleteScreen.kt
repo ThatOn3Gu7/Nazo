@@ -199,6 +199,7 @@ fun QuizCompleteScreen(
     bestPercent: Int = -1,
     isNewRecord: Boolean = false,
     daily: Boolean = false,
+    dailyChallengeCode: String? = null,
     dailyBonusXp: Int = 0,
     bossBonusXp: Int = 0,
     suddenDeathBonusXp: Int = 0,
@@ -449,7 +450,7 @@ fun QuizCompleteScreen(
                         visible = showStats,
                         enter = fadeIn(tween(if (runEntranceSequence) 220 else 1)),
                     ) {
-                        DailyLadderClearCard()
+                        DailyLadderClearCard(challengeCode = dailyChallengeCode)
                     }
                 } else if (adaptiveFinalDifficulty != null) {
                     Spacer(Modifier.height(16.dp))

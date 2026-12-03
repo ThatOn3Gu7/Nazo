@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -71,7 +70,10 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import quiz.thaton3app.nazo.MainActivity
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
+import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
+import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.NazoTypography
+import quiz.thaton3app.nazo.ui.theme.decodeCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
 import java.text.DateFormat
 import java.util.Date
@@ -88,10 +90,17 @@ class CrashRecoveryActivity : ComponentActivity() {
         val themePreferences = runCatching { ThemePreferences(this) }.getOrNull()
         val themeMode = runCatching { themePreferences?.mode }.getOrNull() ?: "system"
         val accentId = runCatching { themePreferences?.accent }.getOrNull() ?: "mint"
+        val customPalette = runCatching {
+            decodeCustomPaletteSet(
+                light = themePreferences?.customLightPalette,
+                dark = themePreferences?.customDarkPalette,
+            )
+        }.getOrDefault(DefaultCustomPaletteSet)
         setContent {
             CrashRecoveryTheme(
                 themeMode = themeMode,
                 accentId = accentId,
+                customPalette = customPalette,
             ) {
                 CrashRecoveryScreen(
                     report = report,
@@ -173,10 +182,17 @@ internal fun recoveryUsesDarkTheme(themeMode: String, systemDark: Boolean): Bool
 private fun CrashRecoveryTheme(
     themeMode: String,
     accentId: String,
+    customPalette: CustomPaletteSet,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = recoveryUsesDarkTheme(themeMode, isSystemInDarkTheme())
-    val palette = remember(accentId, darkTheme) { resolveAccent(accentId, darkTheme) }
+    val palette = remember(accentId, darkTheme, customPalette) {
+        resolveAccent(
+            id = accentId,
+            dark = darkTheme,
+            customPalette = customPalette,
+        )
+    }
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = palette.primary,
@@ -376,34 +392,6 @@ private fun RecoveryTopBar() {
 
 @Composable
 private fun RecoveryIntroduction(report: StoredCrashReport?) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.error.copy(alpha = 0.28f),
-                RoundedCornerShape(999.dp),
-            )
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-    ) {
-        Box(
-            Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            if (report == null) "APP STOPPED · REPORT INCOMPLETE" else "APP STOPPED · REPORT READY",
-            color = MaterialTheme.colorScheme.error,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-        )
-    }
-    Spacer(Modifier.height(13.dp))
     Text(
         "Nazo stopped unexpectedly.",
         style = MaterialTheme.typography.headlineMedium,

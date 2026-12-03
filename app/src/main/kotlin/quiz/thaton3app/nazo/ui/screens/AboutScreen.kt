@@ -1,6 +1,9 @@
 package quiz.thaton3app.nazo.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -66,6 +69,7 @@ import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.AlertDialog
@@ -104,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
+import coil.Coil
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -136,6 +141,9 @@ import quiz.thaton3app.nazo.data.UpdatePrefs
 import quiz.thaton3app.nazo.data.UpdateScheduler
 import quiz.thaton3app.nazo.data.currentVersionName
 import quiz.thaton3app.nazo.data.fetchLatestRelease
+import quiz.thaton3app.nazo.performance.PerformanceBudget
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
+import quiz.thaton3app.nazo.performance.PerformanceSnapshot
 import quiz.thaton3app.nazo.data.isNewerVersion
 import quiz.thaton3app.nazo.ui.components.NazoBottomNav
 import quiz.thaton3app.nazo.ui.components.NazoModalSheet
@@ -150,6 +158,7 @@ import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoOnPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoPillUnselected
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
+import quiz.thaton3app.nazo.ui.theme.NazoSuccess
 import quiz.thaton3app.nazo.ui.theme.NazoSurface
 import quiz.thaton3app.nazo.ui.theme.NazoSurfaceVariant
 import quiz.thaton3app.nazo.ui.theme.NazoTextPrimary
@@ -220,7 +229,13 @@ fun AboutScreen(
     // closing any open dialog. rememberRetained holds these above that swap so
     // the dialog survives the orientation change. See RetainedState.kt.
     var showFeedback by rememberRetained("About.showFeedback") { false }
+    val feedbackSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCrashTestConfirmation by rememberRetained("About.showCrashTest") { false }
+    val crashTestSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var performanceReport by rememberRetained<PerformanceSnapshot?>(
+        "About.performanceReport"
+    ) { null }
+    val performanceSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // The update sheet is retained together with the release information it
     // renders. Retaining the flag alone would have reopened an empty sheet, so
@@ -389,6 +404,16 @@ fun AboutScreen(
         runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         }
+    }
+
+    fun capturePerformanceReport() {
+        runCatching {
+            PerformanceMonitor.sampleImageLoader(
+                owner = "coil-global-cache",
+                imageLoader = Coil.imageLoader(context),
+            )
+        }
+        performanceReport = PerformanceMonitor.snapshot(context)
     }
 
     fun openWorkflowBuildsSheet() {
@@ -585,6 +610,14 @@ fun AboutScreen(
                     trailingText = versionCodeStr,
                     onClick = { /* Non-clickable stat row */ }
                 )
+                RowDivider()
+                ActionRow(
+                    icon = Icons.Filled.Speed,
+                    title = "Performance budget",
+                    subtitle = "Startup, frames, image memory, battery, and motion",
+                    trailingText = "Local",
+                    onClick = ::capturePerformanceReport,
+                )
                 if (BuildConfig.WORKFLOW_BUILD_SHA.isNotBlank()) {
                     RowDivider()
                     ActionRow(
@@ -622,98 +655,123 @@ fun AboutScreen(
         }
     }
 
+    performanceReport?.let { report ->
+        NazoModalSheet(
+            onDismissRequest = { performanceReport = null },
+            sheetState = performanceSheetState,
+        ) {
+            PerformanceBudgetSheetContent(
+                report = report,
+                onRefresh = ::capturePerformanceReport,
+                onCopy = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                        as ClipboardManager
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText("Nazo performance report", report.asText())
+                    )
+                    Toast.makeText(context, "Performance report copied", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+
     if (showCrashTestConfirmation) {
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showCrashTestConfirmation = false },
-            icon = {
-                Icon(Icons.Filled.BugReport, contentDescription = null, tint = NazoPrimary)
-            },
-            title = { Text("Test crash recovery?", color = NazoTextPrimary) },
-            text = {
+            sheetState = crashTestSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Filled.BugReport,
+                    title = "Test crash recovery?",
+                    subtitle = "Available only in debug and workflow snapshot builds.",
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
                     "Nazo will intentionally crash once. Recovery Mode should open with " +
-                        "Restart, Close, technical details, and a shareable ZIP. This is " +
-                        "available only in debug and workflow snapshot builds.",
+                        "Restart, Close, technical details, and a shareable ZIP.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NazoTextSecondary,
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showCrashTestConfirmation = false
-                        CrashReporter.triggerIntentionalTestCrash()
-                    }
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Crash Nazo")
+                    NazoSecondaryButton(
+                        onClick = { showCrashTestConfirmation = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel")
+                    }
+                    NazoDangerButton(
+                        onClick = {
+                            showCrashTestConfirmation = false
+                            CrashReporter.triggerIntentionalTestCrash()
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Crash Nazo")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCrashTestConfirmation = false }) {
-                    Text("Cancel")
-                }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 
     if (showFeedback) {
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showFeedback = false },
-            icon = {
-                Icon(Icons.Filled.ChatBubbleOutline, contentDescription = null, tint = NazoPrimary)
-            },
-            title = { Text("Send feedback", color = NazoTextPrimary) },
-            text = {
-                // Landscape leaves an AlertDialog only a few hundred dp of
-                // body height, which hid the second option entirely. Scrolling
-                // the body keeps both choices reachable.
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Reports go to the public issue tracker, so you can follow " +
-                            "progress and see if someone already raised it.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NazoTextSecondary,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    FeedbackChoice(
-                        icon = Icons.Filled.BugReport,
-                        title = "Report an issue",
-                        subtitle = "Something is broken or behaving oddly",
-                        onClick = {
-                            showFeedback = false
-                            openIssueForm(context, BUG_TEMPLATE)
-                        },
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FeedbackChoice(
-                        icon = Icons.Filled.Lightbulb,
-                        title = "Suggest a feature",
-                        subtitle = "An idea or improvement for Nazo",
-                        onClick = {
-                            showFeedback = false
-                            openIssueForm(context, FEATURE_TEMPLATE)
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Kept for anyone without a GitHub account.
-                    NazoQuietButton(onClick = {
+            sheetState = feedbackSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Filled.ChatBubbleOutline,
+                    title = "Send feedback",
+                    subtitle = "Choose the route that best matches what you want to share.",
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "Reports go to the public issue tracker, so you can follow progress " +
+                        "and see if someone already raised it.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextSecondary,
+                )
+                Spacer(Modifier.height(16.dp))
+                FeedbackChoice(
+                    icon = Icons.Filled.BugReport,
+                    title = "Report an issue",
+                    subtitle = "Something is broken or behaving oddly",
+                    onClick = {
+                        showFeedback = false
+                        openIssueForm(context, BUG_TEMPLATE)
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                FeedbackChoice(
+                    icon = Icons.Filled.Lightbulb,
+                    title = "Suggest a feature",
+                    subtitle = "An idea or improvement for Nazo",
+                    onClick = {
+                        showFeedback = false
+                        openIssueForm(context, FEATURE_TEMPLATE)
+                    },
+                )
+                Spacer(Modifier.height(16.dp))
+                // Kept for anyone without a GitHub account.
+                NazoQuietButton(
+                    onClick = {
                         showFeedback = false
                         sendFeedbackEmail(context)
-                    }) { Text("Email instead") }
-                    Spacer(Modifier.width(8.dp))
-                    NazoSecondaryButton(onClick = { showFeedback = false }) {
-                        Text("Cancel")
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Email instead")
                 }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 
     if (showUpdate) {
@@ -804,6 +862,173 @@ fun AboutScreen(
                 Spacer(Modifier.height(6.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PerformanceBudgetSheetContent(
+    report: PerformanceSnapshot,
+    onRefresh: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    NazoSheetColumn {
+        NazoSheetHeader(
+            icon = Icons.Filled.Speed,
+            title = "Performance budget",
+            subtitle = "Live health checks for this app process.",
+        )
+        Spacer(Modifier.height(16.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Live, process-local diagnostics. Nothing is uploaded or added to backup.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+            )
+            PerformanceMetric(
+                title = "Startup",
+                value = report.startupDurationMs?.let { "$it ms" } ?: "Collecting",
+                detail = "Target ≤ ${PerformanceBudget.STARTUP_TARGET_MS} ms to first app frame.",
+                status = report.startupWithinBudget,
+            )
+            PerformanceMetric(
+                title = "Frame time",
+                value = if (report.frames.frameCount == 0L) {
+                    "Collecting"
+                } else {
+                    "p95 ${report.frames.p95UpperBoundMs ?: 0L} ms · " +
+                        "max ${report.frames.maxFrameMs ?: 0L} ms"
+                },
+                detail = buildString {
+                    append("${report.frames.frameCount} frames · ")
+                    append(String.format(Locale.ROOT, "%.1f", report.frames.slowFramePercent))
+                    append("% over ${PerformanceBudget.FRAME_TARGET_MS} ms")
+                    if (report.frames.frozenFrameCount > 0L) {
+                        append(" · ${report.frames.frozenFrameCount} frozen")
+                    }
+                    if (report.frames.droppedMetricReports > 0L) {
+                        append(" · ${report.frames.droppedMetricReports} metric reports dropped")
+                    }
+                },
+                status = report.framesWithinBudget,
+            )
+            PerformanceMetric(
+                title = "Image memory",
+                value = "${PerformanceSnapshot.formatBytes(report.currentImageBytes)} current",
+                detail = "Peak ${PerformanceSnapshot.formatBytes(report.peakImageBytes)} · " +
+                    "budget ${PerformanceSnapshot.formatBytes(report.imageBudgetBytes)}.",
+                status = report.imagesWithinBudget,
+            )
+            PerformanceMetric(
+                title = "Battery context",
+                value = buildString {
+                    append(PerformanceSnapshot.formatDuration(report.foregroundDurationMs))
+                    append(" foreground")
+                    report.batteryDeltaPercent?.let { delta ->
+                        append(" · ")
+                        if (delta > 0) append('+')
+                        append("$delta% device")
+                    }
+                },
+                detail = if (report.chargingStateStable) {
+                    "${report.batteryStartPercent ?: "—"}% → " +
+                        "${report.batteryCurrentPercent ?: "—"}% · " +
+                        "Battery Saver ${if (report.powerSaverActive) "on" else "off"}. " +
+                        "Device change is context, not app attribution."
+                } else {
+                    "Charging changed during this process, so no comparable delta is shown."
+                },
+                status = null,
+            )
+            PerformanceMetric(
+                title = "Reduced motion",
+                value = if (report.motionCompliant) "Compliant" else "Needs attention",
+                detail = buildString {
+                    append("Accessibility request: ")
+                    append(if (report.accessibilityReduceMotion) "on" else "off")
+                    append(" · saver reduction: ")
+                    append(if (report.batterySaverMotion) "on" else "off")
+                    append(" · ${report.motionPolicyChecks} policy checks")
+                    if (report.motionPolicyViolations > 0L) {
+                        append(" · ${report.motionPolicyViolations} violations")
+                    }
+                },
+                status = report.motionCompliant,
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            NazoSecondaryButton(
+                onClick = onRefresh,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Refresh")
+            }
+            NazoPrimaryButton(
+                onClick = onCopy,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Copy report")
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun PerformanceMetric(
+    title: String,
+    value: String,
+    detail: String,
+    status: Boolean?,
+) {
+    val statusColor = when (status) {
+        true -> NazoSuccess
+        false -> NazoError
+        null -> NazoTextSecondary
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NazoSurfaceVariant.copy(alpha = 0.72f))
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                color = NazoTextSecondary,
+                fontWeight = FontWeight.Bold,
+            )
+            status?.let {
+                Text(
+                    if (it) "ON BUDGET" else "OVER BUDGET",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
     }
 }
 
@@ -1290,6 +1515,10 @@ private fun UpdateMenuContent(
         }
     }
 
+    // Keep this compact confirmation above the still-mounted update sheet.
+    // Opening a second ModalBottomSheet here would stack two drag/scrim state
+    // machines; replacing the parent sheet would also make Back discard the
+    // updater instead of returning to it.
     if (showCleanupConfirm) {
         AlertDialog(
             onDismissRequest = { showCleanupConfirm = false },

@@ -67,6 +67,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -97,7 +98,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.ImageLoader
+import coil.Coil
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import java.nio.ByteBuffer
@@ -111,6 +113,9 @@ import quiz.thaton3app.nazo.data.settings.TimerAssist
 import quiz.thaton3app.nazo.hints.HintEngine
 import quiz.thaton3app.nazo.hints.HintPill
 import quiz.thaton3app.nazo.hints.HintRevealPill
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
+import quiz.thaton3app.nazo.session.GameplayTimerPhase
+import quiz.thaton3app.nazo.session.GameplayTimerState
 import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.GuessProgressionTicket
 import quiz.thaton3app.nazo.ui.components.GameplayAtmosphere
@@ -155,7 +160,7 @@ internal fun GuessingPlayScreen(
     difficultyLabel: String,
     round: Int,
     progressionTicket: GuessProgressionTicket,
-    roundDeadlineMs: Long,
+    roundTimer: GameplayTimerState,
     totalRounds: Int,
     score: Int,
     phase: GuessPhase,
@@ -167,7 +172,8 @@ internal fun GuessingPlayScreen(
     onRetryRound: () -> Unit,
     onOpenSettings: () -> Unit,
     onQuit: () -> Unit,
-    onRoundTimerStarted: (deadlineMs: Long) -> Unit,
+    onRoundTimerStarted: () -> Unit,
+    onTimerPaused: () -> Unit,
     onTimerResumed: (pausedMillis: Long) -> Unit,
     onRoundComplete: (correct: Boolean, answerText: String?, remainingMs: Long) -> Unit,
     onNextRound: (GuessProgressionTicket) -> Unit,
@@ -192,7 +198,19 @@ internal fun GuessingPlayScreen(
     var remainingMs by remember { mutableLongStateOf(durationMs) }
     val quitPauseState = rememberGameplayQuitPauseState()
     var mysteryBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    val imageLoader = remember { ImageLoader(context) }
+    val imageLoader = remember(context) { Coil.imageLoader(context) }
+    LaunchedEffect(mysteryBitmap) {
+        val bitmapBytes = mysteryBitmap?.let { bitmap ->
+            runCatching { bitmap.allocationByteCount.toLong() }.getOrDefault(0L)
+        } ?: 0L
+        PerformanceMonitor.recordImageAllocation("guessing-mystery-bitmap", bitmapBytes)
+        PerformanceMonitor.sampleImageLoader("coil-global-cache", imageLoader)
+    }
+    DisposableEffect(imageLoader) {
+        onDispose {
+            PerformanceMonitor.releaseImageAllocation("guessing-mystery-bitmap")
+        }
+    }
 
     // Reset synchronously on a round identity change so no previous-round image
     // or reveal state can leak into the first frame of the new round.
@@ -201,10 +219,10 @@ internal fun GuessingPlayScreen(
         stateForPhase = phase
         submitted = null
         timedOut = false
-        remainingMs = if (roundDeadlineMs > 0L) {
-            (roundDeadlineMs - SystemClock.elapsedRealtime()).coerceIn(0L, durationMs)
-        } else {
+        remainingMs = if (roundTimer.phase == GameplayTimerPhase.NOT_STARTED) {
             durationMs
+        } else {
+            roundTimer.remainingAt(SystemClock.elapsedRealtime()).coerceIn(0L, durationMs)
         }
         imageFetchFailed = false
         imageReady = false
@@ -256,6 +274,9 @@ internal fun GuessingPlayScreen(
                         .data(prefetched?.let { ByteBuffer.wrap(it) } ?: imageUrl)
                         .allowHardware(false)
                         .allowRgb565(false)
+                        // The round state already owns this bitmap. Keeping a
+                        // second strong cache reference only delays reclamation.
+                        .memoryCachePolicy(CachePolicy.DISABLED)
                         .crossfade(false)
                         .build()
                     val result = imageLoader.execute(request)
@@ -276,32 +297,41 @@ internal fun GuessingPlayScreen(
         imageReady = true
     }
 
-    // Lifecycle-safe countdown, driven by the frame clock (monotonic, drift-free).
-    // The loop stops as soon as the player answers or the timer reaches zero.
-    LaunchedEffect(imageReady, payload) {
+    // Lifecycle-safe countdown, driven by the shared timer's monotonic
+    // projection. Image loading leaves the timer NOT_STARTED; the host starts
+    // it only after the mystery image is actually ready.
+    LaunchedEffect(imageReady, payload, roundTimer) {
         if (!imageReady || payload == null) return@LaunchedEffect
         // If the image became ready behind an open confirmation, begin only
         // after the player chooses Stay; time before the round was visible must
         // not be charged to the reveal countdown.
         while (quitPauseState.timerPaused) delay(50)
-        val deadline = roundDeadlineMs.takeIf { it > 0L }
-            ?: (SystemClock.elapsedRealtime() + durationMs).also(onRoundTimerStarted)
-        val pauseMillisAtStart = quitPauseState.accumulatedPauseMillis
+        if (roundTimer.phase == GameplayTimerPhase.PAUSED) {
+            // The quit dialog itself is not restored after process death.
+            // Resume only after the mystery image is visible again.
+            onTimerResumed(0L)
+            return@LaunchedEffect
+        }
+        if (roundTimer.phase == GameplayTimerPhase.NOT_STARTED) {
+            onRoundTimerStarted()
+            return@LaunchedEffect
+        }
+        val restoredExpiration = roundTimer.expirationAt(
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            alreadyDelivered = timedOut || submitted != null || roundResult != null,
+        )
+        if (restoredExpiration.shouldDeliver) {
+            Haptics.timeUp(context)
+            Sounds.wrong(context)
+            timedOut = true
+            onRoundComplete(false, null, 0L)
+            return@LaunchedEffect
+        }
+        if (!roundTimer.isRunning) return@LaunchedEffect
         var lastTickSecond = -1
-        var done = false
-        while (!done) {
-            if (submitted != null || timedOut) break
-            if (quitPauseState.timerPaused) {
-                delay(50)
-                continue
-            }
+        while (submitted == null && !timedOut) {
             withFrameNanos {
-                val pausedSinceStart = (
-                    quitPauseState.accumulatedPauseMillis - pauseMillisAtStart
-                ).coerceAtLeast(0L)
-                val remaining = (
-                    deadline + pausedSinceStart - SystemClock.elapsedRealtime()
-                ).coerceAtLeast(0L)
+                val remaining = roundTimer.remainingAt(SystemClock.elapsedRealtime())
                 remainingMs = remaining
                 val sec = ((remaining + 999) / 1000).toInt()
                 if (sec != lastTickSecond) {
@@ -320,14 +350,24 @@ internal fun GuessingPlayScreen(
                     Sounds.wrong(context)
                     timedOut = true
                     onRoundComplete(false, null, 0L)
-                    done = true
                 }
             }
         }
     }
 
+    fun requestQuit() {
+        onTimerPaused()
+        quitPauseState.requestQuit()
+    }
+
     fun submitAnswer(answer: String) {
         if (payload == null || revealed) return
+        if (
+            roundTimer.expirationAt(
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                alreadyDelivered = false,
+            ).shouldDeliver
+        ) return
         val correct = payload.isCorrect(answer)
         if (correct) {
             Haptics.light(context)
@@ -341,7 +381,7 @@ internal fun GuessingPlayScreen(
     }
 
     BackHandler(enabled = !quitPauseState.timerPaused) {
-        quitPauseState.requestQuit()
+        requestQuit()
     }
 
     Box(
@@ -385,7 +425,7 @@ internal fun GuessingPlayScreen(
                     ),
                     onClose = {
                         Haptics.light(context)
-                        quitPauseState.requestQuit()
+                        requestQuit()
                     },
                     closeContentDescription = "Close guessing game",
                 )
@@ -1260,16 +1300,21 @@ private fun RevealCard(
 @Composable
 private fun PreparingCard(round: Int, totalRounds: Int, topic: String, onCancel: () -> Unit) {
     val landscape = isLandscape()
-    val infiniteTransition = rememberInfiniteTransition(label = "guessPreparing")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "guessPreparingScale"
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val scale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "guessPreparing")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "guessPreparingScale"
+        ).value
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()

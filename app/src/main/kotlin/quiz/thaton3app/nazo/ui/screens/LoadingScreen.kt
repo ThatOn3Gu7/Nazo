@@ -21,6 +21,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +53,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import quiz.thaton3app.nazo.data.remote.ModelInfo
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
@@ -59,6 +61,7 @@ import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.WavySpinner
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoErrorBg
@@ -254,6 +257,12 @@ fun LoadingScreen(
     }
 }
 
+internal const val LOADING_PROVIDER_STATUS_MAX_LINES = 1
+private val LoadingProviderStatusWhitespace = Regex("\\s+")
+
+internal fun loadingProviderStatusLabel(providerModel: String): String =
+    "Using ${providerModel.trim().replace(LoadingProviderStatusWhitespace, " ")}"
+
 private fun DeckLaunchState.loadingLabel(): String = when (this) {
     is DeckLaunchState.CheckingCache -> "Checking saved questions • $provider • $model"
     is DeckLaunchState.Generating -> "$provider • $model"
@@ -271,16 +280,21 @@ private fun DeckLaunchState.loadingLabel(): String = when (this) {
 @Composable
 private fun LoadingContent(providerModel: String, onCancel: () -> Unit) {
     // Gentle pulsing animation for the emblem
-    val infiniteTransition = rememberInfiniteTransition(label = "emblemPulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val scale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "emblemPulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulseScale"
+        ).value
+    }
 
     // App emblem at the top of the card with pulse effect
     Box(
@@ -308,9 +322,22 @@ private fun LoadingContent(providerModel: String, onCancel: () -> Unit) {
     Spacer(Modifier.height(10.dp))
     if (providerModel.isNotBlank()) {
         Text(
-            text = "Using $providerModel",
+            text = loadingProviderStatusLabel(providerModel),
             color = NazoTextSecondary,
             style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            maxLines = LOADING_PROVIDER_STATUS_MAX_LINES,
+            softWrap = false,
+            overflow = if (reduceMotion) TextOverflow.Ellipsis else TextOverflow.Clip,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (reduceMotion) {
+                        Modifier
+                    } else {
+                        Modifier.basicMarquee(repeatDelayMillis = 1_200)
+                    }
+                ),
         )
     }
     Spacer(Modifier.height(22.dp))
@@ -338,18 +365,23 @@ private fun ErrorContent(
     onChangeModel: (String) -> Unit,
 ) {
     val selected = remember { mutableStateOf(currentModel) }
-    
+    val reduceMotion = rememberSystemReduceMotion()
+
     // Gentle pulsing animation for the error emblem
-    val infiniteTransition = rememberInfiniteTransition(label = "errorPulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "errorPulseScale"
-    )
+    val scale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "errorPulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "errorPulseScale"
+        ).value
+    }
 
     // Big "!" emblem with pulse effect
     Box(

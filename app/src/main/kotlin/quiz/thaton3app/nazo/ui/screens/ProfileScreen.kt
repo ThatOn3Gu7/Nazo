@@ -27,6 +27,9 @@ import quiz.thaton3app.nazo.ui.components.NazoConfirmButton
 import quiz.thaton3app.nazo.ui.components.NazoDangerButton
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.NazoModalSheet
+import quiz.thaton3app.nazo.ui.components.NazoSheetColumn
+import quiz.thaton3app.nazo.ui.components.NazoSheetHeader
 import quiz.thaton3app.nazo.ui.components.NazoTransientMessage
 import quiz.thaton3app.nazo.ui.components.Haptics
 import androidx.compose.foundation.BorderStroke
@@ -428,6 +431,7 @@ fun ProfileScreen(
     // closing any open dialog. rememberRetained holds these above that swap so
     // the dialog survives the orientation change. See RetainedState.kt.
     var showUsernameDialog by rememberRetained("Profile.showUsernameDialog") { false }
+    val usernameSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val nicknameContext = LocalContext.current
     val apiKeyStore = remember(nicknameContext) { ApiKeyStore(nicknameContext) }
     val nicknameStats = remember(nicknameContext) { QuizStatsStore(nicknameContext) }
@@ -445,6 +449,7 @@ fun ProfileScreen(
     // dialog instead of dropping the pick (same rule as pendingSource).
     var showCoverSheet by rememberRetained("Profile.showCoverSheet") { false }
     var showCoverRemoveConfirm by rememberRetained("Profile.showCoverRemoveConfirm") { false }
+    val coverRemoveSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var pendingCoverSource by rememberRetained<ProfileImageSource?>("Profile.pendingCoverSource") { null }
     var pendingCoverIsVideo by rememberRetained("Profile.pendingCoverIsVideo") { false }
     val context = LocalContext.current
@@ -1059,19 +1064,43 @@ fun ProfileScreen(
         // Scoped to the dialog so state resets naturally when it closes and a
         // recomposition can never trigger a generation on its own.
         var generatingName by remember { mutableStateOf(false) }
-        var nameError by remember { mutableStateOf<String?>(null) }
-        // Every handle offered while this dialog has been open. Sent back to the
+        // Once an online failure unlocks local recovery, keep that choice for
+        // this whole sheet session. Clearing the active error must not remove
+        // the fallback; closing the sheet disposes this remembered session.
+        var nicknameRecovery by remember { mutableStateOf(NicknameFallbackSession()) }
+        // Every handle offered while this sheet has been open. Sent back to the
         // model as a do-not-repeat list; an identical request otherwise returns
         // an identical name however many times Refresh is tapped.
         val suggested = remember { mutableStateListOf<String>() }
-        AlertDialog(
+
+        fun useLocalGenerator() {
+            val local = nextLocalNickname(
+                current = text,
+                previousSuggestions = suggested,
+                candidate = ::randomAnimeUsername,
+            )
+            text = local
+            suggested += local
+            nicknameRecovery = nicknameRecovery.clearActiveError()
+        }
+
+        NazoModalSheet(
             onDismissRequest = { showUsernameDialog = false },
-            icon = { Icon(Icons.Rounded.AccountCircle, contentDescription = null) },
-            title = { Text("Edit username") },
-            text = {
+            sheetState = usernameSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Rounded.AccountCircle,
+                    title = "Edit username",
+                    subtitle = "Choose your own handle or generate a fresh suggestion.",
+                )
+                Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = {
+                        text = it
+                        nicknameRecovery = nicknameRecovery.clearActiveError()
+                    },
                     singleLine = true,
                     placeholder = { Text("Enter a username") },
                     shape = MaterialTheme.shapes.large,
@@ -1104,23 +1133,17 @@ fun ProfileScreen(
                                     key.isNullOrBlank() ||
                                     model.isNullOrBlank()
                                 ) {
-                                    // Local generator: keep drawing until it
-                                    // differs from what is already in the field,
-                                    // so a tap always visibly changes something.
-                                    var local = randomAnimeUsername()
-                                    var tries = 0
-                                    while (local == text && tries < 8) {
-                                        local = randomAnimeUsername()
-                                        tries++
-                                    }
-                                    text = local
+                                    useLocalGenerator()
                                     return@IconButton
                                 }
                                 // Guard against a second tap while in flight, so
                                 // one press can never become two requests.
                                 if (generatingName) return@IconButton
                                 generatingName = true
-                                nameError = null
+                                // A retry clears stale error styling, but the
+                                // local route stays mounted until this sheet is
+                                // dismissed or saved.
+                                nicknameRecovery = nicknameRecovery.clearActiveError()
                                 scope.launch {
                                     // The series the player has answered most
                                     // questions about, so the handle reflects
@@ -1141,11 +1164,14 @@ fun ProfileScreen(
                                         .onSuccess {
                                             text = it
                                             suggested += it
+                                            nicknameRecovery = nicknameRecovery.clearActiveError()
                                         }
                                         .onFailure {
-                                            // Keep whatever the user had; the
-                                            // local generator stays available.
-                                            nameError = "Couldn't reach the AI — tap again or edit manually"
+                                            // Keep whatever the user had and
+                                            // expose the built-in path directly;
+                                            // switching the whole app offline
+                                            // should never be required here.
+                                            nicknameRecovery = nicknameRecovery.providerFailed(provider)
                                         }
                                     generatingName = false
                                 }
@@ -1159,7 +1185,11 @@ fun ProfileScreen(
                             } else {
                                 Icon(
                                     Icons.Filled.Refresh,
-                                    contentDescription = "Generate a username"
+                                    contentDescription = if (nicknameRecovery.localFallback != null) {
+                                        "Retry AI username"
+                                    } else {
+                                        "Generate a username"
+                                    },
                                 )
                             }
                         }
@@ -1169,7 +1199,7 @@ fun ProfileScreen(
                     // and resizes without clearing the text before its exit.
                     supportingText = {
                         NazoTransientMessage(
-                            value = nameError,
+                            value = nicknameRecovery.activeError,
                             label = "profileUsernameError",
                         ) { visibleError ->
                             Text(
@@ -1178,21 +1208,71 @@ fun ProfileScreen(
                             )
                         }
                     },
-                    isError = nameError != null
+                    isError = nicknameRecovery.activeError != null,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            },
-            confirmButton = {
-                NazoConfirmButton(onClick = {
-                    onUsernameChange(text.trim())
-                    showUsernameDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                NazoSecondaryButton(onClick = { showUsernameDialog = false }, muted = true) {
-                    Text("Cancel")
+                // Animate the complete recovery block as one retained unit.
+                // Previously it appeared at full height in a single frame while
+                // the field error was still expanding, which made the sheet
+                // resize feel like a glitch. This host coordinates fade + size,
+                // honours reduced motion, and keeps its contents mounted during
+                // any exit instead of snapping the actions around it.
+                NazoTransientMessage(
+                    value = nicknameRecovery.localFallback,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "profileUsernameLocalFallback",
+                ) { failure ->
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(8.dp))
+                        NazoSecondaryButton(
+                            onClick = ::useLocalGenerator,
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !generatingName,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Use local generator")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Works immediately without changing Offline mode. " +
+                                "The refresh icon still retries ${failure.providerName}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NazoTextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NazoSecondaryButton(
+                        onClick = { showUsernameDialog = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel")
+                    }
+                    NazoConfirmButton(
+                        onClick = {
+                            onUsernameChange(text.trim())
+                            showUsernameDialog = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Save")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
             }
-        )
+        }
     }
 
     // Read-only, uncropped viewer for the currently saved avatar. It shares
@@ -1287,6 +1367,13 @@ fun ProfileScreen(
         }
         var fetching by remember { mutableStateOf(false) }
         var fetchError by remember { mutableStateOf<String?>(null) }
+        val fetchingNow by rememberUpdatedState(fetching)
+        val urlSheetState = rememberModalBottomSheetState(
+            skipPartiallyExpanded = true,
+            confirmValueChange = { target ->
+                target != SheetValue.Hidden || !fetchingNow
+            },
+        )
         // The image fetched for the inline square preview. Held as a draft file
         // so that accepting or cropping does not download it a second time.
         var previewBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -1350,21 +1437,26 @@ fun ProfileScreen(
             }
         }
 
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { if (!fetching) closeUrlDialog() },
-            icon = { Icon(Icons.Rounded.Link, contentDescription = null) },
-            title = { Text("Picture from URL") },
-            text = {
+            sheetState = urlSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Rounded.Link,
+                    title = "Picture from URL",
+                    subtitle = "Load and preview an image before saving it as your avatar.",
+                )
+                Spacer(Modifier.height(16.dp))
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // Square preview sits between the title and the field, so
                     // the user sees the actual image before accepting it.
                     Box(
                         modifier = Modifier
+                            .widthIn(max = 360.dp)
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(20.dp))
@@ -1477,11 +1569,8 @@ fun ProfileScreen(
                     }
 
                 }
-            },
-            confirmButton = {
-                // Single action bar, same order as the preview dialog:
-                // Cancel | Crop | Accept. Splitting these between
-                // confirmButton and dismissButton made them wrap unpredictably.
+                Spacer(Modifier.height(20.dp))
+                // Full-width sheet action bar: Cancel | Crop | Accept.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
@@ -1558,8 +1647,9 @@ fun ProfileScreen(
                         Text("Accept", maxLines = 1)
                     }
                 }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 
     // Shared preview + crop step. Gallery picks arrive here directly; URL
@@ -1672,11 +1762,17 @@ fun ProfileScreen(
     // Remove-cover confirmation — the same destructive-action step the
     // avatar's Remove uses; Cancel leaves the photo untouched.
     if (showCoverRemoveConfirm) {
-        AlertDialog(
+        NazoModalSheet(
             onDismissRequest = { showCoverRemoveConfirm = false },
-            icon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = NazoError) },
-            title = { Text("Remove cover background?") },
-            text = {
+            sheetState = coverRemoveSheetState,
+        ) {
+            NazoSheetColumn {
+                NazoSheetHeader(
+                    icon = Icons.Filled.Delete,
+                    title = "Remove cover background?",
+                    subtitle = "This removes the current cover choice from your profile.",
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
                     if (automaticCoverEnabled) {
                         "Automatic matching will be turned off and your profile will return " +
@@ -1688,30 +1784,41 @@ fun ProfileScreen(
                         "Your profile goes back to the plain cover background."
                     },
                     style = MaterialTheme.typography.bodyMedium,
+                    color = NazoTextSecondary,
                 )
-            },
-            confirmButton = {
-                NazoDangerButton(onClick = {
-                    Haptics.doubleLight(context)
-                    onAutomaticCoverChange(false)
-                    AutomaticCoverStore.discardAll(context)
-                    ProfileImageStore.deleteCover(context, coverPictureUri)
-                    onCoverPictureChange(null)
-                    // Removing clears BOTH layers (custom file + preset id)
-                    // back to the placeholder — same destructive step as
-                    // before, with the same confirmation.
-                    onCoverPresetChange(null)
-                    showCoverRemoveConfirm = false
-                }) {
-                    Text("Remove", maxLines = 1)
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NazoSecondaryButton(
+                        onClick = { showCoverRemoveConfirm = false },
+                        modifier = Modifier.weight(1f),
+                        muted = true,
+                    ) {
+                        Text("Cancel", maxLines = 1)
+                    }
+                    NazoDangerButton(
+                        onClick = {
+                            Haptics.doubleLight(context)
+                            onAutomaticCoverChange(false)
+                            AutomaticCoverStore.discardAll(context)
+                            ProfileImageStore.deleteCover(context, coverPictureUri)
+                            onCoverPictureChange(null)
+                            // Removing clears BOTH layers (custom file + preset id)
+                            // back to the placeholder — same destructive step as
+                            // before, with the same confirmation.
+                            onCoverPresetChange(null)
+                            showCoverRemoveConfirm = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Remove", maxLines = 1)
+                    }
                 }
-            },
-            dismissButton = {
-                NazoSecondaryButton(onClick = { showCoverRemoveConfirm = false }, muted = true) {
-                    Text("Cancel", maxLines = 1)
-                }
-            },
-        )
+                Spacer(Modifier.height(6.dp))
+            }
+        }
     }
 }
 
@@ -1959,6 +2066,68 @@ private fun ProfileProgressCard(
 
 // Avatar catalogue/network policy lives in AvatarPickerSources.kt so its
 // lazy-request, host allowlist and malformed-response behavior stay unit-testable.
+
+internal data class NicknameProviderFailure(
+    val providerName: String,
+    val message: String,
+)
+
+/**
+ * Recovery state scoped to one open username sheet.
+ *
+ * [activeError] is transient: typing, choosing a local suggestion, or starting
+ * another AI attempt clears the stale error presentation. [localFallback] is
+ * deliberately sticky after the first provider failure, so local generation
+ * remains repeatable until closing the sheet discards this session.
+ */
+internal data class NicknameFallbackSession(
+    val localFallback: NicknameProviderFailure? = null,
+    val activeError: String? = null,
+) {
+    fun providerFailed(providerId: String): NicknameFallbackSession {
+        val failure = nicknameProviderFailure(providerId)
+        return copy(localFallback = failure, activeError = failure.message)
+    }
+
+    fun clearActiveError(): NicknameFallbackSession = copy(activeError = null)
+}
+
+/** Player-facing recovery for a configured provider that failed at request time. */
+internal fun nicknameProviderFailure(providerId: String): NicknameProviderFailure {
+    val providerName = when (providerId) {
+        "gemini" -> "Google Gemini"
+        "openrouter" -> "OpenRouter"
+        "opencode" -> "OpenCode Zen"
+        else -> "The AI provider"
+    }
+    return NicknameProviderFailure(
+        providerName = providerName,
+        message = "$providerName couldn't generate a username. " +
+            "Your current name is unchanged.",
+    )
+}
+
+/**
+ * Draws a local suggestion that avoids the current field and earlier options
+ * in this sheet. The attempt cap keeps a faulty candidate source bounded while
+ * the real generator's 10×10×90 combinations make exhaustion unrealistic.
+ */
+internal fun nextLocalNickname(
+    current: String,
+    previousSuggestions: Collection<String>,
+    candidate: () -> String,
+    maxAttempts: Int = 16,
+): String {
+    val blocked = (previousSuggestions + current)
+        .filter(String::isNotBlank)
+        .mapTo(mutableSetOf()) { it.lowercase() }
+    var latest = ""
+    repeat(maxAttempts.coerceAtLeast(1)) {
+        latest = candidate()
+        if (latest.isNotBlank() && latest.lowercase() !in blocked) return latest
+    }
+    return latest
+}
 
 private val USERNAME_ADJECTIVES = listOf(
     "Shadow", "Neon", "Crimson", "Silent", "Lunar",

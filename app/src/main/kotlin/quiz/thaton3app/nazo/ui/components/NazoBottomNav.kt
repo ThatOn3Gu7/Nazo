@@ -6,6 +6,8 @@ import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -13,6 +15,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -96,6 +102,37 @@ internal fun nazoNavigationInsetLayers(
         insideSurfacePx = navigation - outside,
     )
 }
+
+internal enum class NazoNavigationExitEdge { Bottom, End }
+
+internal fun nazoNavigationExitEdge(landscape: Boolean): NazoNavigationExitEdge =
+    if (landscape) NazoNavigationExitEdge.End else NazoNavigationExitEdge.Bottom
+
+internal enum class NazoRailOutsideInsets { NavigationBars, TappableElements }
+
+internal data class NazoRailInsetPolicy(
+    val outsideInsets: NazoRailOutsideInsets,
+    val keepGestureInsetInsideSurface: Boolean,
+)
+
+/**
+ * A floating rail keeps every system inset outside its painted capsule. This
+ * leaves the same six-dp content gap at the top and bottom. A docked rail may
+ * continue its surface behind a non-tappable gesture area, matching the docked
+ * portrait bar while keeping tappable system controls outside.
+ */
+internal fun nazoRailInsetPolicy(floating: Boolean): NazoRailInsetPolicy =
+    if (floating) {
+        NazoRailInsetPolicy(
+            outsideInsets = NazoRailOutsideInsets.NavigationBars,
+            keepGestureInsetInsideSurface = false,
+        )
+    } else {
+        NazoRailInsetPolicy(
+            outsideInsets = NazoRailOutsideInsets.TappableElements,
+            keepGestureInsetInsideSurface = true,
+        )
+    }
 
 /**
  * Makes the bar's whole surface an opaque hit target.
@@ -206,6 +243,8 @@ fun NazoBottomNav(
     selected: NazoTab,
     modifier: Modifier = Modifier,
     floating: Boolean? = null,
+    visible: Boolean = true,
+    reduceMotion: Boolean = false,
     onHomeClick: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
 ) {
@@ -215,17 +254,80 @@ fun NazoBottomNav(
     // when something else forced a recomposition — in practice a screen change
     // — so the bar kept its old style until the user navigated.
     // The fallback read keeps standalone previews/callers working.
-    val floating = floating ?: ThemePreferences(LocalContext.current).floatingNavBar
+    val resolvedFloating = floating ?: ThemePreferences(LocalContext.current).floatingNavBar
+    val landscape = isLandscape()
+    val edge = nazoNavigationExitEdge(landscape)
+    val enter = when {
+        reduceMotion -> fadeIn(animationSpec = tween(1))
+        edge == NazoNavigationExitEdge.End -> slideInHorizontally(
+            initialOffsetX = { width -> width },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+        else -> slideInVertically(
+            initialOffsetY = { height -> height },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
+    val exit = when {
+        reduceMotion -> fadeOut(animationSpec = tween(1))
+        edge == NazoNavigationExitEdge.End -> slideOutHorizontally(
+            targetOffsetX = { width -> width },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+        else -> slideOutVertically(
+            targetOffsetY = { height -> height },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        )
+    }
 
+    // This host is never conditionally removed by NazoApp. AnimatedVisibility
+    // therefore retains its transition while hidden and can reverse from the
+    // current offset if navigation changes again before either spring settles.
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = enter,
+        exit = exit,
+        label = "nazoNavigationVisibility",
+    ) {
+        NazoBottomNavContent(
+            selected = selected,
+            floating = resolvedFloating,
+            landscape = landscape,
+            onHomeClick = onHomeClick,
+            onSettingsClick = onSettingsClick,
+        )
+    }
+}
+
+@Composable
+private fun NazoBottomNavContent(
+    selected: NazoTab,
+    floating: Boolean,
+    landscape: Boolean,
+    onHomeClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+) {
     // Landscape: the bar becomes a RAIL on the right edge. A bottom bar costs
     // ~56dp of the scarcest dimension in landscape, where vertical space is
     // what the content actually needs; the right edge is cheap by comparison.
     // Labels stack under their icons so the rail stays narrow.
-    if (isLandscape()) {
+    if (landscape) {
         NazoNavRail(
             selected = selected,
             floating = floating,
-            modifier = modifier,
             onHomeClick = onHomeClick,
             onSettingsClick = onSettingsClick,
         )
@@ -242,7 +344,7 @@ fun NazoBottomNav(
 
     if (floating) {
         Row(
-            modifier = modifier
+            modifier = Modifier
                 .navigationBarsPadding()
                 .padding(bottom = 14.dp)
                 // Only the pill itself blocks touches; the transparent area
@@ -262,7 +364,7 @@ fun NazoBottomNav(
         val overhang = 14.dp 
         
         Row(
-            modifier = modifier
+            modifier = Modifier
                 // Keep the WHOLE bar above a tappable three-button navigation
                 // area. This padding must precede the background modifier or
                 // the bar's colour still paints underneath the system buttons.
@@ -303,8 +405,13 @@ private fun NazoNavRail(
     onHomeClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
+    val insetPolicy = nazoRailInsetPolicy(floating)
     val tappableNavigationInsets = WindowInsets.tappableElement
     val gestureNavigationInsets = WindowInsets.navigationBars.exclude(tappableNavigationInsets)
+    val outsideNavigationInsets = when (insetPolicy.outsideInsets) {
+        NazoRailOutsideInsets.NavigationBars -> WindowInsets.navigationBars
+        NazoRailOutsideInsets.TappableElements -> tappableNavigationInsets
+    }
     val shape = if (floating) {
         RoundedCornerShape(50)
     } else {
@@ -313,9 +420,11 @@ private fun NazoNavRail(
 
     Column(
         modifier = modifier
-            // On three-button landscape navigation, move the complete rail away
-            // from the tappable system area before painting its surface.
-            .windowInsetsPadding(tappableNavigationInsets)
+            // Floating capsules keep every navigation inset outside the painted
+            // surface. That prevents a bottom gesture inset from becoming an
+            // oversized internal gap beneath the selected Settings pill.
+            // Docked rails retain their split tappable/gesture treatment.
+            .windowInsetsPadding(outsideNavigationInsets)
             .then(if (floating) Modifier.padding(end = 12.dp) else Modifier)
             // Width of the widest item, so both can fill it equally.
             .then(if (floating) Modifier else Modifier.width(IntrinsicSize.Max))
@@ -335,9 +444,16 @@ private fun NazoNavRail(
                     Modifier
                 }
             )
-            // Non-tappable gesture insets stay inside the surface so labels and
-            // icons remain clear while the rail can still draw edge-to-edge.
-            .windowInsetsPadding(gestureNavigationInsets)
+            // Only a docked rail keeps the non-tappable gesture inset inside
+            // its surface. Floating already placed that inset outside, leaving
+            // its top and bottom content padding visually symmetric.
+            .then(
+                if (insetPolicy.keepGestureInsetInsideSurface) {
+                    Modifier.windowInsetsPadding(gestureNavigationInsets)
+                } else {
+                    Modifier
+                }
+            )
             .padding(
                 horizontal = if (floating) 6.dp else 8.dp,
                 vertical = if (floating) 6.dp else 10.dp,

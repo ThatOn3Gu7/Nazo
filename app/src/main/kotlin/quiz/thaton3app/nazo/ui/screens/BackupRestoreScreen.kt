@@ -61,6 +61,7 @@ import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.ui.components.rememberHapticBack
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
+import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
 import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
 import quiz.thaton3app.nazo.ui.theme.*
@@ -130,7 +131,7 @@ fun BackupRestoreScreen(
     if (stats.currentStreakDays > 0) {
         summaryParts += "${stats.currentStreakDays}-day streak"
     }
-    summaryParts += "${themePrefs.accent} theme"
+    summaryParts += "${customPaletteDisplayName(themePrefs.accent)} theme"
     if (profilePrefs.username.isNotBlank()) {
         summaryParts += "profile \"${profilePrefs.username}\""
     }
@@ -143,11 +144,11 @@ fun BackupRestoreScreen(
     // Rotating swaps the whole layout subtree (full-screen in portrait,
     // master/detail in landscape), which discards plain `remember` and used to
     // make an open Backup or Restore preview vanish. rememberRetained keeps the
-    // value in a store held above that swap, so the dialog stays open and
-    // simply re-renders in the other orientation's form -- a centred card in
-    // portrait, the drag sheet in landscape. See RetainedState.kt.
+    // value in a store held above that swap, so the sheet stays open and
+    // re-renders with the same retained content in either orientation. See
+    // RetainedState.kt.
     //
-    // The preview payloads are retained alongside their flag so the dialog can
+    // The preview payloads are retained alongside their flag so the sheet can
     // never come back without its contents.
     var showRestoreConfirm by rememberRetained("BackupRestore.showRestoreConfirm") { false }
     var restoreUri by rememberRetained<Uri?>("BackupRestore.restoreUri") { null }
@@ -381,7 +382,7 @@ fun BackupRestoreScreen(
         }
 
         // Fading Dialogs (Keeping the fade here since popups aren't part of the main nav graph)
-        FadeDialog(
+        BackupActionSheet(
             visible = showBackupPreview,
             onDismiss = { showBackupPreview = false },
             dismissible = false,
@@ -410,7 +411,7 @@ fun BackupRestoreScreen(
             }
         }
 
-        FadeDialog(
+        BackupActionSheet(
             visible = showRestoreConfirm,
             onDismiss = { showRestoreConfirm = false },
             dismissible = false,
@@ -460,7 +461,7 @@ fun BackupRestoreScreen(
             )
         }
 
-        FadeDialog(
+        BackupActionSheet(
             visible = showFreqDialog,
             onDismiss = { showFreqDialog = false }
         ) {
@@ -488,16 +489,20 @@ fun BackupRestoreScreen(
  */
 @Composable
 private fun AnimatedLastBackupCard(last: BackupPrefs.LastBackup?, fallbackSummary: String) {
-    val infiniteTransition = rememberInfiniteTransition(label = "VaultAnimation")
-    
-    val iconScale by infiniteTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ), label = "scale"
-    )
+    val reduceMotion = rememberSystemReduceMotion()
+    val iconScale = if (reduceMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "VaultAnimation")
+        infiniteTransition.animateFloat(
+            initialValue = 0.95f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2000, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ), label = "scale"
+        ).value
+    }
 
     Column(
         modifier = Modifier
@@ -700,26 +705,22 @@ private fun AnimatedActionRow(
 }
 
 /**
- * Inline fading overlay used for this screen's dialogs.
+ * Shared bottom-sheet host for backup and restore actions.
  *
- * [dismissible] = false makes it modal in the strict sense: the scrim swallows
- * taps instead of closing, and a [BackHandler] eats the back press / back
- * gesture while it is on screen. That is used for the backup and restore
- * confirmations, where an accidental swipe should not silently abandon — or
- * worse, ambiguously continue — a destructive operation. The only way out is
- * the explicit Cancel button.
+ * [dismissible] = false makes it modal in the strict sense: drag, scrim and
+ * back dismissal are refused for backup/restore confirmations, where an
+ * accidental gesture must not silently abandon a destructive operation. The
+ * explicit Cancel button remains the only exit.
  */
 @Composable
-private fun FadeDialog(
+private fun BackupActionSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     dismissible: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    // Delegates to the shared adaptive dialog: a centred card in portrait, and
-    // in landscape the same bottom drag sheet the app-icon picker uses, which
-    // spans the full width and dims the whole screen. A centred card in a
-    // ~360 dp-tall window had to scroll between two wide bands of scrim.
+    // The lifecycle wrapper keeps the sheet mounted while explicit actions
+    // finish hiding it, preserving strict dismissal and transition semantics.
     NazoAdaptiveDialog(
         visible = visible,
         onDismiss = onDismiss,
@@ -737,26 +738,10 @@ private fun FadeDialog(
  */
 @Composable
 private fun NothingToBackUpContent(onClose: () -> Unit) {
-    val landscape = isLandscape()
     Column(
         modifier = Modifier
-            .then(
-                // The bottom sheet already provides the surface in landscape.
-                if (landscape) {
-                    Modifier.fillMaxWidth()
-                } else {
-                    Modifier
-                        .widthIn(max = 340.dp)
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(NazoSurface)
-                        .border(
-                            1.dp,
-                            NazoTextSecondary.copy(alpha = 0.15f),
-                            RoundedCornerShape(32.dp),
-                        )
-                }
-            )
-            .padding(32.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -827,28 +812,10 @@ private fun BackupContentsContent(
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
 
-    val landscape = isLandscape()
     Column(
         modifier = Modifier
-            .then(
-                // In landscape this renders inside a bottom sheet, which
-                // already draws the surface, so the card drops its own
-                // background, border and width cap and simply fills it.
-                if (landscape) {
-                    Modifier.fillMaxWidth()
-                } else {
-                    Modifier
-                        .widthIn(max = 340.dp)
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(NazoSurface)
-                        .border(
-                            1.dp,
-                            NazoTextSecondary.copy(alpha = 0.15f),
-                            RoundedCornerShape(32.dp),
-                        )
-                }
-            )
-            .padding(28.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -1020,26 +987,10 @@ private fun AutoBackupFreqContent(
     onSelect: (String, String) -> Unit,
     onClose: () -> Unit
 ) {
-    val landscape = isLandscape()
     Column(
         modifier = Modifier
-            .then(
-                // The bottom sheet already provides the surface in landscape.
-                if (landscape) {
-                    Modifier.fillMaxWidth()
-                } else {
-                    Modifier
-                        .widthIn(max = 340.dp)
-                        .clip(RoundedCornerShape(32.dp))
-                        .background(NazoSurface)
-                        .border(
-                            1.dp,
-                            NazoTextSecondary.copy(alpha = 0.15f),
-                            RoundedCornerShape(32.dp),
-                        )
-                }
-            )
-            .padding(28.dp),
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
         Text(
             "Auto-Backup",

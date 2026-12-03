@@ -1077,7 +1077,7 @@ object LocalQuestionBank {
     /**
      * Identity-deduped bank in its AUTHORED order, options exactly as written —
      * a stable, unshuffled source for callers that drive their own seeded
-     * shuffle (the daily challenge must reproduce the same pick for the same
+     * ranking (the Daily challenge must reproduce the same pick for the same
      * date; feeding it [getQuestions]'s randomized output made the option
      * order depend on an unseeded shuffle). [getQuestions] remains the
      * randomized path for regular quizzes. Identity dedup keeps same-franchise

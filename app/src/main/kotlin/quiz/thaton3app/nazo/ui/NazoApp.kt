@@ -46,6 +46,7 @@ import androidx.compose.runtime.*
 import quiz.thaton3app.nazo.BuildConfig
 import quiz.thaton3app.nazo.ui.components.LocalRetainedStateStore
 import quiz.thaton3app.nazo.ui.components.RetainedStateStore
+import quiz.thaton3app.nazo.ui.components.rememberPowerSaveMode
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -138,6 +139,8 @@ import quiz.thaton3app.nazo.modes.guessing_game.GuessRoundResult
 import quiz.thaton3app.nazo.modes.guessing_game.GuessScoring
 import quiz.thaton3app.nazo.modes.guessing_game.GuessingPlayScreen
 import quiz.thaton3app.nazo.modes.guessing_game.GuessingResultsScreen
+import quiz.thaton3app.nazo.performance.PerformanceMonitor
+import quiz.thaton3app.nazo.performance.motionBudgetDecision
 import quiz.thaton3app.nazo.records.RecordsStore
 import quiz.thaton3app.nazo.records.RivalGhostPolicy
 import quiz.thaton3app.nazo.records.RivalGhostResult
@@ -148,8 +151,11 @@ import quiz.thaton3app.nazo.session.ActiveGuessSession
 import quiz.thaton3app.nazo.session.ActiveQuizSession
 import quiz.thaton3app.nazo.session.ActiveSessionStore
 import quiz.thaton3app.nazo.session.GameplayCompletionEvent
+import quiz.thaton3app.nazo.session.GameplayTimerPhase
+import quiz.thaton3app.nazo.session.GameplayTimerState
 import quiz.thaton3app.nazo.session.GuessCompletionEvent
 import quiz.thaton3app.nazo.session.QuizCompletionEvent
+import quiz.thaton3app.nazo.session.SavedGameplayTimer
 import quiz.thaton3app.nazo.session.SavedGuessPhase
 import quiz.thaton3app.nazo.session.SessionEventLedger
 import quiz.thaton3app.nazo.session.SessionMemory
@@ -199,6 +205,8 @@ import quiz.thaton3app.nazo.ui.launch.DeckLaunchState
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 import quiz.thaton3app.nazo.ui.theme.NazoTheme
+import quiz.thaton3app.nazo.ui.theme.decodeCustomPaletteSet
+import quiz.thaton3app.nazo.ui.theme.encodeCustomPalette
 import quiz.thaton3app.nazo.widget.NazoWidgetProvider
 
 // Every destination in the app. One shared subtle slide/fade transition serves
@@ -468,6 +476,31 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
     else -> null
 }
 
+internal data class NazoNavigationChromeTarget(
+    val selectedTab: NazoTab?,
+    val visible: Boolean,
+)
+
+/** Selection is retained for Settings details even when portrait hides the bar. */
+internal fun nazoNavigationChromeTarget(
+    screen: Screen,
+    landscape: Boolean,
+    showOnboarding: Boolean,
+): NazoNavigationChromeTarget {
+    val settingsDetail = screen.asSettingsDetail() != null
+    val selectedTab = when {
+        screen == Screen.Home -> NazoTab.Home
+        screen == Screen.Settings || settingsDetail -> NazoTab.Settings
+        else -> null
+    }
+    val visible = !showOnboarding && (
+        screen == Screen.Home ||
+            screen == Screen.Settings ||
+            (landscape && settingsDetail)
+        )
+    return NazoNavigationChromeTarget(selectedTab = selectedTab, visible = visible)
+}
+
 /**
  * Detail routes pushed from another detail route, rather than directly from
  * the Settings list. They stack on their parent so Back returns to the screen
@@ -580,12 +613,16 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     val restoredGuess = restoredSession as? ActiveGuessSession
     val restoredAtEpochMs = remember { System.currentTimeMillis() }
     val restoredAtElapsedMs = remember { SystemClock.elapsedRealtime() }
-    fun remainingFrom(snapshotRemainingMs: Long, savedAtEpochMs: Long): Long =
-        ActiveSessionStore.remainingAfterRestore(
-            snapshotRemainingMs,
-            savedAtEpochMs,
-            restoredAtEpochMs,
-        )
+    fun restoreTimer(
+        phase: GameplayTimerPhase,
+        remainingMs: Long,
+        savedAtEpochMs: Long,
+    ): GameplayTimerState = GameplayTimerState.restore(
+        saved = SavedGameplayTimer(phase, remainingMs),
+        savedAtEpochMs = savedAtEpochMs,
+        nowEpochMs = restoredAtEpochMs,
+        nowElapsedMs = restoredAtElapsedMs,
+    )
 
     val apiKeyStore = remember { ApiKeyStore(context) }
     val themePrefs = remember { ThemePreferences(context) }
@@ -630,6 +667,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     val dailyStore = remember { DailyStore(context.applicationContext) }
     var isDailyQuiz by remember { mutableStateOf(restoredQuiz?.daily ?: false) }
     var quizDailyEpochDay by remember { mutableStateOf(restoredQuiz?.dailyEpochDay) }
+    var quizDailyChallengeCode by remember {
+        mutableStateOf(restoredQuiz?.dailyChallengeCode)
+    }
     var lastDailyBonus by remember { mutableIntStateOf(0) }
     var lastBossBonus by remember { mutableIntStateOf(0) }
     var lastSuddenDeathBonus by remember { mutableIntStateOf(0) }
@@ -866,6 +906,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     var themeMode by remember { mutableStateOf(themePrefs.mode) }
     var accentName by remember { mutableStateOf(themePrefs.accent) }
+    var customPalette by remember {
+        mutableStateOf(
+            decodeCustomPaletteSet(
+                light = themePrefs.customLightPalette,
+                dark = themePrefs.customDarkPalette,
+            )
+        )
+    }
     var navBarFloating by remember { mutableStateOf(themePrefs.floatingNavBar) }
     var backgroundStyle by remember { mutableStateOf(themePrefs.backgroundStyle) }
     var selectedTitleId by remember { mutableStateOf(themePrefs.selectedTitleId) }
@@ -1125,7 +1173,27 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
 
     val activity = context as? Activity
     val systemReduceMotion = rememberSystemReduceMotion()
-    val reduceMotion = AccessibilityPolicy.reduceMotion(systemReduceMotion, appReduceMotion)
+    val accessibilityReduceMotion = AccessibilityPolicy.reduceMotion(
+        systemReduceMotion,
+        appReduceMotion,
+    )
+    val batterySaverActive = rememberPowerSaveMode()
+    val motionBudget = motionBudgetDecision(
+        accessibilityRequested = accessibilityReduceMotion,
+        batterySaverActive = batterySaverActive,
+    )
+    val reduceMotion = motionBudget.reduceMotion
+    LaunchedEffect(
+        motionBudget.accessibilityRequested,
+        motionBudget.batterySaverRequested,
+        motionBudget.reduceMotion,
+    ) {
+        PerformanceMonitor.recordMotionPolicy(
+            accessibilityRequested = motionBudget.accessibilityRequested,
+            batterySaverRequested = motionBudget.batterySaverRequested,
+            effectiveReduction = motionBudget.reduceMotion,
+        )
+    }
 
     // The local-bank launch cover lives above the shared navigation tree, so
     // Home and Quiz remain single live instances. AI-backed starts bypass it
@@ -1257,12 +1325,6 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     var pendingConfidenceAnswer by remember {
         mutableStateOf(restoredQuiz?.confidencePendingAnswer)
     }
-    var pendingConfidenceRemainingMs by remember {
-        mutableLongStateOf(
-            restoredQuiz?.takeIf { it.confidencePendingAnswer != null }
-                ?.questionRemainingMs ?: 0L
-        )
-    }
     var pendingConfidenceAssisted by remember {
         mutableStateOf(restoredQuiz?.confidencePendingAssisted == true)
     }
@@ -1302,16 +1364,28 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     }
     var pendingQuizAnswer by remember { mutableStateOf(restoredQuiz?.pendingAnswer) }
     var pendingQuizTimeUp by remember { mutableStateOf(restoredQuiz?.pendingTimeUp ?: false) }
-    var questionDeadline by remember {
-        mutableLongStateOf(
+    // Blitz shares the timer machine but keeps one run-wide clock instead of
+    // restarting per question.
+    var blitzTimer by remember {
+        mutableStateOf(
+            restoredQuiz?.takeIf { it.mode == "blitz" }?.let {
+                restoreTimer(
+                    phase = it.blitzTimerPhase,
+                    remainingMs = it.blitzRemainingMs,
+                    savedAtEpochMs = it.savedAtEpochMs,
+                )
+            } ?: GameplayTimerState.notStarted()
+        )
+    }
+    var questionTimer by remember {
+        mutableStateOf(
             restoredQuiz?.let {
-                val remaining = if (it.confidencePendingAnswer != null) {
-                    it.questionRemainingMs
-                } else {
-                    remainingFrom(it.questionRemainingMs, it.savedAtEpochMs)
-                }
-                restoredAtElapsedMs + remaining
-            } ?: 0L
+                restoreTimer(
+                    phase = it.questionTimerPhase,
+                    remainingMs = it.questionRemainingMs,
+                    savedAtEpochMs = it.savedAtEpochMs,
+                )
+            } ?: GameplayTimerState.notStarted()
         )
     }
     // Completion time is a result snapshot, not a value recalculated from the
@@ -1323,12 +1397,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun restartQuestionClock() {
         val baseSeconds = QuizEngine.specFor(activeQuestionDifficulty()).secondsPerQuestion
         val seconds = AccessibilityPolicy.seconds(baseSeconds, timerAssist)
-        questionDeadline = SystemClock.elapsedRealtime() + seconds * 1_000L
+        questionTimer = GameplayTimerState.running(
+            durationMs = seconds * 1_000L,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+        )
         pendingQuizAnswer = null
         pendingQuizTimeUp = false
         confidenceCurrentHintUsed = false
         pendingConfidenceAnswer = null
-        pendingConfidenceRemainingMs = 0L
         pendingConfidenceAssisted = false
         pendingConfidenceResponse = null
     }
@@ -1340,6 +1416,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizElapsedBaseMs = 0L
         quizStartedAt = SystemClock.elapsedRealtime()
         quizFinishedAt = 0L
+        blitzTimer = GameplayTimerState.notStarted()
         restartQuestionClock()
     }
 
@@ -1377,14 +1454,6 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // keep getting appended (AI when available, local bank otherwise).
     var survivalWrongs by remember { mutableIntStateOf(restoredQuiz?.survivalWrongs ?: 0) }
     var survivalFetching by remember { mutableStateOf(false) }
-    // Blitz: one global 60-second deadline (monotonic while this process lives).
-    var blitzDeadline by remember {
-        mutableLongStateOf(
-            restoredQuiz?.takeIf { it.mode == "blitz" }?.let {
-                restoredAtElapsedMs + remainingFrom(it.blitzRemainingMs, it.savedAtEpochMs)
-            } ?: 0L
-        )
-    }
     // Versus: which player is at the phone (1 or 2) + Player 1's final score.
     var versusStage by remember { mutableIntStateOf(restoredQuiz?.versusStage ?: 1) }
     var versusP1Score by remember { mutableIntStateOf(restoredQuiz?.versusP1Score ?: 0) }
@@ -1432,11 +1501,15 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     // Outcome of the CURRENT round (null until the player answers or time runs
     // out) — drives the in-place reveal on the play screen.
     var guessRoundResult by remember { mutableStateOf(restoredGuess?.roundResult) }
-    var guessRoundDeadline by remember {
-        mutableLongStateOf(
-            restoredGuess?.takeIf { it.roundTimerStarted }?.let {
-                restoredAtElapsedMs + remainingFrom(it.roundRemainingMs, it.savedAtEpochMs)
-            } ?: 0L
+    var guessRoundTimer by remember {
+        mutableStateOf(
+            restoredGuess?.let {
+                restoreTimer(
+                    phase = it.roundTimerPhase,
+                    remainingMs = it.roundRemainingMs,
+                    savedAtEpochMs = it.savedAtEpochMs,
+                )
+            } ?: GameplayTimerState.notStarted()
         )
     }
     // Targets already played this game, so the AI keeps picking something new.
@@ -1692,6 +1765,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         correct = score,
                         total = event.questions.size,
                         eventId = event.eventId,
+                        challengeCode = checkNotNull(event.dailyChallengeCode),
                     )
                 }
                 rivalResult = event.rivalSetup?.let { setup ->
@@ -2254,6 +2328,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         lastChallengePackResult = null
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2384,6 +2459,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         prepareFriendlyRival(topic, difficulty, count)
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         adaptiveQuizState = if (AdaptiveDifficulty.isAdaptive(difficulty)) {
             val masteryTopic = topic.trim().ifBlank { "Mixed topics" }
@@ -2422,6 +2498,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         clearFriendlyRival()
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = CategoryClimb.MODE
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2456,6 +2533,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         clearFriendlyRival()
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = ReverseQuiz.MODE
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2480,6 +2558,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         clearFriendlyRival()
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = ConfidenceMode.MODE
         adaptiveQuizState = AdaptiveQuizState()
         bossEnabled = false
@@ -2508,7 +2587,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         val attemptId = beginImmediateLocalDeck()
         clearChallengePack()
         clearFriendlyRival()
-        questions = DailyChallenge.questionsForToday()
+        val dailyEpochDay = DailyChallenge.todayEpochDay()
+        questions = DailyChallenge.questionsFor(dailyEpochDay)
         userAnswers = emptyList()
         currentQuestionIndex = 0
         score = 0
@@ -2516,7 +2596,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         completeImmediateLocalDeck(attemptId)
         quizDifficulty = "Daily"
         isDailyQuiz = true
-        quizDailyEpochDay = DailyChallenge.todayEpochDay()
+        quizDailyEpochDay = dailyEpochDay
+        quizDailyChallengeCode = DailyChallenge.challengeCodeFor(dailyEpochDay)
         quizMode = "normal"
         bossEnabled = false
         restartQuizClock()
@@ -2545,6 +2626,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizDifficulty = "Practice"
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         bossEnabled = false
         restartQuizClock()
@@ -2568,6 +2650,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizDifficulty = "Practice"
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "normal"
         bossEnabled = false
         restartQuizClock()
@@ -2687,6 +2770,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.SURVIVAL.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "survival"
         bossEnabled = false
         survivalWrongs = 0
@@ -2763,6 +2847,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.SUDDEN_DEATH.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = SuddenDeath.MODE
         bossEnabled = false
         survivalWrongs = 0
@@ -2789,6 +2874,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     /** Ends a blitz run (time-up or pool exhausted): stats + most-in-60s record. */
     fun finishBlitz() {
         if (quizMode != "blitz") return // double-fire guard (time-up races an answer)
+        if (blitzTimer.phase != GameplayTimerPhase.EXPIRED) {
+            blitzTimer = blitzTimer.freeze(SystemClock.elapsedRealtime())
+        }
         quizMode = "blitz-done"
         val answered = questions.take(userAnswers.size)
         val finishedAnswers = userAnswers
@@ -2839,6 +2927,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.BLITZ.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "blitz"
         bossEnabled = false
         quizDifficulty = "Blitz"
@@ -2869,7 +2958,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         completeImmediateLocalDeck(attemptId)
         // Blitz stays a fixed competitive 60-second mode; Timer assist applies
         // to per-question clocks and Guessing rounds instead.
-        blitzDeadline = SystemClock.elapsedRealtime() + 60_000L
+        blitzTimer = GameplayTimerState.running(
+            durationMs = 60_000L,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+        )
         startQuizGameplaySession()
         if (navigationStack.last() == Screen.Results) replace(Screen.Quiz)
         else navigate(Screen.Quiz)
@@ -2881,6 +2973,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         themePrefs.lastMode = NazoMode.VERSUS.name
         isDailyQuiz = false
         quizDailyEpochDay = null
+        quizDailyChallengeCode = null
         quizMode = "versus"
         bossEnabled = false
         versusStage = 1
@@ -3028,6 +3121,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 versusStage = 2
                 pendingQuizAnswer = null
                 pendingQuizTimeUp = false
+                questionTimer = GameplayTimerState.notStarted()
                 replace(Screen.VersusHandoff)
             } else {
                 // Party mode: intentionally NO stats/records writes.
@@ -3095,6 +3189,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 bonusXpEarned = bossBonus,
                 confidenceResponses = finishedConfidenceResponses,
                 dailyEpochDay = quizDailyEpochDay,
+                dailyChallengeCode = quizDailyChallengeCode,
                 elapsedMillis = elapsedMillis,
                 challengePackId = activeChallengePackId,
                 rivalSetup = activeRivalSetup?.copy(questionCount = finishedQuestions.size),
@@ -3219,7 +3314,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     // Player already tapped Next — the preparing screen is
                     // showing; hand the finished round over directly.
                     guessRoundResult = null
-                    guessRoundDeadline = 0L
+                    guessRoundTimer = GameplayTimerState.notStarted()
                     guessPhase = GuessPhase.Playing(payload, url)
                     // Keep the chain alive: this round was built by the
                     // prefetch, not beginGuessRoundJob, so kick ITS next
@@ -3260,7 +3355,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
      */
     fun beginGuessRoundJob(provider: String, key: String, model: String) {
         guessRoundResult = null
-        guessRoundDeadline = 0L
+        guessRoundTimer = GameplayTimerState.notStarted()
         guessPhase = GuessPhase.Preparing(guessRound)
         guessPreparingAt = SystemClock.elapsedRealtime()
         val startedRound = guessRound
@@ -3366,7 +3461,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         guessScore = 0
         guessResults = emptyList()
         guessRoundResult = null
-        guessRoundDeadline = 0L
+        guessRoundTimer = GameplayTimerState.notStarted()
         startGuessGameplaySession()
         if (navigationStack.last() != Screen.GuessingGame) navigate(Screen.GuessingGame)
         prepareGuessRound()
@@ -3375,6 +3470,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
     fun guessRoundComplete(correct: Boolean, answerText: String?, remainingMs: Long) {
         val payload = (guessPhase as? GuessPhase.Playing)?.payload ?: return
         if (guessRoundResult != null) return // one shot per round
+        val now = SystemClock.elapsedRealtime()
+        guessRoundTimer = when {
+            remainingMs <= 0L -> guessRoundTimer.expire()
+            guessRoundTimer.phase == GameplayTimerPhase.NOT_STARTED ->
+                GameplayTimerState.frozen(remainingMs)
+            else -> guessRoundTimer.freeze(now)
+        }
         val durationMs = AccessibilityPolicy.millis(
             GuessScoring.durationMsFor(guessDifficulty),
             timerAssist,
@@ -3455,14 +3557,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         } else {
             guessRound++
             guessRoundResult = null
-            guessRoundDeadline = 0L
+            guessRoundTimer = GameplayTimerState.notStarted()
             val prebuilt = guessPrefetch
             guessPrefetch = null
             if (prebuilt != null && prebuilt.round == guessRound) {
                 // The background job already built this round while the
                 // player was playing the last one — straight into the game,
                 // no preparing screen.
-                guessRoundDeadline = 0L
+                guessRoundTimer = GameplayTimerState.notStarted()
                 guessPhase = GuessPhase.Playing(prebuilt.payload, prebuilt.url)
                 // Keep the prefetch chain alive for the round AFTER this one
                 // (guarded: skips on the last round / a missing provider /
@@ -3535,7 +3637,6 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         confidenceHintsRemaining,
         confidenceCurrentHintUsed,
         pendingConfidenceAnswer,
-        pendingConfidenceRemainingMs,
         pendingConfidenceAssisted,
         pendingConfidenceResponse,
         currentQuestionIndex,
@@ -3548,11 +3649,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         quizMode,
         aiGenerated,
         isDailyQuiz,
+        quizDailyChallengeCode,
         pendingQuizAnswer,
         pendingQuizTimeUp,
-        questionDeadline,
+        questionTimer,
         survivalWrongs,
-        blitzDeadline,
+        blitzTimer,
         versusStage,
         versusP1Score,
         versusP1Answers,
@@ -3564,7 +3666,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         guessResults,
         guessRoundResult,
         guessPhase,
-        guessRoundDeadline,
+        guessRoundTimer,
     ) {
         val nowElapsed = SystemClock.elapsedRealtime()
         val nowEpoch = System.currentTimeMillis()
@@ -3574,6 +3676,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                 quizMode !in setOf("survival-done", "blitz-done", SuddenDeath.DONE_MODE) -> {
                 val elapsed = quizElapsedBaseMs +
                     (nowElapsed - quizStartedAt).coerceAtLeast(0L)
+                val questionTimerSnapshot = questionTimer.snapshot(nowElapsed)
+                val blitzTimerSnapshot = blitzTimer.snapshot(nowElapsed)
                 activeSessionStore.save(
                     ActiveQuizSession(
                         savedAtEpochMs = nowEpoch,
@@ -3592,16 +3696,13 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         aiGenerated = aiGenerated,
                         daily = isDailyQuiz,
                         dailyEpochDay = quizDailyEpochDay,
+                        dailyChallengeCode = quizDailyChallengeCode,
                         pendingAnswer = pendingQuizAnswer,
                         pendingTimeUp = pendingQuizTimeUp,
-                        questionRemainingMs = if (pendingConfidenceAnswer != null) {
-                            pendingConfidenceRemainingMs
-                        } else {
-                            (questionDeadline - nowElapsed).coerceAtLeast(0L)
-                        },
+                        questionRemainingMs = questionTimerSnapshot.remainingMs,
                         quizElapsedMs = elapsed,
                         survivalWrongs = survivalWrongs,
-                        blitzRemainingMs = (blitzDeadline - nowElapsed).coerceAtLeast(0L),
+                        blitzRemainingMs = blitzTimerSnapshot.remainingMs,
                         versusStage = versusStage,
                         versusP1Score = versusP1Score,
                         versusP1Answers = versusP1Answers,
@@ -3617,6 +3718,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         confidencePendingAnswer = pendingConfidenceAnswer,
                         confidencePendingAssisted = pendingConfidenceAssisted,
                         confidencePendingResponse = pendingConfidenceResponse,
+                        questionTimerPhase = questionTimerSnapshot.phase,
+                        blitzTimerPhase = blitzTimerSnapshot.phase,
                     )
                 )
             }
@@ -3627,6 +3730,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     is GuessPhase.Error -> SavedGuessPhase.Error(phase.message, phase.isOffline)
                     GuessPhase.Idle -> return@LaunchedEffect
                 }
+                val roundTimerSnapshot = guessRoundTimer.snapshot(nowElapsed)
                 activeSessionStore.save(
                     ActiveGuessSession(
                         savedAtEpochMs = nowEpoch,
@@ -3639,8 +3743,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         results = guessResults,
                         roundResult = guessRoundResult,
                         phase = savedPhase,
-                        roundTimerStarted = guessRoundDeadline > 0L,
-                        roundRemainingMs = (guessRoundDeadline - nowElapsed).coerceAtLeast(0L),
+                        roundTimerStarted = roundTimerSnapshot.phase !=
+                            GameplayTimerPhase.NOT_STARTED,
+                        roundRemainingMs = roundTimerSnapshot.remainingMs,
+                        roundTimerPhase = roundTimerSnapshot.phase,
                     )
                 )
             }
@@ -3682,6 +3788,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
         reduceMotion = reduceMotion,
         highContrast = highContrast,
         textScaleMultiplier = accessibilityTextScale.multiplier,
+        customPalette = customPalette,
     ) {
         Box(
             modifier = Modifier
@@ -3856,6 +3963,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         dailyCompleted = homeDailyCompleted,
                         dailyScore = dailyStore.lastScore(),
                         dailyBonus = dailyStore.lastBonus(),
+                        dailyChallengeCode = if (homeDailyCompleted) {
+                            dailyStore.lastChallengeCode()
+                        } else {
+                            DailyChallenge.challengeCodeForToday()
+                        },
                         personalizedFocus = currentHomeFocus,
                         gentleReturn = currentGentleReturn,
                         onGentleReturnAcknowledged = { activityDay ->
@@ -4100,7 +4212,19 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         currentMode = themeMode,
                         currentAccent = accentName,
                         onModeChange = { themeMode = it; themePrefs.mode = it },
-                        onAccentChange = { accentName = it; themePrefs.accent = it },
+                        onAccentChange = {
+                            accentName = it
+                            themePrefs.accent = it
+                            NazoWidgetProvider.refreshAll(context)
+                        },
+                        customPalette = customPalette,
+                        onCustomPaletteChange = { palette ->
+                            customPalette = palette
+                            themePrefs.saveCustomPalettes(
+                                light = encodeCustomPalette(palette.light),
+                                dark = encodeCustomPalette(palette.dark),
+                            )
+                        },
                         floatingNavBar = navBarFloating,
                         onFloatingNavBarChange = {
                             navBarFloating = it
@@ -4238,6 +4362,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 gentleReturnPreferences.acknowledgedActivityEpochDay
                             themeMode = themePrefs.mode
                             accentName = themePrefs.accent
+                            customPalette = decodeCustomPaletteSet(
+                                light = themePrefs.customLightPalette,
+                                dark = themePrefs.customDarkPalette,
+                            )
                             navBarFloating = themePrefs.floatingNavBar
                             backgroundStyle = themePrefs.backgroundStyle
                             selectedTitleId = themePrefs.selectedTitleId
@@ -4294,7 +4422,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             stage = if (quizMode == "versus") versusStage else 0,
                             questionIndex = currentQuestionIndex,
                         ),
-                        questionDeadlineMs = questionDeadline,
+                        questionTimer = questionTimer,
                         restoredAnswer = pendingQuizAnswer,
                         restoredTimeUp = pendingQuizTimeUp,
                         totalQuestions = questions.size,
@@ -4337,9 +4465,12 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         reverseQuiz = quizMode == ReverseQuiz.MODE,
                         playerLabel = if (quizMode == "versus") "P$versusStage" else null,
                         daily = isDailyQuiz,
-                        blitzDeadlineMs = if (quizMode == "blitz") blitzDeadline else null,
+                        blitzTimer = blitzTimer.takeIf { quizMode == "blitz" },
                         blitzDurationMs = 60_000L,
-                        onBlitzTimeUp = { finishBlitz() },
+                        onBlitzTimeUp = {
+                            blitzTimer = blitzTimer.expire()
+                            finishBlitz()
+                        },
                         // Hearts settle at GRADE time (wrong pick / timeout),
                         // not at the Next tap — the chip drops at once and the
                         // fatal question's button can say "Finish Quiz".
@@ -4353,8 +4484,8 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             confidenceCurrentHintUsed = usedOnCurrentQuestion
                         },
                         onConfidenceAnswerLocked = { answer, remainingMs, assisted ->
+                            questionTimer = GameplayTimerState.frozen(remainingMs)
                             pendingConfidenceAnswer = answer
-                            pendingConfidenceRemainingMs = remainingMs
                             pendingConfidenceAssisted = assisted
                             pendingConfidenceResponse = null
                         },
@@ -4373,25 +4504,33 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                     ),
                                 )
                             }
+                            questionTimer = if (timeUp) {
+                                questionTimer.expire()
+                            } else {
+                                questionTimer.freeze(SystemClock.elapsedRealtime())
+                            }
                             pendingQuizAnswer = selected
                             pendingQuizTimeUp = timeUp
                             pendingConfidenceAnswer = null
-                            pendingConfidenceRemainingMs = 0L
-                            pendingConfidenceAssisted = false
+                                                pendingConfidenceAssisted = false
                             pendingConfidenceResponse = confidenceResponse
                         },
                         onNextQuestion = { ticket, isCorrect, selected ->
                             answer(ticket, isCorrect, selected)
                         },
+                        onTimerPaused = {
+                            val now = SystemClock.elapsedRealtime()
+                            questionTimer = questionTimer.pause(now)
+                            if (quizMode == "blitz") blitzTimer = blitzTimer.pause(now)
+                        },
                         onTimerResumed = { pausedMillis ->
+                            val now = SystemClock.elapsedRealtime()
+                            questionTimer = questionTimer.resume(now)
+                            if (quizMode == "blitz") blitzTimer = blitzTimer.resume(now)
                             // Results use this host-level monotonic span. Shift
-                            // its origin so time spent deciding in the quit
-                            // confirmation is excluded just like the visible
-                            // question/Blitz countdowns.
+                            // its origin so confirmation time is not play time.
                             if (quizStartedAt > 0L && quizFinishedAt == 0L) {
                                 quizStartedAt += pausedMillis
-                                questionDeadline += pausedMillis
-                                if (quizMode == "blitz") blitzDeadline += pausedMillis
                             }
                         },
                         onCloseClick = {
@@ -4418,6 +4557,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         bestPercent = quizPrevBest,
                         isNewRecord = quizNewRecord,
                         daily = isDailyQuiz,
+                        dailyChallengeCode = quizDailyChallengeCode,
                         dailyBonusXp = lastDailyBonus,
                         bossBonusXp = lastBossBonus,
                         suddenDeathBonusXp = lastSuddenDeathBonus,
@@ -4594,7 +4734,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         difficultyLabel = guessDifficulty,
                         round = guessRound,
                         progressionTicket = guessProgressionGate.ticket(guessRound),
-                        roundDeadlineMs = guessRoundDeadline,
+                        roundTimer = guessRoundTimer,
                         totalRounds = guessTotalRounds,
                         score = guessScore,
                         phase = guessPhase,
@@ -4615,11 +4755,22 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             activeSessionStore.clear()
                             goHome()
                         },
-                        onRoundTimerStarted = { deadline ->
-                            if (guessRoundDeadline == 0L) guessRoundDeadline = deadline
+                        onRoundTimerStarted = {
+                            if (guessRoundTimer.phase == GameplayTimerPhase.NOT_STARTED) {
+                                guessRoundTimer = GameplayTimerState.running(
+                                    durationMs = AccessibilityPolicy.millis(
+                                        GuessScoring.durationMsFor(guessDifficulty),
+                                        timerAssist,
+                                    ),
+                                    nowElapsedMs = SystemClock.elapsedRealtime(),
+                                )
+                            }
                         },
-                        onTimerResumed = { pausedMillis ->
-                            if (guessRoundDeadline > 0L) guessRoundDeadline += pausedMillis
+                        onTimerPaused = {
+                            guessRoundTimer = guessRoundTimer.pause(SystemClock.elapsedRealtime())
+                        },
+                        onTimerResumed = {
+                            guessRoundTimer = guessRoundTimer.resume(SystemClock.elapsedRealtime())
                         },
                         onRoundComplete = { correct, answerText, remainingMs ->
                             guessRoundComplete(correct, answerText, remainingMs)
@@ -4824,36 +4975,39 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
             // expand/collapse transition could never be seen. One shared instance
             // here survives the swap, so the pill genuinely animates between tabs.
             //
-            // Only the two tab destinations show it; submenus stay full-screen.
-            val navTab = when {
-                currentScreen == Screen.Home -> NazoTab.Home
-                currentScreen == Screen.Settings -> NazoTab.Settings
-                // In the landscape list-detail layout the settings list is still
-                // on screen next to its sub-screen, so the rail stays too.
-                landscape && currentScreen.asSettingsDetail() != null -> NazoTab.Settings
-                else -> null
+            // Keep the navigation host composed even while its bar is hidden.
+            // AnimatedVisibility can then continue or reverse the same motion
+            // when fast push/pop navigation changes the target mid-flight.
+            val navTarget = nazoNavigationChromeTarget(
+                screen = currentScreen,
+                landscape = landscape,
+                showOnboarding = showOnboarding,
+            )
+            var retainedNavTab by rememberSaveable { mutableStateOf(NazoTab.Home) }
+            LaunchedEffect(navTarget.selectedTab) {
+                navTarget.selectedTab?.let { retainedNavTab = it }
             }
-            if (navTab != null && !showOnboarding) {
-                NazoBottomNav(
-                    selected = navTab,
-                    // Hoisted state, NOT a preference read inside the bar, so
-                    // flipping the Appearance toggle restyles it instantly.
-                    floating = navBarFloating,
-                    onHomeClick = { if (currentScreen != Screen.Home) goHome() },
-                    onSettingsClick = { if (currentScreen != Screen.Settings) navigate(Screen.Settings) },
-                    modifier = Modifier
-                        // Landscape turns the bar into a right-edge rail, so it
-                        // anchors to the end rather than the bottom.
-                        .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
-                        // Match the blur AnimatedContent gets behind a startup
-                        // dialog; the bar used to be inside a screen and so was
-                        // blurred with it.
-                        .then(
-                            if (offlineDialogMode != null || showAiMissingDialog) Modifier.blur(16.dp)
-                            else Modifier
-                        ),
-                )
-            }
+            NazoBottomNav(
+                selected = navTarget.selectedTab ?: retainedNavTab,
+                visible = navTarget.visible,
+                reduceMotion = reduceMotion,
+                // Hoisted state, NOT a preference read inside the bar, so
+                // flipping the Appearance toggle restyles it instantly.
+                floating = navBarFloating,
+                onHomeClick = { if (currentScreen != Screen.Home) goHome() },
+                onSettingsClick = { if (currentScreen != Screen.Settings) navigate(Screen.Settings) },
+                modifier = Modifier
+                    // Landscape turns the bar into a right-edge rail, so it
+                    // anchors to the end rather than the bottom.
+                    .align(if (landscape) Alignment.CenterEnd else Alignment.BottomCenter)
+                    // Match the blur AnimatedContent gets behind a startup
+                    // dialog; the bar used to be inside a screen and so was
+                    // blurred with it.
+                    .then(
+                        if (offlineDialogMode != null || showAiMissingDialog) Modifier.blur(16.dp)
+                        else Modifier
+                    ),
+            )
 
 
             // No longer a *startup* popup — the app now drops into offline
@@ -4923,6 +5077,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                     requestId = request.id,
                     origin = request.origin,
                     sourceLabel = request.label,
+                    motionAllowed = !reduceMotion,
                     onCovered = {
                         quizLaunchDestinationHiddenAt = SystemClock.elapsedRealtime()
                         request.launch()
@@ -4939,9 +5094,9 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 if (quizStartedAt > 0L && quizFinishedAt == 0L) {
                                     quizStartedAt += hiddenMillis
                                 }
-                                if (questionDeadline > 0L) questionDeadline += hiddenMillis
-                                if (quizMode == "blitz" && blitzDeadline > 0L) {
-                                    blitzDeadline += hiddenMillis
+                                questionTimer = questionTimer.extendBy(hiddenMillis)
+                                if (quizMode == "blitz") {
+                                    blitzTimer = blitzTimer.extendBy(hiddenMillis)
                                 }
                             }
                             quizLaunchDestinationHiddenAt = 0L
