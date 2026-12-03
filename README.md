@@ -20,10 +20,11 @@
 
 ## What is Nazo?
 
-**Nazo** (謎, “mystery”) is a private, highly customizable anime knowledge game
-for Android. It combines nine distinct play modes, a reproducible Daily Ladder,
-curated offline packs, adaptive practice, long-term topic mastery, and optional
-AI-generated questions from a provider the player chooses.
+**Nazo** (謎, “mystery”) is a private, highly customizable anime knowledge and
+learning game for Android. It combines nine distinct play modes, a reproducible
+Daily Ladder, curated offline packs, adaptive practice, explainable topic
+mastery, collectible progression, and optional AI-generated questions from a
+provider the player chooses.
 
 Most question modes can use the packaged local bank with no connection. Fresh
 AI decks are available through Google Gemini, OpenRouter, or OpenCode Zen;
@@ -33,29 +34,34 @@ device unless the player explicitly exports a backup or shares a result.
 
 ## Screenshots
 
-| Home | Quiz |
+| Home | Play Library |
 |:---:|:---:|
-| <img src="assets/screenshots/Home.png" width="180" alt="Nazo Home screen"/> | <img src="assets/screenshots/Quiz.png" width="180" alt="Active quiz screen"/> |
+| <img src="assets/screenshots/Home.png" width="180" alt="Focused Nazo Home screen"/> | <img src="assets/screenshots/PlayLibrary.png" width="180" alt="Curated packs and saved setups in Play Library"/> |
+
+| Quiz | Guessing Game |
+|:---:|:---:|
+| <img src="assets/screenshots/Quiz.png" width="180" alt="Active quiz screen"/> | <img src="assets/screenshots/Guessing.png" width="180" alt="Guessing Game screen"/> |
 
 | Results | Review |
 |:---:|:---:|
-| <img src="assets/screenshots/Results.png" width="180" alt="Quiz results screen"/> | <img src="assets/screenshots/Review.png" width="180" alt="Answer review screen"/> |
+| <img src="assets/screenshots/Results.png" width="180" alt="Quiz results and rewards"/> | <img src="assets/screenshots/Review.png" width="180" alt="Answer review screen"/> |
 
-| Profile | Backup |
+| Progression & Insights | Topic Mastery Map |
 |:---:|:---:|
-| <img src="assets/screenshots/Profile.png" width="180" alt="Profile screen"/> | <img src="assets/screenshots/Backup.png" width="180" alt="Backup and restore screen"/> |
+| <img src="assets/screenshots/Stats.png" width="180" alt="Progression and insights screen"/> | <img src="assets/screenshots/TopicMasteryMap.png" width="180" alt="Topic Mastery Map screen"/> |
 
-| Guessing Game | Statistics |
+| Weekly Recap | Profile |
 |:---:|:---:|
-| <img src="assets/screenshots/Guessing.png" width="180" alt="Guessing Game screen"/> | <img src="assets/screenshots/Stats.png" width="180" alt="Statistics screen"/> |
+| <img src="assets/screenshots/WeeklyRecap.png" width="180" alt="Weekly Learning Recap screen"/> | <img src="assets/screenshots/Profile.png" width="180" alt="Profile and equipped title"/> |
 
 | Appearance | AI Providers |
 |:---:|:---:|
-| <img src="assets/screenshots/Appearance.png" width="180" alt="Appearance settings"/> | <img src="assets/screenshots/Provider.png" width="180" alt="AI provider settings"/> |
+| <img src="assets/screenshots/Appearance.png" width="180" alt="Appearance and palette settings"/> | <img src="assets/screenshots/Provider.png" width="180" alt="AI provider settings"/> |
 
-| Topic Mastery Map | Weekly Recap |
-|:---:|:---:|
-| <img src="assets/screenshots/TopicMasteryMap.png" width="180" alt="Topic Mastery Map screen"/> | <img src="assets/screenshots/WeeklyRecap.png" width="180" alt="Weekly Recap screen"/> |
+<p align="center">
+  <strong>Backup &amp; Restore</strong><br/>
+  <img src="assets/screenshots/Backup.png" width="180" alt="Backup and restore screen"/>
+</p>
 
 
 ## Play modes
@@ -89,8 +95,8 @@ rules for local, online, and provider-backed launches.
 - **Daily Ladder** — one five-question Warm-up → Climb → Summit set per local
   date, available offline. A versioned challenge code identifies the exact
   reproducible question and option order for fair comparison and debugging.
-- **Curated Challenge Packs** — shipped, quality-reviewed themed decks with
-  durable completion progress.
+- **Play Library** — a dedicated home for four shipped, quality-reviewed
+  Challenge Packs and up to eight reusable saved setups across supported modes.
 - **Practice Your Misses** — wrong answers build a private offline practice deck;
   getting one right later graduates it.
 - **Instant mistake rematch** — Results can immediately replay only the questions
@@ -112,14 +118,18 @@ rules for local, online, and provider-backed launches.
   earned streak protection can cover a missed daily without spending money.
 - **Progression and records** include XP levels, unlockable profile titles,
   achievement progress, quiz/Guessing/Survival/Sudden Death/Blitz records, and a
-  personal-best timeline.
+  personal-best timeline. A privacy-safe 4:5 collection card can share level,
+  badges, crowns, mastery, bests, and weekly activity without profile or answer
+  content.
 - **Quality-controlled generation** rejects malformed, ambiguous, duplicate, or
   giveaway AI questions before cache or play. Cache freshness, model identity,
   recent history, and offline fallback are explicit rather than accidental.
 
 ## Personalization and accessibility
 
-- Whole-app light, dark, and system themes with 15 accent palettes.
+- Whole-app light, dark, and system themes with 15 built-in accent palettes,
+  plus an experimental contrast-checked studio for separate custom light and
+  dark color recipes.
 - Static and animated profile covers, GIF/video avatars, built-in gradient
   artwork, image cropping, and optional launcher icons.
 - Configurable celebration, ambient background, sparkle, Guessing reveal, sound,
@@ -156,9 +166,11 @@ rules for local, online, and provider-backed launches.
 
 Stable releases are published on the repository’s
 [GitHub Releases](https://github.com/ThatOn3Gu7/Nazo/releases) page. Nazo can
-check that channel on a player-selected schedule, show the handwritten changelog,
-download an APK with visible progress, verify it, and hand it to Android’s system
-installer.
+check that channel on a player-selected schedule, show the curated handwritten
+changelog, download an APK with visible progress, verify it, and hand it to
+Android’s system installer. Each GitHub release keeps that player-facing summary
+first and places every raw commit since the previous official release inside an
+optional collapsed disclosure at the bottom.
 
 Successful branch builds also publish bounded signed tester snapshots. The
 in-app **About → Workflow Builds** browser identifies the exact commit and run,
@@ -237,7 +249,8 @@ Nazo/
 │       │   ├── daily/              # Daily Ladder and seeded challenge contracts
 │       │   ├── data/               # questions, stats, learning, updates, stores
 │       │   ├── modes/              # Guessing Game implementation
-│       │   ├── progression/        # XP, level rewards, streak routines
+│       │   ├── performance/        # local runtime budgets and summaries
+│       │   ├── progression/        # XP, mastery, rewards, streak routines
 │       │   ├── records/            # records, rival ghosts, best timeline
 │       │   ├── session/            # active checkpoints, event ledger, timers
 │       │   ├── ui/
@@ -275,9 +288,11 @@ verification guide are documented in [`AGENTS.md`](AGENTS.md).
 ## Release notes
 
 Player-facing changes for the next version and the complete release archive live
-in [`RELEASE_NOTES.md`](RELEASE_NOTES.md). Tagged builds extract the matching
-handwritten block from that single ledger rather than generating public notes
-from raw commits.
+in [`RELEASE_NOTES.md`](RELEASE_NOTES.md). Before tagging, work on the same
+unreleased feature is consolidated into one description of its final behavior,
+not a diary of interim fixes. Tagged builds publish that matching handwritten
+block and append a collapsed, linked raw commit list for developer-level detail;
+Nazo’s in-app changelog reads only the curated section.
 
 ## License
 
