@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.size
@@ -52,17 +54,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +115,12 @@ internal enum class NazoNavigationExitEdge { Bottom, End }
 
 internal fun nazoNavigationExitEdge(landscape: Boolean): NazoNavigationExitEdge =
     if (landscape) NazoNavigationExitEdge.End else NazoNavigationExitEdge.Bottom
+
+internal enum class NazoNavigationSelectionAxis { Horizontal, Vertical }
+
+internal fun nazoNavigationSelectionAxis(landscape: Boolean): NazoNavigationSelectionAxis =
+    if (landscape) NazoNavigationSelectionAxis.Vertical
+    else NazoNavigationSelectionAxis.Horizontal
 
 internal enum class NazoRailOutsideInsets { NavigationBars, TappableElements }
 
@@ -306,6 +320,7 @@ fun NazoBottomNav(
             selected = selected,
             floating = resolvedFloating,
             landscape = landscape,
+            reduceMotion = reduceMotion,
             onHomeClick = onHomeClick,
             onSettingsClick = onSettingsClick,
         )
@@ -317,6 +332,7 @@ private fun NazoBottomNavContent(
     selected: NazoTab,
     floating: Boolean,
     landscape: Boolean,
+    reduceMotion: Boolean,
     onHomeClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
@@ -328,6 +344,7 @@ private fun NazoBottomNavContent(
         NazoNavRail(
             selected = selected,
             floating = floating,
+            reduceMotion = reduceMotion,
             onHomeClick = onHomeClick,
             onSettingsClick = onSettingsClick,
         )
@@ -357,7 +374,14 @@ private fun NazoBottomNavContent(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavItems(selected = selected, isFloating = true, onHomeClick = onHomeClick, onSettingsClick = onSettingsClick)
+            NavItems(
+                selected = selected,
+                isFloating = true,
+                itemSpacing = 2.dp,
+                reduceMotion = reduceMotion,
+                onHomeClick = onHomeClick,
+                onSettingsClick = onSettingsClick,
+            )
         }
     } else {
         val cornerRadius = 24.dp
@@ -385,7 +409,14 @@ private fun NazoBottomNavContent(
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavItems(selected = selected, isFloating = false, onHomeClick = onHomeClick, onSettingsClick = onSettingsClick)
+            NavItems(
+                selected = selected,
+                isFloating = false,
+                itemSpacing = 32.dp,
+                reduceMotion = reduceMotion,
+                onHomeClick = onHomeClick,
+                onSettingsClick = onSettingsClick,
+            )
         }
     }
 }
@@ -401,6 +432,7 @@ private fun NazoBottomNavContent(
 private fun NazoNavRail(
     selected: NazoTab,
     floating: Boolean,
+    reduceMotion: Boolean,
     modifier: Modifier = Modifier,
     onHomeClick: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -418,7 +450,9 @@ private fun NazoNavRail(
         RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
     }
 
-    Column(
+    var homeBounds by remember(floating) { mutableStateOf<Rect?>(null) }
+    var settingsBounds by remember(floating) { mutableStateOf<Rect?>(null) }
+    Box(
         modifier = modifier
             // Floating capsules keep every navigation inset outside the painted
             // surface. That prevents a bottom gesture inset from becoming an
@@ -458,32 +492,46 @@ private fun NazoNavRail(
                 horizontal = if (floating) 6.dp else 8.dp,
                 vertical = if (floating) 6.dp else 10.dp,
             ),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Docked rail: both items get the SAME width so their selected fill is
-        // identical. Left to itself the Column sizes each item to its own
-        // content, and "Settings" (8 letters) drew a visibly wider highlight
-        // than "Home" (4). IntrinsicSize.Max measures the widest item and
-        // fillMaxWidth() makes the other match it. The floating rail is a
-        // hugging capsule by design, so it opts out.
-        val itemWidth = if (floating) Modifier else Modifier.fillMaxWidth()
-        NazoNavRailItem(
-            icon = Icons.Filled.Home,
-            label = "Home",
-            selected = selected == NazoTab.Home,
-            isFloating = floating,
-            modifier = itemWidth,
-            onClick = onHomeClick,
+        NazoNavigationSelectionIndicator(
+            selected = selected,
+            homeBounds = homeBounds,
+            settingsBounds = settingsBounds,
+            axis = nazoNavigationSelectionAxis(landscape = true),
+            reduceMotion = reduceMotion,
+            shape = if (floating) RoundedCornerShape(50) else RoundedCornerShape(18.dp),
         )
-        NazoNavRailItem(
-            icon = Icons.Filled.Settings,
-            label = "Settings",
-            selected = selected == NazoTab.Settings,
-            isFloating = floating,
-            modifier = itemWidth,
-            onClick = onSettingsClick,
-        )
+        Column(
+            modifier = if (floating) Modifier else Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Docked rail: both items get the SAME width so their selected fill
+            // is identical. The floating rail keeps its hugging capsule.
+            val itemWidth = if (floating) Modifier else Modifier.fillMaxWidth()
+            NazoNavRailItem(
+                icon = Icons.Filled.Home,
+                label = "Home",
+                selected = selected == NazoTab.Home,
+                isFloating = floating,
+                reduceMotion = reduceMotion,
+                modifier = itemWidth.onGloballyPositioned {
+                    homeBounds = it.boundsInParent()
+                },
+                onClick = onHomeClick,
+            )
+            NazoNavRailItem(
+                icon = Icons.Filled.Settings,
+                label = "Settings",
+                selected = selected == NazoTab.Settings,
+                isFloating = floating,
+                reduceMotion = reduceMotion,
+                modifier = itemWidth.onGloballyPositioned {
+                    settingsBounds = it.boundsInParent()
+                },
+                onClick = onSettingsClick,
+            )
+        }
     }
 }
 
@@ -499,18 +547,19 @@ private fun NazoNavRailItem(
     label: String,
     selected: Boolean,
     isFloating: Boolean,
+    reduceMotion: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val targetTint = if (selected) NazoOnPrimary else NazoTextSecondary
-    val targetBg = if (selected) NazoPrimary else Color.Transparent
-
-    val spec = tween<Color>(TAB_ANIM_MS, easing = FastOutSlowInEasing)
-    val animatedTint by animateColorAsState(targetValue = targetTint, animationSpec = spec, label = "rail_tint")
-    val animatedBg by animateColorAsState(targetValue = targetBg, animationSpec = spec, label = "rail_bg")
-
-    val currentTint = if (isFloating) animatedTint else targetTint
-    val currentBg = if (isFloating) animatedBg else targetBg
+    val animatedTint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = if (reduceMotion) snap() else {
+            tween(TAB_ANIM_MS, easing = FastOutSlowInEasing)
+        },
+        label = "rail_tint",
+    )
+    val labelAnimationMillis = if (reduceMotion) 1 else TAB_ANIM_MS
 
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -529,7 +578,6 @@ private fun NazoNavRailItem(
         verticalArrangement = Arrangement.Center,
         modifier = modifier
             .clip(shape)
-            .background(currentBg, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = indication,
@@ -545,7 +593,7 @@ private fun NazoNavRailItem(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = currentTint,
+            tint = animatedTint,
             modifier = Modifier.size(if (isFloating) 18.dp else 20.dp),
         )
 
@@ -557,19 +605,19 @@ private fun NazoNavRailItem(
         AnimatedVisibility(
             visible = !isFloating || selected,
             enter = expandVertically(
-                animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(labelAnimationMillis, easing = FastOutSlowInEasing),
                 expandFrom = Alignment.Top,
-            ) + fadeIn(animationSpec = tween(TAB_ANIM_MS)),
+            ) + fadeIn(animationSpec = tween(labelAnimationMillis)),
             exit = shrinkVertically(
-                animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(labelAnimationMillis, easing = FastOutSlowInEasing),
                 shrinkTowards = Alignment.Top,
-            ) + fadeOut(animationSpec = tween(TAB_ANIM_MS / 2)),
+            ) + fadeOut(animationSpec = tween((labelAnimationMillis / 2).coerceAtLeast(1))),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(6.dp))
                 StackedLetters(
                     text = label,
-                    color = currentTint,
+                    color = animatedTint,
                     fontSizeSp = 10f,
                     letterSpacing = 3.dp,
                 )
@@ -579,26 +627,112 @@ private fun NazoNavRailItem(
 }
 
 @Composable
+private fun NazoNavigationSelectionIndicator(
+    selected: NazoTab,
+    homeBounds: Rect?,
+    settingsBounds: Rect?,
+    axis: NazoNavigationSelectionAxis,
+    reduceMotion: Boolean,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    val target = when (selected) {
+        NazoTab.Home -> homeBounds
+        NazoTab.Settings -> settingsBounds
+    }
+    val density = LocalDensity.current
+    val targetLeading = target?.let { bounds ->
+        with(density) {
+            when (axis) {
+                NazoNavigationSelectionAxis.Horizontal -> bounds.left.toDp().value
+                NazoNavigationSelectionAxis.Vertical -> bounds.top.toDp().value
+            }
+        }
+    }
+    val targetTrailing = target?.let { bounds ->
+        with(density) {
+            when (axis) {
+                NazoNavigationSelectionAxis.Horizontal -> bounds.right.toDp().value
+                NazoNavigationSelectionAxis.Vertical -> bounds.bottom.toDp().value
+            }
+        }
+    }
+    val edges = rememberSlidingIndicatorEdges(
+        selectionKey = selected.ordinal,
+        targetLeading = targetLeading,
+        targetTrailing = targetTrailing,
+        reduceMotionOverride = reduceMotion,
+    )
+    if (target == null) return
+
+    val targetLeft = with(density) { target.left.toDp() }
+    val targetTop = with(density) { target.top.toDp() }
+    val targetWidth = with(density) { target.width.toDp() }
+    val targetHeight = with(density) { target.height.toDp() }
+    val indicatorExtent = (edges.trailing - edges.leading).coerceAtLeast(1f).dp
+    Box(
+        modifier = when (axis) {
+            NazoNavigationSelectionAxis.Horizontal -> Modifier
+                .offset(x = edges.leading.dp, y = targetTop)
+                .width(indicatorExtent)
+                .height(targetHeight)
+            NazoNavigationSelectionAxis.Vertical -> Modifier
+                .offset(x = targetLeft, y = edges.leading.dp)
+                .width(targetWidth)
+                .height(indicatorExtent)
+        }
+            .graphicsLayer { alpha = edges.alpha }
+            .background(NazoPrimary, shape),
+    )
+}
+
+@Composable
 private fun NavItems(
     selected: NazoTab,
     isFloating: Boolean,
+    itemSpacing: Dp,
+    reduceMotion: Boolean,
     onHomeClick: () -> Unit,
     onSettingsClick: () -> Unit,
 ) {
-    NazoNavItem(
-        icon = Icons.Filled.Home,
-        label = "Home",
-        selected = selected == NazoTab.Home,
-        isFloating = isFloating,
-        onClick = onHomeClick,
-    )
-    NazoNavItem(
-        icon = Icons.Filled.Settings,
-        label = "Settings",
-        selected = selected == NazoTab.Settings,
-        isFloating = isFloating,
-        onClick = onSettingsClick,
-    )
+    var homeBounds by remember(isFloating) { mutableStateOf<Rect?>(null) }
+    var settingsBounds by remember(isFloating) { mutableStateOf<Rect?>(null) }
+    Box {
+        NazoNavigationSelectionIndicator(
+            selected = selected,
+            homeBounds = homeBounds,
+            settingsBounds = settingsBounds,
+            axis = nazoNavigationSelectionAxis(landscape = false),
+            reduceMotion = reduceMotion,
+            shape = RoundedCornerShape(50),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NazoNavItem(
+                icon = Icons.Filled.Home,
+                label = "Home",
+                selected = selected == NazoTab.Home,
+                isFloating = isFloating,
+                reduceMotion = reduceMotion,
+                modifier = Modifier.onGloballyPositioned {
+                    homeBounds = it.boundsInParent()
+                },
+                onClick = onHomeClick,
+            )
+            NazoNavItem(
+                icon = Icons.Filled.Settings,
+                label = "Settings",
+                selected = selected == NazoTab.Settings,
+                isFloating = isFloating,
+                reduceMotion = reduceMotion,
+                modifier = Modifier.onGloballyPositioned {
+                    settingsBounds = it.boundsInParent()
+                },
+                onClick = onSettingsClick,
+            )
+        }
+    }
 }
 
 @Composable
@@ -607,19 +741,19 @@ private fun NazoNavItem(
     label: String,
     selected: Boolean,
     isFloating: Boolean,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val targetTint = if (selected) NazoOnPrimary else NazoTextSecondary
-    val targetBg = if (selected) NazoPrimary else Color.Transparent
-
-    // One shared duration so the colour fade and the label expand/collapse finish
-    // together — otherwise the pill keeps growing after it has finished tinting.
-    val spec = tween<Color>(TAB_ANIM_MS, easing = FastOutSlowInEasing)
-    val animatedTint by animateColorAsState(targetValue = targetTint, animationSpec = spec, label = "nav_tint")
-    val animatedBg by animateColorAsState(targetValue = targetBg, animationSpec = spec, label = "nav_bg")
-
-    val currentTint = if (isFloating) animatedTint else targetTint
-    val currentBg = if (isFloating) animatedBg else targetBg
+    val animatedTint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = if (reduceMotion) snap() else {
+            tween(TAB_ANIM_MS, easing = FastOutSlowInEasing)
+        },
+        label = "nav_tint",
+    )
+    val labelAnimationMillis = if (reduceMotion) 1 else TAB_ANIM_MS
 
     val context = LocalContext.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -627,9 +761,8 @@ private fun NazoNavItem(
     val shape = rememberNazoPillCornerMorphShape(interactionSource)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .clip(shape)
-            .background(currentBg, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = indication,
@@ -640,40 +773,31 @@ private fun NazoNavItem(
             .padding(horizontal = 18.dp, vertical = 9.dp),
     ) {
         Icon(
-            imageVector = icon, 
-            contentDescription = label, 
-            tint = currentTint, 
-            modifier = Modifier.size(18.dp)
+            imageVector = icon,
+            contentDescription = label,
+            tint = animatedTint,
+            modifier = Modifier.size(18.dp),
         )
-        
-        // In floating mode only the SELECTED tab shows its label, so the pill
-        // expands as it gains the tab and collapses to a bare icon as it loses it.
-        //
-        // The enter/exit must be HORIZONTAL. AnimatedVisibility defaults to
-        // expandVertically/shrinkVertically, which grew the label from zero
-        // HEIGHT — on a short horizontal pill that reads as a vertical squash,
-        // not an expand. expandHorizontally + the shared duration gives the
-        // sideways grow/shrink this is meant to be.
-        //
-        // This also replaces animateContentSize() on the Row: AnimatedVisibility
-        // already animates the size it contributes, so having both meant two
-        // animators fighting over the same width.
+
+        // Floating navigation keeps only the selected label. Its size change
+        // continues to shape the compact capsule while the shared highlight
+        // physically stretches and travels between the measured tab bounds.
         AnimatedVisibility(
             visible = !isFloating || selected,
             enter = expandHorizontally(
-                animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(labelAnimationMillis, easing = FastOutSlowInEasing),
                 expandFrom = Alignment.Start,
-            ) + fadeIn(animationSpec = tween(TAB_ANIM_MS)),
+            ) + fadeIn(animationSpec = tween(labelAnimationMillis)),
             exit = shrinkHorizontally(
-                animationSpec = tween(TAB_ANIM_MS, easing = FastOutSlowInEasing),
+                animationSpec = tween(labelAnimationMillis, easing = FastOutSlowInEasing),
                 shrinkTowards = Alignment.Start,
-            ) + fadeOut(animationSpec = tween(TAB_ANIM_MS / 2)),
+            ) + fadeOut(animationSpec = tween((labelAnimationMillis / 2).coerceAtLeast(1))),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(7.dp))
                 Text(
                     text = label,
-                    color = currentTint,
+                    color = animatedTint,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 )

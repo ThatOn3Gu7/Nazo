@@ -51,6 +51,8 @@ class AppearanceCustomPaletteContractTest {
         assertTrue(source.contains("updateFromPosition(change.position)"))
         assertTrue(source.contains("Icons.Outlined.Colorize"))
         assertTrue(source.contains("contentDescription = \"Open visual color picker\""))
+        assertTrue(source.contains("CUSTOM_PICKER_ENTRY_COLORS.forEachIndexed"))
+        assertTrue(source.contains("CustomPalettePickerTrayEntry("))
         assertTrue(source.indexOf("Icons.Outlined.Colorize") < source.indexOf("CUSTOM_PALETTE_SWATCHES.forEach"))
         assertTrue(source.contains("label = { Text(\"Hex color\") }"))
         assertTrue(source.contains("text = \"COLOR TRAY\""))

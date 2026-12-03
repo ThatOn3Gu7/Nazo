@@ -1,9 +1,18 @@
 package quiz.thaton3app.nazo.ui.components
 
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NazoBottomNavTest {
+    private val source: String by lazy {
+        sequenceOf(
+            File("src/main/kotlin/quiz/thaton3app/nazo/ui/components/NazoBottomNav.kt"),
+            File("app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/NazoBottomNav.kt"),
+        ).first(File::isFile).readText()
+    }
 
     @Test
     fun threeButtonNavigationKeepsTheWholeAppBarOutsideSystemButtons() {
@@ -31,6 +40,28 @@ class NazoBottomNavTest {
     fun visibilityMotionLeavesThroughTheEdgeWhereNavigationIsAttached() {
         assertEquals(NazoNavigationExitEdge.Bottom, nazoNavigationExitEdge(landscape = false))
         assertEquals(NazoNavigationExitEdge.End, nazoNavigationExitEdge(landscape = true))
+    }
+
+    @Test
+    fun selectionHighlightTravelsAlongTheBarsPhysicalAxis() {
+        assertEquals(
+            NazoNavigationSelectionAxis.Horizontal,
+            nazoNavigationSelectionAxis(landscape = false),
+        )
+        assertEquals(
+            NazoNavigationSelectionAxis.Vertical,
+            nazoNavigationSelectionAxis(landscape = true),
+        )
+    }
+
+    @Test
+    fun oneMeasuredIndicatorReplacesPerItemBackgroundFades() {
+        assertTrue(source.contains("NazoNavigationSelectionIndicator("))
+        assertTrue(source.contains("homeBounds = it.boundsInParent()"))
+        assertTrue(source.contains("settingsBounds = it.boundsInParent()"))
+        assertTrue(source.contains("rememberSlidingIndicatorEdges("))
+        assertTrue(source.contains("reduceMotionOverride = reduceMotion"))
+        assertFalse(source.contains("animatedBg"))
     }
 
     @Test

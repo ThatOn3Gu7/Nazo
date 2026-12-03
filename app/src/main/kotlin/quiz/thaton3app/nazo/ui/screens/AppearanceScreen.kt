@@ -1491,6 +1491,17 @@ private val CUSTOM_PALETTE_SWATCHES = listOf(
     "#CBD5E1", "#64748B", "#334155", "#18181B", "#0F172A", "#000000",
 )
 
+private val CUSTOM_PICKER_ENTRY_COLORS = listOf(
+    Color(0xFFEF4444),
+    Color(0xFFF97316),
+    Color(0xFFEAB308),
+    Color(0xFF22C55E),
+    Color(0xFF06B6D4),
+    Color(0xFF3B82F6),
+    Color(0xFF8B5CF6),
+    Color(0xFFD946EF),
+)
+
 @Composable
 private fun CustomPaletteExperimentalBadge() {
     Surface(
@@ -1793,6 +1804,49 @@ private fun CustomPaletteRoleGrid(
 }
 
 @Composable
+private fun CustomPalettePickerTrayEntry(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .semantics { contentDescription = "Open visual color picker" }
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .border(
+                width = 1.dp,
+                color = NazoTextSecondary.copy(alpha = 0.32f),
+                shape = CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val slice = 360f / CUSTOM_PICKER_ENTRY_COLORS.size
+            CUSTOM_PICKER_ENTRY_COLORS.forEachIndexed { index, color ->
+                drawArc(
+                    color = color,
+                    startAngle = index * slice,
+                    sweepAngle = slice,
+                    useCenter = true,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(NazoSurface.copy(alpha = 0.92f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Colorize,
+                contentDescription = null,
+                tint = NazoTextPrimary,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun CustomPaletteColorEditor(
     role: CustomPaletteRole,
     value: String,
@@ -1866,27 +1920,9 @@ private fun CustomPaletteColorEditor(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .semantics { contentDescription = "Open visual color picker" }
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(NazoPrimary.copy(alpha = 0.12f))
-                    .border(
-                        width = 1.5.dp,
-                        color = NazoPrimary,
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                    .clickable { showVisualPicker = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Colorize,
-                    contentDescription = null,
-                    tint = NazoPrimary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            CustomPalettePickerTrayEntry(
+                onClick = { showVisualPicker = true },
+            )
             CUSTOM_PALETTE_SWATCHES.forEach { hex ->
                 val color = requireNotNull(customHexColorOrNull(hex))
                 val selected = normalized == hex
