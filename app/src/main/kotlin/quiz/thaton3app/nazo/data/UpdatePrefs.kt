@@ -10,13 +10,41 @@ class UpdatePrefs(context: Context) {
     var updateFrequency: UpdateFrequency
         get() = try {
             UpdateFrequency.valueOf(
-                prefs.getString("update_frequency", UpdateFrequency.WEEKLY.name)
+                prefs.getString(KEY_FREQUENCY, UpdateFrequency.WEEKLY.name)
                     ?: UpdateFrequency.WEEKLY.name
             )
         } catch (_: Exception) {
             UpdateFrequency.WEEKLY
         }
-        set(value) = prefs.edit().putString("update_frequency", value.name).apply()
+        set(value) = prefs.edit().putString(KEY_FREQUENCY, value.name).apply()
+
+    var customUpdateInterval: CustomUpdateInterval
+        get() {
+            val value = prefs.getInt(KEY_CUSTOM_INTERVAL_VALUE, CustomUpdateInterval.Default.value)
+            val unit = UpdateIntervalUnit.fromPersisted(
+                prefs.getString(
+                    KEY_CUSTOM_INTERVAL_UNIT,
+                    CustomUpdateInterval.Default.unit.persistedValue,
+                )
+            )
+            return CustomUpdateInterval.fromStored(value, unit)
+        }
+        set(value) {
+            prefs.edit()
+                .putInt(KEY_CUSTOM_INTERVAL_VALUE, value.value)
+                .putString(KEY_CUSTOM_INTERVAL_UNIT, value.unit.persistedValue)
+                .apply()
+        }
+
+    var updateSchedule: UpdateSchedule
+        get() = UpdateSchedule(updateFrequency, customUpdateInterval)
+        set(value) {
+            prefs.edit()
+                .putString(KEY_FREQUENCY, value.frequency.name)
+                .putInt(KEY_CUSTOM_INTERVAL_VALUE, value.customInterval.value)
+                .putString(KEY_CUSTOM_INTERVAL_UNIT, value.customInterval.unit.persistedValue)
+                .apply()
+        }
 
     var includePrereleases: Boolean
         get() = prefs.getBoolean("include_prereleases", false)
@@ -27,5 +55,11 @@ class UpdatePrefs(context: Context) {
 
     fun setLastNotifiedVersion(version: String) {
         prefs.edit().putString("last_notified_version", version).apply()
+    }
+
+    private companion object {
+        const val KEY_FREQUENCY = "update_frequency"
+        const val KEY_CUSTOM_INTERVAL_VALUE = "custom_update_interval_value"
+        const val KEY_CUSTOM_INTERVAL_UNIT = "custom_update_interval_unit"
     }
 }

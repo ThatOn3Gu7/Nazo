@@ -9,7 +9,9 @@ history; there should be no per-version release-note files.
 
 ## Next release
 
-_No player-visible changes recorded yet._
+### 2026-11-04 UTC
+
+- **Improved** — Automatic update checks now spell out their real cadence as every app launch, every 7 days, every 14 days, or manual only instead of using ambiguous “bi-weekly” wording. A custom schedule can repeat in whole minutes, hours, days, or weeks from 15 minutes through 90 days; the saved interval drives WorkManager directly, while the chooser explains that Android may defer background work for battery or connectivity.
 
 ## Release archive
 

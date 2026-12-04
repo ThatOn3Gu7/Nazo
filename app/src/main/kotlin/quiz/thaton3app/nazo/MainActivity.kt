@@ -62,7 +62,7 @@ open class MainActivity : ComponentActivity() {
         }
         CrashReporter.note("Main activity created")
         // Schedule background update checks per the saved frequency preference.
-        UpdateScheduler.apply(this, UpdatePrefs(this).updateFrequency)
+        UpdateScheduler.apply(this, UpdatePrefs(this).updateSchedule)
         // Successful package replacement normally delivers MY_PACKAGE_REPLACED
         // to the cleanup receiver. This launch-time check is a durable fallback:
         // it deletes only when Android's lastUpdateTime advanced after we opened
