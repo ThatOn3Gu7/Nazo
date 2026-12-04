@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
@@ -41,6 +43,8 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 fun ShareResultButton(
     content: ShareResultCardContent,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    showPrivacyNote: Boolean = true,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -79,13 +83,19 @@ fun ShareResultButton(
             enabled = !sharing,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp),
+                .height(if (compact) 64.dp else 56.dp),
             containerColor = NazoBackground,
             muted = true,
+            contentPadding = if (compact) {
+                PaddingValues(horizontal = 7.dp, vertical = 8.dp)
+            } else {
+                PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+            },
         ) {
+            val actionColor = if (failed && compact) NazoError else NazoTextPrimary
             if (sharing) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(if (compact) 18.dp else 19.dp),
                     strokeWidth = 2.dp,
                     color = NazoTextSecondary,
                 )
@@ -93,27 +103,42 @@ fun ShareResultButton(
                 Icon(
                     imageVector = Icons.Outlined.Share,
                     contentDescription = null,
-                    tint = NazoTextPrimary,
-                    modifier = Modifier.size(20.dp),
+                    tint = actionColor,
+                    modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(if (compact) 5.dp else 8.dp))
             Text(
-                text = if (sharing) "Preparing Card…" else "Share Result Card",
-                color = if (sharing) NazoTextSecondary else NazoTextPrimary,
-                style = MaterialTheme.typography.bodyLarge,
+                text = when {
+                    sharing && compact -> "Preparing…"
+                    sharing -> "Preparing Card…"
+                    failed && compact -> "Retry Share"
+                    compact -> "Share"
+                    else -> "Share Result Card"
+                },
+                color = if (sharing) NazoTextSecondary else actionColor,
+                style = if (compact) {
+                    MaterialTheme.typography.labelLarge
+                } else {
+                    MaterialTheme.typography.bodyLarge
+                },
                 fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = if (compact) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(7.dp))
-        Text(
-            text = RESULT_CARD_PRIVACY_NOTE,
-            color = NazoTextSecondary,
-            style = MaterialTheme.typography.labelSmall,
-            textAlign = TextAlign.Center,
-        )
+        if (showPrivacyNote) {
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = RESULT_CARD_PRIVACY_NOTE,
+                color = NazoTextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+            )
+        }
         AnimatedVisibility(
-            visible = failed,
+            visible = failed && !compact,
             enter = fadeIn(),
             exit = fadeOut(),
         ) {

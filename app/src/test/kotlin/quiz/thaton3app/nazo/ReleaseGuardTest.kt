@@ -3,6 +3,7 @@ package quiz.thaton3app.nazo
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +14,8 @@ class ReleaseGuardTest {
     private val repoRoot: File = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
         .first { File(it, ".github/scripts/validate_release_build.py").isFile }
     private val script = File(repoRoot, ".github/scripts/validate_release_build.py")
+    private val notesScript = File(repoRoot, ".github/scripts/gen_release_notes.py")
+    private val releaseWorkflow = File(repoRoot, ".github/workflows/build-release.yml")
 
     @Test
     fun exactVersionTagWithCompleteSigningInputsPasses() {
@@ -21,8 +24,8 @@ class ReleaseGuardTest {
         }
         try {
             val result = runGuard(
-                tag = "v14.0",
-                version = "14.0",
+                tag = "v15.0",
+                version = "15.0",
                 keystore = keystore,
                 credentialsPresent = true,
             )
@@ -36,7 +39,7 @@ class ReleaseGuardTest {
     fun tagMustBeSupportedAndExactlyMatchVersionName() {
         val keystore = Files.createTempFile("nazo-release", ".jks").toFile().apply { writeText("x") }
         try {
-            val mismatch = runGuard("v14.0-beta02", "14.0", keystore, true)
+            val mismatch = runGuard("v15.0-beta02", "15.0", keystore, true)
             assertNotEquals(0, mismatch.code)
             assertTrue(mismatch.output.contains("does not match"))
 
@@ -51,8 +54,8 @@ class ReleaseGuardTest {
     @Test
     fun officialTagCannotBuildWithoutEverySigningInputAndKeystore() {
         val missingCredentials = runGuard(
-            tag = "v14.0",
-            version = "14.0",
+            tag = "v15.0",
+            version = "15.0",
             keystore = File(repoRoot, "missing-release-key.jks"),
             credentialsPresent = false,
         )
@@ -66,7 +69,7 @@ class ReleaseGuardTest {
     fun unsignedReleaseAssemblyRemainsAvailableForOrdinaryPrChecks() {
         val result = runGuard(
             tag = "arena/branch",
-            version = "14.0",
+            version = "15.0",
             keystore = File(repoRoot, "missing-release-key.jks"),
             credentialsPresent = false,
             refType = "branch",
@@ -78,7 +81,7 @@ class ReleaseGuardTest {
     @Test
     fun stableGitHubNotesAndInAppChangelogUseTheSameHandwrittenPoints() {
         val release = NAZO_CHANGELOG.first()
-        assertEquals("14.0", release.version)
+        assertEquals("15.0", release.version)
 
         val ledger = File(repoRoot, "RELEASE_NOTES.md").readText()
         val start = "<!--NAZO_RELEASE_${release.version}_START-->"
@@ -88,6 +91,42 @@ class ReleaseGuardTest {
         release.changes.forEach { point ->
             assertTrue("GitHub notes are missing: $point", body.contains("- $point"))
         }
+    }
+
+    @Test
+    fun handwrittenReleaseKeepsRawCommitsInGitHubOnlyDisclosure() {
+        val process = ProcessBuilder(
+            "python3",
+            notesScript.absolutePath,
+        )
+            .directory(repoRoot)
+            .redirectErrorStream(true)
+            .apply { environment()["GITHUB_REF_NAME"] = "v15.0" }
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val code = process.waitFor()
+
+        assertEquals(output, 0, code)
+        val curated = output.substringAfter("<!--NAZO_NOTES_START-->")
+            .substringBefore("<!--NAZO_NOTES_END-->")
+        val disclosure = output.substringAfter("<!--NAZO_NOTES_END-->")
+        assertTrue(curated.contains("# Nazo 15.0 — Mastery in Motion"))
+        assertFalse(curated.contains("/commit/"))
+        assertTrue(disclosure.contains("<details>"))
+        assertTrue(disclosure.contains("All commits since the previous official release ("))
+        assertTrue(disclosure.contains("https://github.com/ThatOn3Gu7/Nazo/commit/"))
+    }
+
+    @Test
+    fun releaseWorkflowRangesFromThePreviousOfficialStableTag() {
+        val workflow = releaseWorkflow.readText()
+        assertTrue(workflow.contains("git tag --list 'v*' --sort=-version:refname"))
+        assertTrue(workflow.contains("grep -E '^v[0-9]+\\.[0-9]+(\\.[0-9]+)?$'"))
+        assertTrue(workflow.contains("grep -Fxv \"\$GITHUB_REF_NAME\""))
+        assertTrue(workflow.contains("git merge-base --is-ancestor \"\$PREV\" HEAD"))
+        assertTrue(workflow.contains("git show -s --format='%s' \"\$PREV^{commit}\""))
+        assertTrue(workflow.contains("RANGE=\"\$BASE..HEAD\""))
+        assertTrue(workflow.contains("gen_release_notes.py \"\$RANGE\" \"\$LABEL\""))
     }
 
     private fun runGuard(
@@ -101,7 +140,7 @@ class ReleaseGuardTest {
             "python3",
             script.absolutePath,
             "--version", version,
-            "--version-code", "14",
+            "--version-code", "15",
             "--keystore", keystore.absolutePath,
         )
         if (credentialsPresent) command += "--credentials-present"

@@ -39,6 +39,30 @@ data class ChangelogEntry(
  */
 val NAZO_CHANGELOG: List<ChangelogEntry> = listOf(
     ChangelogEntry(
+        version = "15.0",
+        date = "4 Nov 2026",
+        changes = listOf(
+            "Sudden Death, Confidence, Category Climb, and Reverse Quiz join the main mode lineup. Each has its own rules, records, Results identity, replay path, saved setup support, process recovery, and privacy-safe sharing without fragmenting the familiar answer flow.",
+            "Adaptive difficulty now responds to durable topic mastery and in-run evidence, standard finite quizzes finish with a rewarded Boss question, the Daily Challenge follows a reproducible Warm-up → Climb → Summit ladder, and four curated offline challenge packs provide quality-reviewed themed journeys.",
+            "Local launches now open through a clear challenge portal, while AI-backed work keeps its honest preparation state. One capability map and launch coordinator keep local, offline, cached, provider-required, fallback, retry, cancellation, and stale-response behavior consistent across Home and play.",
+            "Focused Home puts one compact game builder first, with the optional Classic layout still available. Play Library organizes curated packs and up to eight reusable saved setups, recent-topic shortcuts make returning easy, and setup validation explains unsupported topics, missing connectivity, providers, or models before Start can fail.",
+            "“Next for you” can prioritize Daily, misses, weak or returning topics, while a gentle Welcome Back summary and Topic Comeback offer useful re-entry after time away. Daily, any-three-days, and Weekend routines adapt that guidance, and earned streak shields can protect a complete missed daily gap without payment or pressure.",
+            "Topic Mastery now grows into a searchable action-first map built from durable accuracy, recent recall, repetition, and Confidence evidence. Strong, Improving, Building, and Needs practice signals explain themselves, launch focused Adaptive practice, and award evidence-based Bronze, Silver, or Gold crowns with visible thresholds.",
+            "Weekly Learning Recap turns four weeks of small private daily aggregates into a seven-day rhythm, previous-week comparison, topic movement, and one humane next step. It stores no question text and travels with the existing statistics backup.",
+            "Progression now includes permanent unlockable profile titles, spoiler-safe locked-badge progress, and a bounded personal-best timeline for accuracy, pace, endless modes, Blitz, and meaningful streaks. Statistics can share a polished collection card with level and XP, badge highlights, titles, crowns, mastery, personal-best evidence, and the current week—never profile, question, or answer content.",
+            "Quiz-family and Guessing rounds now keep feedback connected to the graded answer, mark wrong and correct responses separately, and dock Next, Finish, or See Results outside scrolling content. Shared compact headers, wide-screen reading frames, independent landscape panes, staged questions, urgency cues, and mode-specific atmosphere keep play readable without changing scoring.",
+            "Timed modes now share one lifecycle for starting, pausing, expiring, restoring, and completing. A durable idempotent event ledger safely replays statistics, XP, Daily rewards, records, packs, rivals, streaks, and unlocks after interruption without counting a session twice.",
+            "AI decks pass deterministic quality checks for malformed, ambiguous, duplicate, giveaway, or leaked-answer content before cache or play. Stable question identities, bounded freshness-aware caches, recent-history checks, model-specific keys, and explicit offline fallback keep generated sessions varied and recoverable.",
+            "Results now land as one short score-and-reward story, gathering earned XP, levels, records, bonuses, shields, titles, and badges before a compact action hierarchy. One-tap mistake rematches retry only the missed questions, and Friendly Rival ghosts let repeated finite setups race a private local score-and-time target.",
+            "Quiz-family, Guessing, and Versus Results export theme-matched 4:5 cards asynchronously with clear privacy guidance and retry feedback. Review, Home, Share, replay, rematch, and miss-practice actions stay balanced and reachable in portrait, landscape, and larger text instead of forming a long stack.",
+            "Accessibility Studio centralizes text size, high contrast, reduced motion, timer assistance, haptics, and sound. Android font scale, Remove animations, and Battery Saver remain authoritative, while the optional Classic Home and wide-window layouts provide additional structural choices.",
+            "Appearance gains an experimental custom palette studio with separate light and dark recipes, validated color input, a visual picker, live preview, derived support shades, and automatic contrast correction. Theme changes reveal from the correct corner, accent changes morph cohesively, and sound styles can be previewed even while gameplay sound is off.",
+            "Settings search understands practical aliases and opens the real matching control. Navigation uses one traveling selection highlight across portrait bars, landscape rails, Play Library, and segmented controls; deliberate predictive-back previews name their destination, while quick everyday back flicks stay visually quiet.",
+            "Unexpected uncaught errors now open an isolated, theme-aware Recovery Mode with an immediate credential-redacted report, local copy and ZIP sharing, Restart, and Close. Nothing uploads automatically, and crash reports remain outside backup.",
+            "About can install verified signed workflow snapshots, reports local startup/frame/image/battery budgets without telemetry, and keeps stable or opted-in pre-release updates resilient to GitHub API limits. Official tagged builds still require matching versions, complete signing inputs, and verified APK signatures before publication.",
+        ),
+    ),
+    ChangelogEntry(
         version = "14.0",
         date = "4 Nov 2026",
         changes = listOf(
@@ -236,75 +260,118 @@ const val NAZO_LICENSE_SUMMARY: String =
         "Foundation, either version 3 of the License, or (at your option) any " +
         "later version."
 
-/** A third-party dependency, as declared in gradle/libs.versions.toml. */
+/** A runtime component represented in Nazo's release dependency graph. */
 data class ThirdPartyLibrary(
     val name: String,
     val version: String,
     val license: String,
+    val module: String,
     val url: String,
 )
 
 /**
- * Third-party libraries Nazo ships.
+ * Top-level third-party modules declared for Nazo's release code, plus the
+ * Kotlin runtime components referenced directly by app source. This intentionally
+ * mirrors the app's dependency surface rather than listing every transitive
+ * implementation detail. Optional modules such as GIF decoding, Lifecycle's
+ * Compose bridge, and Media3 effects stay visible instead of being hidden behind
+ * one broad family name.
  *
- * Versions that come from the Compose BOM are shown as the BOM's version, since
- * that is what actually pins them. Keep in sync with libs.versions.toml.
+ * Compose artifacts show the BOM version that pins them. The Compose BOM itself
+ * is a dependency platform, not code bundled into the APK, so it is not counted
+ * here. Build plugins, test-only dependencies, and debug-only tooling are also
+ * excluded. Keep this list synchronized with `app/build.gradle.kts` and
+ * `gradle/libs.versions.toml`; ThirdPartyLibrariesTest enforces that contract.
  */
 val NAZO_LIBRARIES: List<ThirdPartyLibrary> = listOf(
     ThirdPartyLibrary(
         "Activity Compose", "1.11.0", "Apache-2.0",
+        "androidx.activity:activity-compose",
         "https://developer.android.com/jetpack/androidx/releases/activity",
     ),
     ThirdPartyLibrary(
-        "Coil", "2.7.0", "Apache-2.0",
-        "https://github.com/coil-kt/coil",
-    ),
-    ThirdPartyLibrary(
         "AndroidX ExifInterface", "1.3.7", "Apache-2.0",
+        "androidx.exifinterface:exifinterface",
         "https://developer.android.com/jetpack/androidx/releases/exifinterface",
     ),
     ThirdPartyLibrary(
-        "Compose BOM", "2025.10.01", "Apache-2.0",
-        "https://developer.android.com/jetpack/compose/bom",
+        "Coil Compose", "2.7.0", "Apache-2.0",
+        "io.coil-kt:coil-compose",
+        "https://github.com/coil-kt/coil",
     ),
     ThirdPartyLibrary(
-        "Compose Material 3", "2025.10.01", "Apache-2.0",
+        "Coil GIF", "2.7.0", "Apache-2.0",
+        "io.coil-kt:coil-gif",
+        "https://github.com/coil-kt/coil",
+    ),
+    ThirdPartyLibrary(
+        "Compose Material 3", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.material3:material3",
         "https://developer.android.com/jetpack/androidx/releases/compose-material3",
     ),
     ThirdPartyLibrary(
-        "Compose UI", "2025.10.01", "Apache-2.0",
+        "Compose Material Icons Extended", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.material:material-icons-extended",
+        "https://developer.android.com/jetpack/androidx/releases/compose-material",
+    ),
+    ThirdPartyLibrary(
+        "Compose UI", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.ui:ui",
+        "https://developer.android.com/jetpack/androidx/releases/compose-ui",
+    ),
+    ThirdPartyLibrary(
+        "Compose UI Graphics", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.ui:ui-graphics",
+        "https://developer.android.com/jetpack/androidx/releases/compose-ui",
+    ),
+    ThirdPartyLibrary(
+        "Compose UI Tooling Preview", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.ui:ui-tooling-preview",
         "https://developer.android.com/jetpack/androidx/releases/compose-ui",
     ),
     ThirdPartyLibrary(
         "Core KTX", "1.17.0", "Apache-2.0",
+        "androidx.core:core-ktx",
         "https://developer.android.com/jetpack/androidx/releases/core",
     ),
     ThirdPartyLibrary(
         "Core SplashScreen", "1.2.0", "Apache-2.0",
+        "androidx.core:core-splashscreen",
         "https://developer.android.com/jetpack/androidx/releases/core",
     ),
     ThirdPartyLibrary(
-        "Kotlin Standard Library", "2.1.0", "Apache-2.0",
-        "https://github.com/JetBrains/kotlin",
-    ),
-    ThirdPartyLibrary(
-        "Kotlin Coroutines", "2.1.0", "Apache-2.0",
+        "Kotlin Coroutines", "1.9.0", "Apache-2.0",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-android",
         "https://github.com/Kotlin/kotlinx.coroutines",
     ),
     ThirdPartyLibrary(
-        "Lifecycle Runtime", "2.9.2", "Apache-2.0",
+        "Kotlin Standard Library", "2.1.0", "Apache-2.0",
+        "org.jetbrains.kotlin:kotlin-stdlib",
+        "https://github.com/JetBrains/kotlin",
+    ),
+    ThirdPartyLibrary(
+        "Lifecycle Runtime Compose", "2.9.2", "Apache-2.0",
+        "androidx.lifecycle:lifecycle-runtime-compose",
         "https://developer.android.com/jetpack/androidx/releases/lifecycle",
     ),
     ThirdPartyLibrary(
-        "Material Icons Extended", "2025.10.01", "Apache-2.0",
-        "https://developer.android.com/jetpack/androidx/releases/compose-material",
+        "Lifecycle Runtime KTX", "2.9.2", "Apache-2.0",
+        "androidx.lifecycle:lifecycle-runtime-ktx",
+        "https://developer.android.com/jetpack/androidx/releases/lifecycle",
     ),
     ThirdPartyLibrary(
-        "Media3 Transformer & Effects", "1.5.1", "Apache-2.0",
+        "Media3 Effect", "1.5.1", "Apache-2.0",
+        "androidx.media3:media3-effect",
         "https://developer.android.com/media/media3/transformer",
     ),
     ThirdPartyLibrary(
-        "WorkManager", "2.9.1", "Apache-2.0",
+        "Media3 Transformer", "1.5.1", "Apache-2.0",
+        "androidx.media3:media3-transformer",
+        "https://developer.android.com/media/media3/transformer",
+    ),
+    ThirdPartyLibrary(
+        "WorkManager KTX", "2.9.1", "Apache-2.0",
+        "androidx.work:work-runtime-ktx",
         "https://developer.android.com/jetpack/androidx/releases/work",
     ),
 )

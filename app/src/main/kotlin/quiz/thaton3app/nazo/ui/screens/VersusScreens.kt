@@ -68,8 +68,7 @@ import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.components.CelebrationOverlay
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoPrimaryButton
-import quiz.thaton3app.nazo.ui.components.ResultUtilityActions
-import quiz.thaton3app.nazo.ui.components.ShareResultButton
+import quiz.thaton3app.nazo.ui.components.ResultActionLayout
 import quiz.thaton3app.nazo.ui.components.ShareResultCardContent
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
@@ -499,34 +498,35 @@ fun VersusResultsScreen(
 
             Spacer(Modifier.height(36.dp))
 
-            NazoPrimaryButton(
-                onClick = {
-                    Haptics.light(context)
-                    onPlayAgain()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-            ) {
-                Icon(Icons.Filled.Replay, contentDescription = null, tint = NazoOnPrimary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Rematch", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(12.dp))
-            ResultUtilityActions(
-                onReviewAnswers = onReviewAnswers,
-                onHomeClick = onHomeClick,
-            )
-            Spacer(Modifier.height(12.dp))
-            ShareResultButton(
-                content = ShareResultCardContent.versus(
+            ResultActionLayout(
+                shareContent = ShareResultCardContent.versus(
                     playerOneScore = p1Score,
                     playerTwoScore = p2Score,
                     totalQuestions = totalQuestions,
                     difficulty = difficulty,
                 ),
-                modifier = Modifier.fillMaxWidth(),
-            )
+                onReviewAnswers = onReviewAnswers,
+                onHomeClick = onHomeClick,
+            ) {
+                NazoPrimaryButton(
+                    onClick = {
+                        Haptics.light(context)
+                        onPlayAgain()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Replay,
+                        contentDescription = null,
+                        tint = NazoOnPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Rematch", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
 
     }

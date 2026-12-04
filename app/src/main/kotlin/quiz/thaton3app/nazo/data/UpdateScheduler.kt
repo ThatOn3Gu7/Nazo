@@ -17,9 +17,14 @@ object UpdateScheduler {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-    fun apply(context: Context, frequency: UpdateFrequency) {
+    /**
+     * Applies the complete saved cadence. Periodic work is intentionally
+     * inexact: Android may defer it for battery, Doze, or network availability,
+     * but WorkManager keeps the selected repeat interval as its target.
+     */
+    fun apply(context: Context, schedule: UpdateSchedule) {
         val workManager = WorkManager.getInstance(context)
-        when (frequency) {
+        when (schedule.frequency) {
             UpdateFrequency.EVERY_LAUNCH -> {
                 workManager.cancelUniqueWork(UNIQUE_WORK)
                 workManager.enqueueUniqueWork(
@@ -30,20 +35,14 @@ object UpdateScheduler {
                         .build()
                 )
             }
-            UpdateFrequency.WEEKLY -> {
+            UpdateFrequency.WEEKLY,
+            UpdateFrequency.BI_WEEKLY,
+            UpdateFrequency.CUSTOM -> {
+                val intervalMinutes = requireNotNull(schedule.repeatIntervalMinutes)
                 workManager.enqueueUniquePeriodicWork(
                     UNIQUE_WORK,
                     ExistingPeriodicWorkPolicy.UPDATE,
-                    PeriodicWorkRequestBuilder<UpdateCheckWorker>(7, TimeUnit.DAYS)
-                        .setConstraints(networkConstraint)
-                        .build()
-                )
-            }
-            UpdateFrequency.BI_WEEKLY -> {
-                workManager.enqueueUniquePeriodicWork(
-                    UNIQUE_WORK,
-                    ExistingPeriodicWorkPolicy.UPDATE,
-                    PeriodicWorkRequestBuilder<UpdateCheckWorker>(14, TimeUnit.DAYS)
+                    PeriodicWorkRequestBuilder<UpdateCheckWorker>(intervalMinutes, TimeUnit.MINUTES)
                         .setConstraints(networkConstraint)
                         .build()
                 )

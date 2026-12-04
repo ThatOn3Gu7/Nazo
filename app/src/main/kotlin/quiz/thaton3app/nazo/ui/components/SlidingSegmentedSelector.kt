@@ -52,61 +52,86 @@ internal fun slidingSelectionDirection(
     else -> SlidingSelectionDirection.Stationary
 }
 
-private data class SlidingIndicatorEdges(
+internal data class SlidingIndicatorEdges(
     val leading: Float,
     val trailing: Float,
     val alpha: Float,
 )
 
 /**
- * Drives either axis of a physical segmented indicator. The destination-facing
- * edge uses a quicker spring while the rear edge follows with a softer spring.
+ * Drives either axis of a physical indicator between arbitrary measured bounds.
+ * The destination-facing edge uses a quicker spring while the rear edge follows
+ * with a softer spring, producing the same elastic travel for equal segments
+ * and variable-size navigation items.
  */
 @Composable
-private fun rememberSlidingIndicatorEdges(
-    optionCount: Int,
-    selectedIndex: Int?,
-    indicatorExtent: Float,
-    stepExtent: Float,
+internal fun rememberSlidingIndicatorEdges(
+    selectionKey: Int?,
+    targetLeading: Float?,
+    targetTrailing: Float?,
+    reduceMotionOverride: Boolean? = null,
 ): SlidingIndicatorEdges {
-    val reduceMotion = rememberSystemReduceMotion()
-    val currentIndex = selectedIndex?.coerceIn(0, optionCount - 1)
-    val initialIndex = currentIndex ?: 0
-    val leadingEdge = remember(optionCount, indicatorExtent, stepExtent) {
-        Animatable(initialIndex * stepExtent)
+    val systemReduceMotion = rememberSystemReduceMotion()
+    val reduceMotion = reduceMotionOverride ?: systemReduceMotion
+    val hasTarget = selectionKey != null && targetLeading != null && targetTrailing != null
+    val normalizedLeading = if (targetLeading != null && targetTrailing != null) {
+        minOf(targetLeading, targetTrailing)
+    } else {
+        null
     }
-    val trailingEdge = remember(optionCount, indicatorExtent, stepExtent) {
-        Animatable(initialIndex * stepExtent + indicatorExtent)
+    val normalizedTrailing = if (targetLeading != null && targetTrailing != null) {
+        maxOf(targetLeading, targetTrailing)
+    } else {
+        null
     }
-    var previousIndex by remember(optionCount, indicatorExtent, stepExtent) {
-        mutableIntStateOf(initialIndex)
+    val initialLeading = normalizedLeading ?: 0f
+    val initialTrailing = normalizedTrailing ?: initialLeading
+    val leadingEdge = remember { Animatable(initialLeading) }
+    val trailingEdge = remember { Animatable(initialTrailing) }
+    var previousSelectionKey by remember { mutableIntStateOf(selectionKey ?: 0) }
+    var activeDirection by remember {
+        mutableStateOf(SlidingSelectionDirection.Stationary)
     }
-    var hadVisibleSelection by remember(optionCount, indicatorExtent, stepExtent) {
-        mutableStateOf(currentIndex != null)
-    }
+    var hadVisibleSelection by remember { mutableStateOf(hasTarget) }
     val indicatorAlpha by animateFloatAsState(
-        targetValue = if (currentIndex == null) 0f else 1f,
+        targetValue = if (hasTarget) 1f else 0f,
         animationSpec = if (reduceMotion) snap() else tween(120),
         label = "slidingSelectionIndicatorAlpha",
     )
 
-    LaunchedEffect(currentIndex, reduceMotion, indicatorExtent, stepExtent) {
-        if (currentIndex == null) {
+    LaunchedEffect(
+        selectionKey,
+        normalizedLeading,
+        normalizedTrailing,
+        reduceMotion,
+    ) {
+        if (!hasTarget || selectionKey == null ||
+            normalizedLeading == null || normalizedTrailing == null
+        ) {
             hadVisibleSelection = false
             return@LaunchedEffect
         }
-        val targetLeading = currentIndex * stepExtent
-        val targetTrailing = targetLeading + indicatorExtent
         if (reduceMotion || !hadVisibleSelection) {
-            leadingEdge.snapTo(targetLeading)
-            trailingEdge.snapTo(targetTrailing)
-            previousIndex = currentIndex
+            leadingEdge.snapTo(normalizedLeading)
+            trailingEdge.snapTo(normalizedTrailing)
+            previousSelectionKey = selectionKey
+            activeDirection = SlidingSelectionDirection.Stationary
             hadVisibleSelection = true
             return@LaunchedEffect
         }
 
-        val direction = slidingSelectionDirection(previousIndex, currentIndex)
-        previousIndex = currentIndex
+        val direction = if (previousSelectionKey != selectionKey) {
+            slidingSelectionDirection(previousSelectionKey, selectionKey).also {
+                activeDirection = it
+                previousSelectionKey = selectionKey
+            }
+        } else {
+            // Variable-size targets (the floating navigation labels) can keep
+            // changing while the selection travels. Preserve the original
+            // direction so those measurement updates do not flatten the
+            // front-edge/rear-edge stretch into a stationary resize.
+            activeDirection
+        }
         val frontEdgeSpring = spring<Float>(
             dampingRatio = 0.78f,
             stiffness = 620f,
@@ -119,9 +144,9 @@ private fun rememberSlidingIndicatorEdges(
             dampingRatio = 0.86f,
             stiffness = 480f,
         )
-        launch {
+        val leadingAnimation = launch {
             leadingEdge.animateTo(
-                targetValue = targetLeading,
+                targetValue = normalizedLeading,
                 animationSpec = when (direction) {
                     SlidingSelectionDirection.TowardStart -> frontEdgeSpring
                     SlidingSelectionDirection.TowardEnd -> rearEdgeSpring
@@ -129,9 +154,9 @@ private fun rememberSlidingIndicatorEdges(
                 },
             )
         }
-        launch {
+        val trailingAnimation = launch {
             trailingEdge.animateTo(
-                targetValue = targetTrailing,
+                targetValue = normalizedTrailing,
                 animationSpec = when (direction) {
                     SlidingSelectionDirection.TowardStart -> rearEdgeSpring
                     SlidingSelectionDirection.TowardEnd -> frontEdgeSpring
@@ -139,12 +164,33 @@ private fun rememberSlidingIndicatorEdges(
                 },
             )
         }
+        leadingAnimation.join()
+        trailingAnimation.join()
+        if (previousSelectionKey == selectionKey) {
+            activeDirection = SlidingSelectionDirection.Stationary
+        }
     }
 
     return SlidingIndicatorEdges(
         leading = leadingEdge.value,
         trailing = trailingEdge.value,
         alpha = indicatorAlpha,
+    )
+}
+
+@Composable
+private fun rememberSlidingIndicatorEdges(
+    optionCount: Int,
+    selectedIndex: Int?,
+    indicatorExtent: Float,
+    stepExtent: Float,
+): SlidingIndicatorEdges {
+    val currentIndex = selectedIndex?.coerceIn(0, optionCount - 1)
+    val targetLeading = currentIndex?.times(stepExtent)
+    return rememberSlidingIndicatorEdges(
+        selectionKey = currentIndex,
+        targetLeading = targetLeading,
+        targetTrailing = targetLeading?.plus(indicatorExtent),
     )
 }
 

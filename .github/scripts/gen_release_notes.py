@@ -1,56 +1,71 @@
 #!/usr/bin/env python3
-"""Emit release notes for a tag, or generate a legacy commit-based fallback.
+"""Build one GitHub release body from the living release ledger and Git history.
 
-Tagged release builds read the matching hand-written block from the single
-`RELEASE_NOTES.md` ledger. This keeps public notes and the accumulated release
-history in one canonical file. Outside a tagged build, the older commit-range
-generator remains available for local inspection and historical compatibility.
+A tagged release must have a matching handwritten block in RELEASE_NOTES.md.
+Those curated notes are also what Nazo extracts for its in-app update screen.
+GitHub readers additionally receive an opt-in, collapsed list of every raw
+commit after the previous official release. The workflow passes that exact
+range and deliberately excludes rolling snapshot and pre-release tags.
 
-Generated output has two audiences:
-
-1. **Players**, who see the notes inside the app on the update screen. They get
-   a short, curated "What's New" list — only real features and fixes, written
-   without commit hashes, conventional-commit tags or HTML. The app extracts
-   exactly this section using the HTML-comment markers below, which are
-   invisible when GitHub renders the page.
-
-2. **Developers**, reading the release on GitHub. They get the full commit log
-   with descriptions, tucked inside a collapsed <details> block.
-
-What lands in the player-facing list:
-
-  * `feat:` commits  -> "New"
-  * `fix:` commits   -> "Fixed"
-  * everything else (docs/chore/ci/style/refactor/test/build) is dev noise and
-    is left out.
-
-Two commit trailers give explicit control when the subject line is not good
-enough for players:
-
-    Release-Note: Meteor shower effect on the Generate button
-        Use this text instead of the commit subject.
-
-    Release-Note: skip
-        Keep this commit out of the player list entirely.
+Outside a tagged build, the older commit-derived highlights remain available
+for local inspection and historical compatibility.
 """
+
+from __future__ import annotations
+
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
-repo = "ThatOn3Gu7/Nazo"
-range_arg = sys.argv[1] if len(sys.argv) > 1 else ""
+REPO = "ThatOn3Gu7/Nazo"
+RANGE_ARG = sys.argv[1] if len(sys.argv) > 1 else ""
+DISCLOSURE_LABEL = sys.argv[2] if len(sys.argv) > 2 else ""
 
-# The app looks for these exact markers. They are HTML comments, so GitHub
-# renders nothing for them. Changing them means changing UpdateChecker.kt too.
+# The app looks for these exact markers in GitHub release bodies.
 HIGHLIGHTS_START = "<!--NAZO_NOTES_START-->"
 HIGHLIGHTS_END = "<!--NAZO_NOTES_END-->"
 LEDGER_PATH = Path("RELEASE_NOTES.md")
 
+# Conventional-commit subject: type(optional scope)!: description
+COMMIT_RE = re.compile(
+    r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>.+)$"
+)
+USER_TYPES = {"feat": "New", "fix": "Fixed"}
 
-def tagged_version():
-    """Return the version being released, without its leading `v`."""
+# Subjects matching these are developer-facing even though they are tagged
+# feat/fix—typically refinements to work added in the same unreleased cycle.
+INTERNAL_PATTERNS = [
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"\bcompile\b",
+        r"\bcompilation\b",
+        r"\bbuild break\b",
+        r"\bbuild error\b",
+        r"\bunresolved\b",
+        r"\bimports?\b",
+        r"\btypo\b",
+        r"\blint\b",
+        r"\b@composable\b",
+        r"\breattach\b",
+        r"\brename\b",
+        r"\bsignature\b",
+        r"\bparameter\b",
+        r"\bcall site\b",
+        r"\bdead code\b",
+        r"\bunused\b",
+        r"\bworkflow\b",
+        r"\bci\b",
+        r"\bhandoff\b",
+        r"\bagents?\.md\b",
+    )
+]
+IDENTIFIER_RE = re.compile(r"\b(?:[a-z]+[A-Z]|[A-Z][a-z]+[A-Z])[A-Za-z]*\b")
+
+
+def tagged_version() -> str | None:
+    """Return the version being released, without its leading ``v``."""
     ref_name = os.environ.get("GITHUB_REF_NAME", "").strip()
     if ref_name.startswith("v"):
         return ref_name.removeprefix("v")
@@ -61,12 +76,14 @@ def tagged_version():
         text=True,
     )
     if exact_tag.returncode == 0:
-        return exact_tag.stdout.strip().removeprefix("v")
+        tag = exact_tag.stdout.strip()
+        if tag.startswith("v"):
+            return tag.removeprefix("v")
     return None
 
 
-def ledger_notes(version):
-    """Extract one version's exact hand-written body from the living ledger."""
+def ledger_notes(version: str | None) -> str | None:
+    """Extract one version's exact handwritten body from the living ledger."""
     if version is None or not LEDGER_PATH.is_file():
         return None
 
@@ -88,71 +105,40 @@ def ledger_notes(version):
     return text[body_start:end].strip()
 
 
-try:
-    hand_written_notes = ledger_notes(tagged_version())
-except ValueError as error:
-    sys.stderr.write(f"release notes error: {error}\n")
-    sys.exit(1)
+def git_commits(range_arg: str) -> list[tuple[str, str, str, str]]:
+    """Return full hash, short hash, raw subject and raw body for the range."""
+    separator = "===COMMIT_SEP==="
+    command = [
+        "git",
+        "log",
+        f"--format={separator}%n%H%n%h%n%s%n%b",
+    ]
+    if range_arg:
+        command.append(range_arg)
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git log failed")
 
-if hand_written_notes:
-    print(hand_written_notes)
-    sys.exit(0)
-
-# Conventional-commit subject: type(optional scope)!: description
-COMMIT_RE = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>.+)$")
-
-# Only these reach players.
-USER_TYPES = {"feat": "New", "fix": "Fixed"}
-
-# Subjects matching these are developer-facing even though they are tagged
-# feat/fix — typically a commit repairing code that was itself introduced
-# earlier in the same release, so no shipped version ever had the bug.
-# Players would just see confusing internal jargon.
-INTERNAL_PATTERNS = [
-    re.compile(p, re.IGNORECASE)
-    for p in (
-        r"\bcompile\b", r"\bcompilation\b", r"\bbuild break\b", r"\bbuild error\b",
-        r"\bunresolved\b", r"\bimports?\b", r"\btypo\b", r"\blint\b",
-        r"\b@composable\b", r"\breattach\b",
-        r"\brename\b", r"\bsignature\b", r"\bparameter\b", r"\bcall site\b",
-        r"\bdead code\b", r"\bunused\b", r"\bworkflow\b", r"\bci\b",
-        r"\bhandoff\b", r"\bagents?\.md\b",
-    )
-]
-
-# A lowerCamelCase or PascalCase identifier in the subject (sparkleStyle,
-# OnboardingScreen, GenerateButton) means the change is described in code
-# terms, not player terms. Such a subject is never good release-note copy.
-IDENTIFIER_RE = re.compile(r"\b(?:[a-z]+[A-Z]|[A-Z][a-z]+[A-Z])[A-Za-z]*\b")
-
-separator = "===COMMIT_SEP==="
-
-# %h = short hash, %s = subject (header), %b = body (description)
-proc = subprocess.run(
-    ["git", "log", f"--format={separator}%n%h%n%s%n%b"] + ([range_arg] if range_arg else []),
-    capture_output=True,
-    text=True,
-)
-if proc.returncode != 0:
-    sys.stderr.write(proc.stderr)
-    sys.exit(proc.returncode)
-
-raw_output = proc.stdout.strip()
-commits = []
-
-if raw_output:
-    raw_commits = raw_output.split(f"{separator}\n")[1:]
-    for raw_commit in raw_commits:
-        parts = raw_commit.split("\n", 2)
-        if len(parts) >= 2:
-            c_hash = parts[0].strip()
-            c_subject = parts[1].strip()
-            c_body = parts[2].strip() if len(parts) > 2 else ""
-            commits.append((c_hash, c_subject, c_body))
+    commits: list[tuple[str, str, str, str]] = []
+    raw_output = result.stdout.strip()
+    if not raw_output:
+        return commits
+    for raw_commit in raw_output.split(f"{separator}\n")[1:]:
+        parts = raw_commit.split("\n", 3)
+        if len(parts) >= 3:
+            commits.append(
+                (
+                    parts[0].strip(),
+                    parts[1].strip(),
+                    parts[2].strip(),
+                    parts[3].strip() if len(parts) > 3 else "",
+                )
+            )
+    return commits
 
 
-def release_note_trailer(body):
-    """Return the `Release-Note:` value from a commit body, or None."""
+def release_note_trailer(body: str) -> str | None:
+    """Return the ``Release-Note:`` value from a commit body, if present."""
     for line in body.splitlines():
         stripped = line.strip()
         if stripped.lower().startswith("release-note:"):
@@ -160,104 +146,123 @@ def release_note_trailer(body):
     return None
 
 
-def polish(text):
+def polish(text: str) -> str:
     """Make a commit description read like a sentence for players."""
     text = text.strip().rstrip(".")
     if not text:
         return text
-    # Commit subjects are lower-case by convention; players expect a capital.
     return text[0].upper() + text[1:]
 
 
-def collect_highlights(commit_list):
-    """Group player-facing changes as {'New': [...], 'Fixed': [...]}."""
+def collect_highlights(
+    commit_list: list[tuple[str, str, str, str]],
+) -> dict[str, list[str]]:
+    """Build conservative player-facing fallback highlights from commits."""
     groups = {"New": [], "Fixed": []}
     seen = {"New": set(), "Fixed": set()}
 
-    for _c_hash, subject, body in commit_list:
+    for _full_hash, _short_hash, subject, body in commit_list:
         match = COMMIT_RE.match(subject)
         if not match:
-            # No conventional tag: not something we can classify, so leave it
-            # out rather than risk showing players an internal note.
             continue
-
-        c_type = match.group("type").lower()
-        if c_type not in USER_TYPES:
+        commit_type = match.group("type").lower()
+        if commit_type not in USER_TYPES:
             continue
 
         override = release_note_trailer(body)
         if override is not None and override.lower() == "skip":
             continue
 
-        desc = match.group("desc")
-        # An explicit trailer always wins; otherwise drop internal-sounding work.
+        description = match.group("desc")
         if override is None and (
-            any(p.search(desc) for p in INTERNAL_PATTERNS)
-            or IDENTIFIER_RE.search(desc)
+            any(pattern.search(description) for pattern in INTERNAL_PATTERNS)
+            or IDENTIFIER_RE.search(description)
         ):
             continue
 
-        label = USER_TYPES[c_type]
-        text = polish(override if override else desc)
-        if not text:
-            continue
-
-        # Several commits often refine one feature; show it once.
+        label = USER_TYPES[commit_type]
+        text = polish(override if override else description)
         key = text.lower()
-        if key in seen[label]:
-            continue
-        seen[label].add(key)
-        groups[label].append(text)
-
+        if text and key not in seen[label]:
+            seen[label].add(key)
+            groups[label].append(text)
     return groups
 
 
-highlights = collect_highlights(commits)
-
-# ---------------------------------------------------------------- player view
-print(HIGHLIGHTS_START)
-print("## What's New")
-print()
-
-if not any(highlights.values()):
-    # Never leave the app's update screen blank.
-    print("Small improvements and under-the-hood fixes.")
-else:
-    for label in ("New", "Fixed"):
-        items = highlights[label]
-        if not items:
-            continue
-        print(f"### {label}")
-        for item in items:
-            print(f"- {item}")
-        print()
-
-print(HIGHLIGHTS_END)
-print()
-
-# ------------------------------------------------------------- developer view
-print("<details>")
-print("<summary>Full commit log</summary>")
-print()
-
-if not commits:
-    print("No commits in this release.")
-else:
-    for c_hash, c_subject, c_body in commits:
-        print(f"- {c_hash} {c_subject}")
-        if c_body:
-            print("  <details>")
-            print("  <summary>Click to see commit description</summary>")
+def print_fallback_highlights(
+    commit_list: list[tuple[str, str, str, str]],
+) -> None:
+    """Print a small marked section when no tagged ledger block is selected."""
+    highlights = collect_highlights(commit_list)
+    print(HIGHLIGHTS_START)
+    print("## What's New")
+    print()
+    if not any(highlights.values()):
+        print("Small improvements and under-the-hood fixes.")
+    else:
+        for label in ("New", "Fixed"):
+            items = highlights[label]
+            if not items:
+                continue
+            print(f"### {label}")
+            for item in items:
+                print(f"- {item}")
             print()
-            for line in c_body.splitlines():
-                print(f"  {line}")
-            print()
-            print("  </details>")
+    print(HIGHLIGHTS_END)
 
-print()
-print("</details>")
-print()
 
-if range_arg and ".." in range_arg:
-    base, head = range_arg.split("..", 1)
-    print(f"**Full Changelog**: https://github.com/{repo}/compare/{base}...{head}")
+def markdown_text(text: str) -> str:
+    """Keep a raw subject readable without allowing it to end a Markdown link."""
+    return text.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+
+
+def disclosure_base(range_arg: str, label: str = "") -> str:
+    if label.strip():
+        return label.strip()
+    if ".." not in range_arg:
+        return "the previous official release"
+    base = range_arg.split("..", 1)[0].strip()
+    return base or "the previous official release"
+
+
+def print_commit_disclosure(
+    commit_list: list[tuple[str, str, str, str]],
+    range_arg: str,
+    label: str = "",
+) -> None:
+    """Append an opt-in GitHub-only list with every commit in the exact range."""
+    base = disclosure_base(range_arg, label)
+    count = len(commit_list)
+    noun = "commit" if count == 1 else "commits"
+    print()
+    print("<details>")
+    print(f"<summary>All commits since {base} ({count} {noun})</summary>")
+    print()
+    if not commit_list:
+        print("No commits in this release.")
+    else:
+        for full_hash, short_hash, subject, _body in commit_list:
+            url = f"https://github.com/{REPO}/commit/{full_hash}"
+            print(f"- [`{short_hash}`]({url}) {markdown_text(subject)}")
+    print()
+    print("</details>")
+
+
+def main() -> int:
+    try:
+        commits = git_commits(RANGE_ARG)
+        hand_written = ledger_notes(tagged_version())
+    except (RuntimeError, ValueError) as error:
+        print(f"release notes error: {error}", file=sys.stderr)
+        return 1
+
+    if hand_written:
+        print(hand_written)
+    else:
+        print_fallback_highlights(commits)
+    print_commit_disclosure(commits, RANGE_ARG, DISCLOSURE_LABEL)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

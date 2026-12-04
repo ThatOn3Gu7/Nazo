@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -87,6 +88,7 @@ fun LicensesScreen(
         } else {
             NAZO_LIBRARIES.filter {
                 it.name.contains(q, ignoreCase = true) ||
+                    it.module.contains(q, ignoreCase = true) ||
                     it.license.contains(q, ignoreCase = true) ||
                     it.version.contains(q, ignoreCase = true)
             }
@@ -114,9 +116,9 @@ fun LicensesScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = if (query.isBlank()) {
-                        "${NAZO_LIBRARIES.size} libraries bundled"
+                        "${NAZO_LIBRARIES.size} release components documented"
                     } else {
-                        "${filtered.size} of ${NAZO_LIBRARIES.size} libraries match"
+                        "${filtered.size} of ${NAZO_LIBRARIES.size} components match"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = NazoTextSecondary,
@@ -129,7 +131,7 @@ fun LicensesScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     placeholder = {
-                        Text("Search libraries, licenses…", color = NazoTextSecondary)
+                        Text("Search libraries, modules, licenses…", color = NazoTextSecondary)
                     },
                     leadingIcon = {
                         Icon(Icons.Filled.Search, contentDescription = null, tint = NazoTextSecondary)
@@ -179,7 +181,7 @@ fun LicensesScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Nothing matches \"${query.trim()}\" — try a different name, license or version.",
+                            text = "Nothing matches \"${query.trim()}\" — try a different name, module, license or version.",
                             style = MaterialTheme.typography.bodySmall,
                             color = NazoTextSecondary,
                             textAlign = TextAlign.Center,
@@ -387,6 +389,14 @@ private fun LibraryRow(library: ThirdPartyLibrary, onOpenUrl: (String) -> Unit) 
 
         if (expanded) {
             Spacer(Modifier.height(14.dp))
+            Text(
+                text = library.module,
+                style = MaterialTheme.typography.bodySmall,
+                color = NazoTextSecondary,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier

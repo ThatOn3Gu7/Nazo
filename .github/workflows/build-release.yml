@@ -133,14 +133,46 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "apks/Nazo-release-$VERSION.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "apks/Nazo-debug-$VERSION.apk"
 
-      # The generator extracts this tag's handwritten block from the one living
-      # RELEASE_NOTES.md ledger and fails when the matching block is absent.
+      # The generator leads with this tag's handwritten ledger block, then
+      # appends every raw commit since the previous official stable release in
+      # a collapsed GitHub-only disclosure. Rolling snapshot and pre-release
+      # tags must never shorten that range.
       - name: Generate release notes
         id: notes
         run: |
-          PREV=$(git tag --sort=-creatordate | sed -n '2p')
-          if [ -z "$PREV" ]; then RANGE=""; else RANGE="$PREV..HEAD"; fi
-          python3 .github/scripts/gen_release_notes.py "$RANGE" > release_notes.md
+          PREV=$(
+            git tag --list 'v*' --sort=-version:refname \
+              | grep -E '^v[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+              | grep -Fxv "$GITHUB_REF_NAME" \
+              | sed -n '1p' \
+              || true
+          )
+          if [ -z "$PREV" ]; then
+            RANGE=""
+            LABEL="repository start"
+          else
+            BASE="$PREV"
+            # Some historical stable tags were cut from an equivalent release
+            # branch instead of an ancestor of the continuing development line.
+            # Find that exact release commit by subject so already-shipped work
+            # cannot leak into the next version's raw commit list.
+            if ! git merge-base --is-ancestor "$PREV" HEAD; then
+              PREV_SUBJECT=$(git show -s --format='%s' "$PREV^{commit}")
+              BASE=$(
+                git log HEAD --format='%H%x09%s' \
+                  | awk -F '\t' -v target="$PREV_SUBJECT" \
+                      '$2 == target && found == "" { found = $1 } END { print found }'
+              )
+              if [ -z "$BASE" ]; then
+                echo "::error::Could not locate the $PREV release boundary on this history."
+                exit 1
+              fi
+            fi
+            RANGE="$BASE..HEAD"
+            LABEL="$PREV"
+          fi
+          echo "Commit disclosure range: ${RANGE:-complete history} (shown as $LABEL)"
+          python3 .github/scripts/gen_release_notes.py "$RANGE" "$LABEL" > release_notes.md
           cat release_notes.md
 
       - name: Create GitHub Release
