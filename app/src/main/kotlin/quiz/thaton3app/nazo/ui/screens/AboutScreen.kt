@@ -15,6 +15,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -22,7 +23,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Schedule
@@ -101,9 +102,12 @@ import quiz.thaton3app.nazo.ui.components.rememberRetained
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -261,9 +265,7 @@ fun AboutScreen(
     var customIntervalUnit by rememberRetained("About.customUpdateIntervalUnit") {
         customInterval.unit
     }
-    var editingCustomFrequency by rememberRetained("About.editingCustomFrequency") {
-        frequency == UpdateFrequency.CUSTOM
-    }
+    var editingCustomFrequency by rememberRetained("About.editingCustomFrequency") { false }
     var includePrereleases by remember { mutableStateOf(updatePrefs.includePrereleases) }
     var showFrequencyChooser by rememberRetained("About.showFrequencyChooser") { false }
     val frequencyChooserSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -775,7 +777,7 @@ fun AboutScreen(
                 onOpenFrequencyChooser = {
                     customIntervalText = customInterval.value.toString()
                     customIntervalUnit = customInterval.unit
-                    editingCustomFrequency = frequency == UpdateFrequency.CUSTOM
+                    editingCustomFrequency = false
                     showFrequencyChooser = true
                 },
                 onBrowseWorkflowBuilds = { openWorkflowBuildsSheet() },
@@ -842,34 +844,52 @@ fun AboutScreen(
                     subtitle = "Choose when Nazo should look for a new GitHub release.",
                 )
                 Spacer(Modifier.height(16.dp))
-                UpdateFrequency.entries.forEach { option ->
-                    UpdateFrequencyOptionCard(
-                        frequency = option,
-                        customInterval = customInterval,
-                        selected = option == frequency,
-                        onClick = {
-                            if (option == UpdateFrequency.CUSTOM) {
-                                editingCustomFrequency = true
-                            } else {
-                                chooseUpdateFrequency(option)
-                            }
-                        },
-                    )
-                    if (option == UpdateFrequency.CUSTOM && editingCustomFrequency) {
-                        Spacer(Modifier.height(10.dp))
-                        CustomUpdateIntervalEditor(
-                            value = customIntervalText,
-                            unit = customIntervalUnit,
-                            error = customIntervalError,
-                            onValueChange = { input ->
-                                customIntervalText = input.filter(Char::isDigit).take(6)
+                SettingsCard {
+                    UpdateFrequency.entries.forEachIndexed { index, option ->
+                        val customExpanded = option == UpdateFrequency.CUSTOM &&
+                            editingCustomFrequency
+                        UpdateFrequencyOptionRow(
+                            frequency = option,
+                            customInterval = customInterval,
+                            selected = option == frequency,
+                            expanded = customExpanded,
+                            onClick = {
+                                if (option == UpdateFrequency.CUSTOM) {
+                                    editingCustomFrequency = !editingCustomFrequency
+                                } else {
+                                    chooseUpdateFrequency(option)
+                                }
                             },
-                            onUnitChange = { customIntervalUnit = it },
-                            onSave = ::saveCustomUpdateFrequency,
                         )
+                        if (option == UpdateFrequency.CUSTOM) {
+                            AnimatedVisibility(
+                                visible = customExpanded,
+                                enter = expandVertically(animationSpec = tween(220)) +
+                                    fadeIn(animationSpec = tween(220)),
+                                exit = shrinkVertically(animationSpec = tween(220)) +
+                                    fadeOut(animationSpec = tween(220)),
+                            ) {
+                                Column {
+                                    RowDivider()
+                                    CustomUpdateIntervalEditor(
+                                        value = customIntervalText,
+                                        unit = customIntervalUnit,
+                                        error = customIntervalError,
+                                        onValueChange = { input ->
+                                            customIntervalText = input.filter(Char::isDigit).take(6)
+                                        },
+                                        onUnitChange = { customIntervalUnit = it },
+                                        onSave = ::saveCustomUpdateFrequency,
+                                    )
+                                }
+                            }
+                        }
+                        if (index != UpdateFrequency.entries.lastIndex) {
+                            RowDivider()
+                        }
                     }
-                    Spacer(Modifier.height(10.dp))
                 }
+                Spacer(Modifier.height(12.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -1661,46 +1681,58 @@ private fun UpdatePreferenceSwitchRow(
 }
 
 @Composable
-private fun UpdateFrequencyOptionCard(
+private fun UpdateFrequencyOptionRow(
     frequency: UpdateFrequency,
     customInterval: CustomUpdateInterval,
     selected: Boolean,
+    expanded: Boolean,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val shape = rememberNazoRoundedCornerMorphShape(
         interactionSource = interactionSource,
-        restingCorner = 18.dp,
-        pressedCorner = 9.dp,
+        restingCorner = 0.dp,
+        pressedCorner = 12.dp,
     )
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(220),
+        label = "customFrequencyArrow",
+    )
+    val clickModifier = if (frequency == UpdateFrequency.CUSTOM) {
+        Modifier
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                stateDescription = when {
+                    selected && expanded -> "Selected, expanded"
+                    selected -> "Selected, collapsed"
+                    expanded -> "Expanded"
+                    else -> "Collapsed"
+                }
+            }
+    } else {
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            role = Role.RadioButton,
+            onClick = onClick,
+        )
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(
-                color = if (selected) {
-                    NazoPrimary.copy(alpha = 0.10f)
-                } else {
-                    NazoSurfaceVariant
-                },
+                color = if (selected) NazoPrimary.copy(alpha = 0.09f) else NazoSurface,
                 shape = shape,
             )
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) {
-                    NazoPrimary
-                } else {
-                    NazoTextSecondary.copy(alpha = 0.12f)
-                },
-                shape = shape,
-            )
-            .selectable(
-                selected = selected,
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
+            .then(clickModifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1712,7 +1744,7 @@ private fun UpdateFrequencyOptionCard(
                     freqLabel(frequency, customInterval)
                 },
                 style = MaterialTheme.typography.titleMedium,
-                color = NazoTextPrimary,
+                color = if (selected) NazoPrimary else NazoTextPrimary,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
@@ -1722,23 +1754,19 @@ private fun UpdateFrequencyOptionCard(
                 color = NazoTextSecondary,
             )
         }
-        Spacer(Modifier.width(12.dp))
-        if (selected) {
+        if (frequency == UpdateFrequency.CUSTOM) {
+            Spacer(Modifier.width(12.dp))
             Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = null,
-                tint = NazoPrimary,
-                modifier = Modifier.size(24.dp),
-            )
-        } else {
-            Box(
+                imageVector = Icons.Filled.KeyboardArrowDown,
+                contentDescription = if (expanded) {
+                    "Hide custom interval"
+                } else {
+                    "Edit custom interval"
+                },
+                tint = if (selected) NazoPrimary else NazoTextSecondary,
                 modifier = Modifier
-                    .size(22.dp)
-                    .border(
-                        width = 2.dp,
-                        color = NazoTextSecondary.copy(alpha = 0.4f),
-                        shape = CircleShape,
-                    ),
+                    .size(24.dp)
+                    .rotate(arrowRotation),
             )
         }
     }
@@ -1756,63 +1784,58 @@ private fun CustomUpdateIntervalEditor(
     val parsedValue = value.toIntOrNull()
     val preview = "Every $value " +
         if (parsedValue == 1) unit.singularLabel() else unit.pluralLabel()
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = NazoPrimary.copy(alpha = 0.07f),
-        border = BorderStroke(
-            1.dp,
-            NazoPrimary.copy(alpha = 0.28f),
-        ),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(NazoPrimary.copy(alpha = 0.045f))
+            .padding(16.dp),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Set your interval",
-                style = MaterialTheme.typography.titleSmall,
-                color = NazoTextPrimary,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Choose a whole number and a unit. Custom checks can repeat " +
-                    "from every 15 minutes up to every 90 days.",
-                style = MaterialTheme.typography.bodySmall,
-                color = NazoTextSecondary,
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Repeat every") },
-                placeholder = { Text(CustomUpdateInterval.Default.value.toString()) },
-                singleLine = true,
-                isError = error != null,
-                supportingText = { Text(error ?: preview) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                UpdateIntervalUnit.entries.forEach { option ->
-                    UpdateIntervalUnitChoice(
-                        unit = option,
-                        selected = unit == option,
-                        onClick = { onUnitChange(option) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+        Text(
+            text = "Set your interval",
+            style = MaterialTheme.typography.titleSmall,
+            color = NazoTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Choose a whole number and a unit. Custom checks can repeat " +
+                "from every 15 minutes up to every 90 days.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NazoTextSecondary,
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Repeat every") },
+            placeholder = { Text(CustomUpdateInterval.Default.value.toString()) },
+            singleLine = true,
+            isError = error != null,
+            supportingText = { Text(error ?: preview) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            UpdateIntervalUnit.entries.forEach { option ->
+                UpdateIntervalUnitChoice(
+                    unit = option,
+                    selected = unit == option,
+                    onClick = { onUnitChange(option) },
+                    modifier = Modifier.weight(1f),
+                )
             }
-            Spacer(Modifier.height(14.dp))
-            NazoPrimaryButton(
-                onClick = onSave,
-                enabled = error == null,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Use custom schedule")
-            }
+        }
+        Spacer(Modifier.height(14.dp))
+        NazoPrimaryButton(
+            onClick = onSave,
+            enabled = error == null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Use custom schedule")
         }
     }
 }

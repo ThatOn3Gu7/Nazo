@@ -2,6 +2,7 @@ package quiz.thaton3app.nazo.data
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -103,6 +104,16 @@ class UpdateScheduleTest {
         assertTrue(about.contains("Every 14 days"))
         assertTrue(about.contains("Manual only"))
         assertTrue(about.contains("CustomUpdateIntervalEditor("))
+        assertTrue(about.contains("SettingsCard {\n                    UpdateFrequency.entries"))
+        assertTrue(about.contains("visible = customExpanded"))
+        assertTrue(about.contains("expandVertically(animationSpec = tween(220))"))
+        assertTrue(about.contains("shrinkVertically(animationSpec = tween(220))"))
+        val frequencyRow = about
+            .substringAfter("private fun UpdateFrequencyOptionRow(")
+            .substringBefore("private fun CustomUpdateIntervalEditor(")
+        assertTrue(frequencyRow.contains("Icons.Filled.KeyboardArrowDown"))
+        assertTrue(frequencyRow.contains(".rotate(arrowRotation)"))
+        assertFalse(frequencyRow.contains("Icons.Filled.CheckCircle"))
         assertTrue(about.contains("updatePrefs.updateSchedule = schedule"))
         assertTrue(about.contains("Android may run them later"))
         assertTrue(main.contains("UpdatePrefs(this).updateSchedule"))
