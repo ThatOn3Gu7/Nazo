@@ -12,6 +12,7 @@ history; there should be no per-version release-note files.
 ### 2026-11-04 UTC
 
 - **Improved** — Automatic update checks now spell out their real cadence as every app launch, every 7 days, every 14 days, or manual only instead of using ambiguous “bi-weekly” wording. The choices share one divided settings table, while Custom opens and closes as a smoothly animated inline editor with a rotating disclosure arrow rather than an unnecessary check mark. A custom schedule can repeat in whole minutes, hours, days, or weeks from 15 minutes through 90 days; the saved interval drives WorkManager directly, while the chooser explains that Android may defer background work for battery or connectivity.
+- **Improved** — The third-party license inventory now audits 18 top-level release/runtime components instead of hiding optional modules behind broad family entries. Coil GIF, Compose UI Graphics and Tooling Preview, Lifecycle Runtime Compose, and Media3 Effect are called out explicitly; expanded entries expose their Maven module, search includes module names, and a source contract guards the inventory against dependency drift.
 
 ## Release archive
 

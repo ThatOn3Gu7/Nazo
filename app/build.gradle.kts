@@ -140,7 +140,7 @@ dependencies {
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
     // WorkManager for background update checks + notifications
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation(libs.androidx.work.runtime.ktx)
     // JVM unit tests for the AI response parser (app/src/test). org.json is the
     // real implementation for tests — the android.jar stubs would throw.
     testImplementation("junit:junit:4.13.2")

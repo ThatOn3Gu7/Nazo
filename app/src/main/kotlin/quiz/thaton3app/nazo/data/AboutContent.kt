@@ -260,75 +260,118 @@ const val NAZO_LICENSE_SUMMARY: String =
         "Foundation, either version 3 of the License, or (at your option) any " +
         "later version."
 
-/** A third-party dependency, as declared in gradle/libs.versions.toml. */
+/** A runtime component represented in Nazo's release dependency graph. */
 data class ThirdPartyLibrary(
     val name: String,
     val version: String,
     val license: String,
+    val module: String,
     val url: String,
 )
 
 /**
- * Third-party libraries Nazo ships.
+ * Top-level third-party modules declared for Nazo's release code, plus the
+ * Kotlin runtime components referenced directly by app source. This intentionally
+ * mirrors the app's dependency surface rather than listing every transitive
+ * implementation detail. Optional modules such as GIF decoding, Lifecycle's
+ * Compose bridge, and Media3 effects stay visible instead of being hidden behind
+ * one broad family name.
  *
- * Versions that come from the Compose BOM are shown as the BOM's version, since
- * that is what actually pins them. Keep in sync with libs.versions.toml.
+ * Compose artifacts show the BOM version that pins them. The Compose BOM itself
+ * is a dependency platform, not code bundled into the APK, so it is not counted
+ * here. Build plugins, test-only dependencies, and debug-only tooling are also
+ * excluded. Keep this list synchronized with `app/build.gradle.kts` and
+ * `gradle/libs.versions.toml`; ThirdPartyLibrariesTest enforces that contract.
  */
 val NAZO_LIBRARIES: List<ThirdPartyLibrary> = listOf(
     ThirdPartyLibrary(
         "Activity Compose", "1.11.0", "Apache-2.0",
+        "androidx.activity:activity-compose",
         "https://developer.android.com/jetpack/androidx/releases/activity",
     ),
     ThirdPartyLibrary(
-        "Coil", "2.7.0", "Apache-2.0",
-        "https://github.com/coil-kt/coil",
-    ),
-    ThirdPartyLibrary(
         "AndroidX ExifInterface", "1.3.7", "Apache-2.0",
+        "androidx.exifinterface:exifinterface",
         "https://developer.android.com/jetpack/androidx/releases/exifinterface",
     ),
     ThirdPartyLibrary(
-        "Compose BOM", "2025.10.01", "Apache-2.0",
-        "https://developer.android.com/jetpack/compose/bom",
+        "Coil Compose", "2.7.0", "Apache-2.0",
+        "io.coil-kt:coil-compose",
+        "https://github.com/coil-kt/coil",
     ),
     ThirdPartyLibrary(
-        "Compose Material 3", "2025.10.01", "Apache-2.0",
+        "Coil GIF", "2.7.0", "Apache-2.0",
+        "io.coil-kt:coil-gif",
+        "https://github.com/coil-kt/coil",
+    ),
+    ThirdPartyLibrary(
+        "Compose Material 3", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.material3:material3",
         "https://developer.android.com/jetpack/androidx/releases/compose-material3",
     ),
     ThirdPartyLibrary(
-        "Compose UI", "2025.10.01", "Apache-2.0",
+        "Compose Material Icons Extended", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.material:material-icons-extended",
+        "https://developer.android.com/jetpack/androidx/releases/compose-material",
+    ),
+    ThirdPartyLibrary(
+        "Compose UI", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.ui:ui",
+        "https://developer.android.com/jetpack/androidx/releases/compose-ui",
+    ),
+    ThirdPartyLibrary(
+        "Compose UI Graphics", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.ui:ui-graphics",
+        "https://developer.android.com/jetpack/androidx/releases/compose-ui",
+    ),
+    ThirdPartyLibrary(
+        "Compose UI Tooling Preview", "BOM 2025.10.01", "Apache-2.0",
+        "androidx.compose.ui:ui-tooling-preview",
         "https://developer.android.com/jetpack/androidx/releases/compose-ui",
     ),
     ThirdPartyLibrary(
         "Core KTX", "1.17.0", "Apache-2.0",
+        "androidx.core:core-ktx",
         "https://developer.android.com/jetpack/androidx/releases/core",
     ),
     ThirdPartyLibrary(
         "Core SplashScreen", "1.2.0", "Apache-2.0",
+        "androidx.core:core-splashscreen",
         "https://developer.android.com/jetpack/androidx/releases/core",
     ),
     ThirdPartyLibrary(
-        "Kotlin Standard Library", "2.1.0", "Apache-2.0",
-        "https://github.com/JetBrains/kotlin",
-    ),
-    ThirdPartyLibrary(
-        "Kotlin Coroutines", "2.1.0", "Apache-2.0",
+        "Kotlin Coroutines", "1.9.0", "Apache-2.0",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-android",
         "https://github.com/Kotlin/kotlinx.coroutines",
     ),
     ThirdPartyLibrary(
-        "Lifecycle Runtime", "2.9.2", "Apache-2.0",
+        "Kotlin Standard Library", "2.1.0", "Apache-2.0",
+        "org.jetbrains.kotlin:kotlin-stdlib",
+        "https://github.com/JetBrains/kotlin",
+    ),
+    ThirdPartyLibrary(
+        "Lifecycle Runtime Compose", "2.9.2", "Apache-2.0",
+        "androidx.lifecycle:lifecycle-runtime-compose",
         "https://developer.android.com/jetpack/androidx/releases/lifecycle",
     ),
     ThirdPartyLibrary(
-        "Material Icons Extended", "2025.10.01", "Apache-2.0",
-        "https://developer.android.com/jetpack/androidx/releases/compose-material",
+        "Lifecycle Runtime KTX", "2.9.2", "Apache-2.0",
+        "androidx.lifecycle:lifecycle-runtime-ktx",
+        "https://developer.android.com/jetpack/androidx/releases/lifecycle",
     ),
     ThirdPartyLibrary(
-        "Media3 Transformer & Effects", "1.5.1", "Apache-2.0",
+        "Media3 Effect", "1.5.1", "Apache-2.0",
+        "androidx.media3:media3-effect",
         "https://developer.android.com/media/media3/transformer",
     ),
     ThirdPartyLibrary(
-        "WorkManager", "2.9.1", "Apache-2.0",
+        "Media3 Transformer", "1.5.1", "Apache-2.0",
+        "androidx.media3:media3-transformer",
+        "https://developer.android.com/media/media3/transformer",
+    ),
+    ThirdPartyLibrary(
+        "WorkManager KTX", "2.9.1", "Apache-2.0",
+        "androidx.work:work-runtime-ktx",
         "https://developer.android.com/jetpack/androidx/releases/work",
     ),
 )
