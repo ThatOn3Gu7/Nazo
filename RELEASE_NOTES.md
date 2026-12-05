@@ -13,6 +13,7 @@ history; there should be no per-version release-note files.
 
 - **Improved** — Automatic update checks now spell out their real cadence as every app launch, every 7 days, every 14 days, or manual only instead of using ambiguous “bi-weekly” wording. The choices share one divided settings table, while Custom opens and closes as a smoothly animated inline editor with a rotating disclosure arrow rather than an unnecessary check mark. A custom schedule can repeat in whole minutes, hours, days, or weeks from 15 minutes through 90 days; the saved interval drives WorkManager directly, while the chooser explains that Android may defer background work for battery or connectivity.
 - **Improved** — The third-party license inventory now audits 18 top-level release/runtime components instead of hiding optional modules behind broad family entries. Coil GIF, Compose UI Graphics and Tooling Preview, Lifecycle Runtime Compose, and Media3 Effect are called out explicitly; expanded entries expose their Maven module, search includes module names, and a source contract guards the inventory against dependency drift.
+- **Improved** — The root Settings screen now replaces five fragmented sections with two cohesive divided tables: Play & Services keeps providers, Offline mode, and Daily reminder together, while App & Data unifies appearance, accessibility, statistics, backup, and About. Shorter, current descriptions reduce scrolling without changing any destination, switch behavior, search, spotlight, haptics, or accessibility semantics.
 
 ## Release archive
 

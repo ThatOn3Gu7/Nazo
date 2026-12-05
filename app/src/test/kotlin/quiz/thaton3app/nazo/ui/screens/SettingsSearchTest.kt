@@ -38,6 +38,15 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun rootQuickControlsShareThePlayAndServicesBreadcrumb() {
+        val offline = settingsSearchResults("offline mode").single()
+        val reminder = settingsSearchResults("daily reminder").single()
+
+        assertEquals("Settings › Play & services", offline.breadcrumb)
+        assertEquals("Settings › Play & services", reminder.breadcrumb)
+    }
+
+    @Test
     fun providerSearchCanBeBroadOrProviderSpecific() {
         assertEquals(
             listOf(
