@@ -46,18 +46,21 @@ class SettingsLayoutContractTest {
     }
 
     @Test
-    fun `app destinations form one ordered table with room for updates`() {
+    fun `app destinations form one ordered table with discoverable updates`() {
         val appearance = rootLayout.indexOf("title = \"Appearance\"")
         val accessibility = rootLayout.indexOf("title = \"Accessibility studio\"")
         val statistics = rootLayout.indexOf("title = \"Statistics\"")
         val backup = rootLayout.indexOf("title = \"Backup & Restore\"")
+        val updates = rootLayout.indexOf("title = \"App updates\"")
         val about = rootLayout.indexOf("title = \"About\"")
 
         assertTrue(appearance >= 0)
         assertTrue(appearance < accessibility)
         assertTrue(accessibility < statistics)
         assertTrue(statistics < backup)
-        assertTrue(backup < about)
-        assertTrue(rootLayout.contains("dedicated App updates destination"))
+        assertTrue(backup < updates)
+        assertTrue(updates < about)
+        assertTrue(rootLayout.contains("onClick = onOpenAppUpdates"))
+        assertTrue(rootLayout.contains("Icons.Filled.SystemUpdateAlt"))
     }
 }

@@ -47,6 +47,27 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun updateSearchOpensTheDedicatedDestinationAndSpecificPreferences() {
+        assertEquals(
+            listOf(SettingsSearchIds.AppUpdates),
+            settingsSearchResults("download update").map(SettingsSearchEntry::id),
+        )
+        assertEquals(
+            listOf(SettingsSearchIds.UpdateFrequency),
+            settingsSearchResults("custom interval").map(SettingsSearchEntry::id),
+        )
+        assertEquals(
+            listOf(SettingsSearchIds.PrereleaseUpdates),
+            settingsSearchResults("beta release candidate").map(SettingsSearchEntry::id),
+        )
+        assertTrue(
+            settingsSearchResults("automatic update checks").all {
+                it.route == SettingsSearchRoute.AppUpdates
+            },
+        )
+    }
+
+    @Test
     fun providerSearchCanBeBroadOrProviderSpecific() {
         assertEquals(
             listOf(

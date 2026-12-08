@@ -66,12 +66,16 @@ enum class SettingsSearchRoute {
     AiProvider,
     Appearance,
     Accessibility,
+    AppUpdates,
     BackupRestore,
 }
 
 internal object SettingsSearchIds {
     const val OfflineMode = "settings.offline"
     const val DailyReminder = "settings.reminder"
+    const val AppUpdates = "updates.overview"
+    const val UpdateFrequency = "updates.frequency"
+    const val PrereleaseUpdates = "updates.prerelease"
     const val GeminiProvider = "provider.gemini"
     const val OpenRouterProvider = "provider.openrouter"
     const val OpenCodeProvider = "provider.opencode"
@@ -142,6 +146,7 @@ private fun searchEntry(
         SettingsSearchRoute.AiProvider -> "AI & Model Configuration › $section"
         SettingsSearchRoute.Appearance -> "Appearance › $section"
         SettingsSearchRoute.Accessibility -> "Accessibility studio › $section"
+        SettingsSearchRoute.AppUpdates -> "App updates › $section"
         SettingsSearchRoute.BackupRestore -> "Backup & Restore › $section"
     }}",
     subtitle = subtitle,
@@ -158,6 +163,21 @@ internal val settingsSearchCatalog: List<SettingsSearchEntry> = listOf(
         SettingsSearchIds.DailyReminder, SettingsSearchRoute.Settings,
         "Daily reminder", "Play & services", "An evening notification for an unplayed Daily Challenge.",
         "notification", "nudge", "daily challenge",
+    ),
+    searchEntry(
+        SettingsSearchIds.AppUpdates, SettingsSearchRoute.AppUpdates,
+        "App updates", "Overview", "Check for releases, download updates, and manage update preferences.",
+        "update app", "new version", "download update", "github release",
+    ),
+    searchEntry(
+        SettingsSearchIds.UpdateFrequency, SettingsSearchRoute.AppUpdates,
+        "Automatic update checks", "Preferences", "Choose a built-in or custom background check schedule.",
+        "frequency", "schedule", "interval", "custom timer",
+    ),
+    searchEntry(
+        SettingsSearchIds.PrereleaseUpdates, SettingsSearchRoute.AppUpdates,
+        "Pre-release updates", "Preferences", "Include beta and release-candidate versions.",
+        "beta", "release candidate", "early builds",
     ),
     searchEntry(
         SettingsSearchIds.GeminiProvider, SettingsSearchRoute.AiProvider,
@@ -324,6 +344,7 @@ fun SettingsScreen(
     onOpenAppearance: () -> Unit = {},
     onOpenAccessibility: () -> Unit = {},
     onOpenBackupRestore: () -> Unit = {},
+    onOpenAppUpdates: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     forceOffline: Boolean = false,
     onForceOfflineChange: (Boolean) -> Unit = {},
@@ -482,8 +503,13 @@ fun SettingsScreen(
                     onClick = onOpenBackupRestore,
                 )
                 RowDivider()
-                // A dedicated App updates destination can slot immediately
-                // above About without re-fragmenting this root screen.
+                SettingsRow(
+                    icon = Icons.Filled.SystemUpdateAlt,
+                    title = "App updates",
+                    subtitle = "Check, install, and schedule new versions",
+                    onClick = onOpenAppUpdates,
+                )
+                RowDivider()
                 SettingsRow(
                     icon = Icons.Filled.Info,
                     title = "About",
@@ -689,6 +715,7 @@ private fun settingsSearchIcon(route: SettingsSearchRoute): ImageVector = when (
     SettingsSearchRoute.AiProvider -> Icons.Filled.VpnKey
     SettingsSearchRoute.Appearance -> Icons.Filled.Palette
     SettingsSearchRoute.Accessibility -> Icons.Filled.AccessibilityNew
+    SettingsSearchRoute.AppUpdates -> Icons.Filled.SystemUpdateAlt
     SettingsSearchRoute.BackupRestore -> Icons.Filled.Backup
 }
 
