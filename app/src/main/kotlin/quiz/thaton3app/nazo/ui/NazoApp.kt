@@ -3990,12 +3990,14 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         challengePackProgress = challengePackProgress,
                         onStartChallengePack = ::startChallengePack,
                         onDeleteCollection = { collection ->
-                            quizCollectionStore.delete(collection.id)
+                            val deleted = quizCollectionStore.delete(collection.id)
                             quizCollections = quizCollectionStore.get()
+                            deleted
                         },
                         onRestoreCollection = { collection, originalIndex ->
-                            quizCollectionStore.restore(collection, originalIndex)
+                            val restored = quizCollectionStore.restore(collection, originalIndex)
                             quizCollections = quizCollectionStore.get()
+                            restored
                         },
                         active = currentScreen == Screen.Home,
                         challengePackCount = ChallengePackCatalog.all.size,
@@ -4065,14 +4067,17 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onApplyCollection = ::applyCollectionFromLibrary,
                         onDeleteCollection = { collection ->
-                            quizCollectionStore.delete(collection.id)
+                            val deleted = quizCollectionStore.delete(collection.id)
                             quizCollections = quizCollectionStore.get()
+                            deleted
                         },
                         onRestoreCollection = { collection, originalIndex ->
-                            quizCollectionStore.restore(collection, originalIndex)
+                            val restored = quizCollectionStore.restore(collection, originalIndex)
                             quizCollections = quizCollectionStore.get()
+                            restored
                         },
                         onBackClick = { goBack() },
+                        active = currentScreen == Screen.PlayLibrary,
                     )
 
                     Screen.Settings -> SettingsScreen(

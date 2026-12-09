@@ -602,8 +602,8 @@ fun HomeScreen(
     challengePacks: List<ChallengePack> = emptyList(),
     challengePackProgress: List<ChallengePackProgress> = emptyList(),
     onStartChallengePack: (ChallengePack) -> Unit = {},
-    onDeleteCollection: (QuizCollection) -> Unit = {},
-    onRestoreCollection: (QuizCollection, Int) -> Unit = { _, _ -> },
+    onDeleteCollection: (QuizCollection) -> Boolean = { false },
+    onRestoreCollection: (QuizCollection, Int) -> Boolean = { _, _ -> false },
     /** Turns false before AnimatedContent disposes an outgoing Home screen. */
     active: Boolean = true,
     challengePackCount: Int = 0,
@@ -691,30 +691,38 @@ fun HomeScreen(
     SideEffect {
         if (quizCollections.isNotEmpty()) lastVisibleCollections = quizCollections
     }
-    var pendingCollectionUndo by remember {
-        mutableStateOf<PendingCollectionUndo?>(null)
-    }
-    LaunchedEffect(active, pendingCollectionUndo) {
-        if (!active) {
-            pendingCollectionUndo = null
-            return@LaunchedEffect
-        }
-        val pending = pendingCollectionUndo ?: return@LaunchedEffect
-        delay(COLLECTION_UNDO_WINDOW_MILLIS)
-        if (pendingCollectionUndo == pending) pendingCollectionUndo = null
+    val collectionUndoState = rememberCollectionUndoState(quizCollections)
+    LaunchedEffect(active) {
+        if (!active) collectionUndoState.clear()
     }
     val deleteCollection: (QuizCollection) -> Unit = { collection ->
-        quizCollections.indexOfFirst { it.id == collection.id }
-            .takeIf { it >= 0 }
-            ?.let { originalIndex ->
-                onDeleteCollection(collection)
-                pendingCollectionUndo = PendingCollectionUndo(collection, originalIndex)
-            }
+        collectionUndoState.delete(collection, quizCollections, onDeleteCollection)
     }
     val undoCollection: (PendingCollectionUndo) -> Unit = { pending ->
-        Haptics.soft(context)
-        onRestoreCollection(pending.collection, pending.originalIndex)
-        if (pendingCollectionUndo == pending) pendingCollectionUndo = null
+        if (collectionUndoState.restore(pending, quizCollections, onRestoreCollection)) {
+            Haptics.soft(context)
+        }
+    }
+    val toggleCurrentCollection: () -> Unit = {
+        if (active && collectionLoadProgress == null) {
+            val savedCollection = quizCollections.firstOrNull {
+                QuizCollectionPolicy.matches(it, currentCollectionSetup)
+            }
+            val pendingCollection = collectionUndoState.pending.lastOrNull {
+                QuizCollectionPolicy.matches(it.collection, currentCollectionSetup)
+            }
+            when {
+                savedCollection != null -> {
+                    Haptics.light(context)
+                    deleteCollection(savedCollection)
+                }
+                pendingCollection != null -> undoCollection(pendingCollection)
+                !collectionLimitReached -> {
+                    Haptics.light(context)
+                    onSaveCollection(currentCollectionSetup)
+                }
+            }
+        }
     }
     var showProviderSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
@@ -980,12 +988,7 @@ fun HomeScreen(
                 showSetupSheet = true
             },
             onTopicChange = onTopicChange,
-            onSaveSetup = {
-                if (!currentSetupSaved && !collectionLimitReached) {
-                    Haptics.light(context)
-                    onSaveCollection(currentCollectionSetup)
-                }
-            },
+            onSaveSetup = toggleCurrentCollection,
             onLaunchPortal = onLaunchPortal,
             onStart = {
                 when (nazoMode) {
@@ -1203,12 +1206,7 @@ fun HomeScreen(
             setupSaved = currentSetupSaved,
             collectionLimitReached = collectionLimitReached,
             collectionLoading = collectionLoadProgress != null,
-            onSaveSetup = {
-                if (!currentSetupSaved && !collectionLimitReached && collectionLoadProgress == null) {
-                    Haptics.light(context)
-                    onSaveCollection(currentCollectionSetup)
-                }
-            },
+            onSaveSetup = toggleCurrentCollection,
             onDifficultySelected = { level ->
                 if (difficulty != level) Haptics.light(context)
                 onDifficultyChange(level.name)
@@ -1397,7 +1395,7 @@ fun HomeScreen(
         }
 
         CollectionUndoHost(
-            pending = pendingCollectionUndo.takeIf { active },
+            pending = collectionUndoState.pending.takeIf { active }.orEmpty(),
             onUndo = undoCollection,
             bottomPadding = if (landscape) 16.dp else 96.dp,
         )
@@ -4442,7 +4440,7 @@ private fun SaveSetupButton(
                 shape,
             )
             .clickable(
-                enabled = !saved && !limitReached && !loading,
+                enabled = !limitReached && !loading,
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
                 role = Role.Button,
@@ -4460,7 +4458,7 @@ private fun SaveSetupButton(
             },
             contentDescription = when {
                 loading -> "Applying saved setup"
-                saved -> "Setup saved"
+                saved -> "Remove saved setup from collections"
                 limitReached -> "Collection limit reached; delete a saved setup first"
                 else -> "Save setup to collections"
             },
@@ -4471,7 +4469,7 @@ private fun SaveSetupButton(
         Text(
             text = when {
                 loading -> "WAIT"
-                saved -> "SAVED"
+                saved -> "UNSAVE"
                 limitReached -> "FULL"
                 else -> "SAVE"
             },

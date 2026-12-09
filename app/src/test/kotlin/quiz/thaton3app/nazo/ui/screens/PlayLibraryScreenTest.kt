@@ -23,17 +23,18 @@ class PlayLibraryScreenTest {
     }
 
     @Test
-    fun undoStateIsOwnedByTheLibraryScreenAndExpiresLocally() {
+    fun undoStateIsOwnedByTheLibraryAndSupportsSeveralPendingRemovals() {
         val source = File(
             repoRoot,
             "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/PlayLibraryScreen.kt",
         ).readText()
 
-        assertTrue(source.contains("var pendingCollectionUndo by remember {"))
-        assertFalse(source.contains("pendingCollectionUndo by rememberSaveable"))
-        assertTrue(source.contains("LaunchedEffect(pendingCollectionUndo)"))
-        assertTrue(source.contains("delay(COLLECTION_UNDO_WINDOW_MILLIS)"))
-        assertTrue(source.contains("onRestoreCollection(pending.collection, pending.originalIndex)"))
+        assertTrue(source.contains("rememberCollectionUndoState(collections)"))
+        assertFalse(source.contains("rememberSaveableCollectionUndoState"))
+        assertTrue(source.contains("collectionUndoState.delete(collection, collections"))
+        assertTrue(source.contains("collectionUndoState.restore(pending, collections"))
+        assertTrue(source.contains("if (!active) collectionUndoState.clear()"))
+        assertTrue(source.contains("pending = collectionUndoState.pending.takeIf { active }.orEmpty()"))
     }
 
     @Test

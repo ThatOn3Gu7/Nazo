@@ -63,7 +63,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import quiz.thaton3app.nazo.challenge.ChallengePack
 import quiz.thaton3app.nazo.challenge.ChallengePackProgress
 import quiz.thaton3app.nazo.data.settings.QuizCollection
@@ -108,9 +107,10 @@ fun PlayLibraryScreen(
     collections: List<QuizCollection>,
     onStartPack: (ChallengePack, QuizLaunchOrigin) -> Unit,
     onApplyCollection: (QuizCollection) -> Unit,
-    onDeleteCollection: (QuizCollection) -> Unit,
-    onRestoreCollection: (QuizCollection, Int) -> Unit,
+    onDeleteCollection: (QuizCollection) -> Boolean,
+    onRestoreCollection: (QuizCollection, Int) -> Boolean,
     onBackClick: () -> Unit,
+    active: Boolean = true,
 ) {
     // System back intentionally belongs to NazoApp's root PredictiveBackHandler.
     // A local BackHandler wins gesture dispatch and collapses the swipe into an
@@ -126,26 +126,17 @@ fun PlayLibraryScreen(
         if (selected != section) Haptics.light(context)
         section = selected
     }
-    var pendingCollectionUndo by remember {
-        mutableStateOf<PendingCollectionUndo?>(null)
-    }
-    LaunchedEffect(pendingCollectionUndo) {
-        val pending = pendingCollectionUndo ?: return@LaunchedEffect
-        delay(COLLECTION_UNDO_WINDOW_MILLIS)
-        if (pendingCollectionUndo == pending) pendingCollectionUndo = null
+    val collectionUndoState = rememberCollectionUndoState(collections)
+    LaunchedEffect(active) {
+        if (!active) collectionUndoState.clear()
     }
     val deleteCollection: (QuizCollection) -> Unit = { collection ->
-        collections.indexOfFirst { it.id == collection.id }
-            .takeIf { it >= 0 }
-            ?.let { originalIndex ->
-                onDeleteCollection(collection)
-                pendingCollectionUndo = PendingCollectionUndo(collection, originalIndex)
-            }
+        if (active) collectionUndoState.delete(collection, collections, onDeleteCollection)
     }
     val undoCollection: (PendingCollectionUndo) -> Unit = { pending ->
-        Haptics.soft(context)
-        onRestoreCollection(pending.collection, pending.originalIndex)
-        if (pendingCollectionUndo == pending) pendingCollectionUndo = null
+        if (collectionUndoState.restore(pending, collections, onRestoreCollection)) {
+            Haptics.soft(context)
+        }
     }
 
     Column(
@@ -252,7 +243,7 @@ fun PlayLibraryScreen(
                     )
                 }
                 CollectionUndoHost(
-                    pending = pendingCollectionUndo,
+                    pending = collectionUndoState.pending.takeIf { active }.orEmpty(),
                     onUndo = undoCollection,
                 )
             }
@@ -282,7 +273,7 @@ fun PlayLibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
                 CollectionUndoHost(
-                    pending = pendingCollectionUndo,
+                    pending = collectionUndoState.pending.takeIf { active }.orEmpty(),
                     onUndo = undoCollection,
                 )
             }

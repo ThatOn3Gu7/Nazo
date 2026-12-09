@@ -10,35 +10,49 @@ class HomeCollectionUndoTest {
         .first { File(it, "app/src/main/kotlin").isDirectory }
 
     @Test
-    fun undoStateIsOwnedByHomeAndExpiresLocally() {
+    fun undoStateIsOwnedByHomeAndClearsBeforeOutgoingHomeIsDisposed() {
         val source = File(
             repoRoot,
             "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/HomeScreen.kt",
         ).readText()
 
-        assertTrue(source.contains("var pendingCollectionUndo by remember {"))
+        assertTrue(source.contains("rememberCollectionUndoState(quizCollections)"))
         assertFalse(source.contains("pendingCollectionUndo by rememberSaveable"))
-        assertTrue(source.contains("LaunchedEffect(active, pendingCollectionUndo)"))
-        assertTrue(source.contains("if (!active)"))
-        assertTrue(source.contains("pendingCollectionUndo = null"))
-        assertTrue(source.contains("delay(COLLECTION_UNDO_WINDOW_MILLIS)"))
-        assertTrue(source.contains("pendingCollectionUndo = PendingCollectionUndo(collection, originalIndex)"))
-        assertTrue(source.contains("onRestoreCollection(pending.collection, pending.originalIndex)"))
+        assertTrue(source.contains("LaunchedEffect(active)"))
+        assertTrue(source.contains("if (!active) collectionUndoState.clear()"))
+        assertTrue(source.contains("pending = collectionUndoState.pending.takeIf { active }.orEmpty()"))
     }
 
     @Test
-    fun appRestoresTheExactCollectionAtItsFormerIndexAndDeactivatesOutgoingHome() {
+    fun savedSetupButtonTogglesDeleteAndCanRestoreItsPendingRemoval() {
+        val source = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/HomeScreen.kt",
+        ).readText()
+
+        assertTrue(source.contains("val toggleCurrentCollection: () -> Unit"))
+        assertTrue(source.contains("savedCollection != null"))
+        assertTrue(source.contains("deleteCollection(savedCollection)"))
+        assertTrue(source.contains("pendingCollection != null -> undoCollection(pendingCollection)"))
+        assertTrue(source.contains("enabled = !limitReached && !loading"))
+        assertTrue(source.contains("saved -> \"UNSAVE\""))
+        assertTrue(source.contains("saved -> \"Remove saved setup from collections\""))
+    }
+
+    @Test
+    fun appUsesStoreResultsAndRefreshesCollectionsAfterDeleteOrRestore() {
         val source = File(
             repoRoot,
             "app/src/main/kotlin/quiz/thaton3app/nazo/ui/NazoApp.kt",
         ).readText()
 
-        assertTrue(source.contains("quizCollectionStore.restore(collection, originalIndex)"))
+        assertTrue(source.contains("val deleted = quizCollectionStore.delete(collection.id)"))
+        assertTrue(source.contains("val restored = quizCollectionStore.restore(collection, originalIndex)"))
         assertTrue(source.contains("active = currentScreen == Screen.Home"))
     }
 
     @Test
-    fun homeAnchorsUndoAboveItsNavigationWithoutAddingAnotherDeleteSurface() {
+    fun homeAnchorsTheUndoStackAboveItsNavigation() {
         val source = File(
             repoRoot,
             "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/HomeScreen.kt",
