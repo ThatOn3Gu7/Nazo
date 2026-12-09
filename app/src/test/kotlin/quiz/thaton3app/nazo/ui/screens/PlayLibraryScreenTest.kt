@@ -19,7 +19,7 @@ class PlayLibraryScreenTest {
 
     @Test
     fun collectionUndoWindowStaysAvailableForTenSeconds() {
-        assertEquals(10_000L, PLAY_LIBRARY_UNDO_WINDOW_MILLIS)
+        assertEquals(10_000L, COLLECTION_UNDO_WINDOW_MILLIS)
     }
 
     @Test
@@ -32,8 +32,7 @@ class PlayLibraryScreenTest {
         assertTrue(source.contains("var pendingCollectionUndo by remember {"))
         assertFalse(source.contains("pendingCollectionUndo by rememberSaveable"))
         assertTrue(source.contains("LaunchedEffect(pendingCollectionUndo)"))
-        assertTrue(source.contains("delay(PLAY_LIBRARY_UNDO_WINDOW_MILLIS)"))
-        assertTrue(source.contains("label = \"playLibraryCollectionUndo\""))
+        assertTrue(source.contains("delay(COLLECTION_UNDO_WINDOW_MILLIS)"))
         assertTrue(source.contains("onRestoreCollection(pending.collection, pending.originalIndex)"))
     }
 

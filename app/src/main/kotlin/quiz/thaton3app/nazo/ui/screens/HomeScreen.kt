@@ -603,6 +603,9 @@ fun HomeScreen(
     challengePackProgress: List<ChallengePackProgress> = emptyList(),
     onStartChallengePack: (ChallengePack) -> Unit = {},
     onDeleteCollection: (QuizCollection) -> Unit = {},
+    onRestoreCollection: (QuizCollection, Int) -> Unit = { _, _ -> },
+    /** Turns false before AnimatedContent disposes an outgoing Home screen. */
+    active: Boolean = true,
     challengePackCount: Int = 0,
     onOpenLibrary: () -> Unit = {},
     classicLayout: Boolean = false,
@@ -687,6 +690,31 @@ fun HomeScreen(
     var lastVisibleCollections by remember { mutableStateOf(quizCollections) }
     SideEffect {
         if (quizCollections.isNotEmpty()) lastVisibleCollections = quizCollections
+    }
+    var pendingCollectionUndo by remember {
+        mutableStateOf<PendingCollectionUndo?>(null)
+    }
+    LaunchedEffect(active, pendingCollectionUndo) {
+        if (!active) {
+            pendingCollectionUndo = null
+            return@LaunchedEffect
+        }
+        val pending = pendingCollectionUndo ?: return@LaunchedEffect
+        delay(COLLECTION_UNDO_WINDOW_MILLIS)
+        if (pendingCollectionUndo == pending) pendingCollectionUndo = null
+    }
+    val deleteCollection: (QuizCollection) -> Unit = { collection ->
+        quizCollections.indexOfFirst { it.id == collection.id }
+            .takeIf { it >= 0 }
+            ?.let { originalIndex ->
+                onDeleteCollection(collection)
+                pendingCollectionUndo = PendingCollectionUndo(collection, originalIndex)
+            }
+    }
+    val undoCollection: (PendingCollectionUndo) -> Unit = { pending ->
+        Haptics.soft(context)
+        onRestoreCollection(pending.collection, pending.originalIndex)
+        if (pendingCollectionUndo == pending) pendingCollectionUndo = null
     }
     var showProviderSheet by remember { mutableStateOf(false) }
     var showModeSheet by remember { mutableStateOf(false) }
@@ -1149,9 +1177,9 @@ fun HomeScreen(
                     loadProgress = collectionLoadProgress,
                     onApply = ::applyCollection,
                     onDelete = { collection ->
-                        if (collectionLoadProgress == null) {
+                        if (active && collectionLoadProgress == null) {
                             Haptics.light(context)
-                            onDeleteCollection(collection)
+                            deleteCollection(collection)
                         }
                     },
                 )
@@ -1367,6 +1395,12 @@ fun HomeScreen(
                 rightContent()
             }
         }
+
+        CollectionUndoHost(
+            pending = pendingCollectionUndo.takeIf { active },
+            onUndo = undoCollection,
+            bottomPadding = if (landscape) 16.dp else 96.dp,
+        )
 
         if (showGentleReturnSheet && gentleReturn != null) {
             NazoModalSheet(

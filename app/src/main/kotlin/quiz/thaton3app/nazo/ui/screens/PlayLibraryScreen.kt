@@ -13,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -73,10 +71,8 @@ import quiz.thaton3app.nazo.data.settings.QuizCollectionPolicy
 import quiz.thaton3app.nazo.ui.components.ChallengePackGrid
 import quiz.thaton3app.nazo.ui.components.ChallengePackShelf
 import quiz.thaton3app.nazo.ui.components.Haptics
-import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
 import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedColumn
 import quiz.thaton3app.nazo.ui.components.NazoSlidingSegmentedRow
-import quiz.thaton3app.nazo.ui.components.NazoTransientMessage
 import quiz.thaton3app.nazo.ui.components.QuizLaunchOrigin
 import quiz.thaton3app.nazo.ui.components.isLandscape
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
@@ -92,13 +88,6 @@ import quiz.thaton3app.nazo.ui.theme.NazoTextSecondary
 internal enum class PlayLibrarySection { Curated, Collections }
 
 internal enum class PlayLibraryNavigationPlacement { TopTabs, LeftRail }
-
-internal const val PLAY_LIBRARY_UNDO_WINDOW_MILLIS = 10_000L
-
-private data class PendingCollectionUndo(
-    val collection: QuizCollection,
-    val originalIndex: Int,
-)
 
 internal fun playLibraryNavigationPlacement(landscape: Boolean): PlayLibraryNavigationPlacement =
     if (landscape) PlayLibraryNavigationPlacement.LeftRail
@@ -142,7 +131,7 @@ fun PlayLibraryScreen(
     }
     LaunchedEffect(pendingCollectionUndo) {
         val pending = pendingCollectionUndo ?: return@LaunchedEffect
-        delay(PLAY_LIBRARY_UNDO_WINDOW_MILLIS)
+        delay(COLLECTION_UNDO_WINDOW_MILLIS)
         if (pendingCollectionUndo == pending) pendingCollectionUndo = null
     }
     val deleteCollection: (QuizCollection) -> Unit = { collection ->
@@ -297,90 +286,6 @@ fun PlayLibraryScreen(
                     onUndo = undoCollection,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun BoxScope.CollectionUndoHost(
-    pending: PendingCollectionUndo?,
-    onUndo: (PendingCollectionUndo) -> Unit,
-) {
-    NazoTransientMessage(
-        value = pending,
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        label = "playLibraryCollectionUndo",
-    ) { retained ->
-        CollectionUndoBar(
-            collection = retained.collection,
-            undoAvailable = pending == retained,
-            onUndo = { onUndo(retained) },
-        )
-    }
-}
-
-@Composable
-private fun CollectionUndoBar(
-    collection: QuizCollection,
-    undoAvailable: Boolean,
-    onUndo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(22.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 640.dp)
-            .shadow(elevation = 10.dp, shape = shape, clip = false)
-            .background(NazoSurface, shape)
-            .border(1.dp, NazoPrimary.copy(alpha = 0.28f), shape)
-            .padding(start = 13.dp, top = 10.dp, end = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(NazoPrimary.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Restore,
-                contentDescription = null,
-                tint = NazoPrimary,
-                modifier = Modifier.size(21.dp),
-            )
-        }
-        Spacer(Modifier.width(11.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "Collection removed",
-                style = MaterialTheme.typography.labelLarge,
-                color = NazoTextPrimary,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = quizCollectionPresetSummary(collection),
-                style = MaterialTheme.typography.bodySmall,
-                color = NazoTextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        NazoSecondaryButton(
-            onClick = onUndo,
-            enabled = undoAvailable,
-            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Restore,
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text("Undo")
         }
     }
 }

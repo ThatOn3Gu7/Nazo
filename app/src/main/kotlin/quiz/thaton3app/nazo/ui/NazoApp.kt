@@ -3993,6 +3993,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             quizCollectionStore.delete(collection.id)
                             quizCollections = quizCollectionStore.get()
                         },
+                        onRestoreCollection = { collection, originalIndex ->
+                            quizCollectionStore.restore(collection, originalIndex)
+                            quizCollections = quizCollectionStore.get()
+                        },
+                        active = currentScreen == Screen.Home,
                         challengePackCount = ChallengePackCatalog.all.size,
                         onOpenLibrary = { navigate(Screen.PlayLibrary) },
                         classicLayout = classicHomeLayout,
