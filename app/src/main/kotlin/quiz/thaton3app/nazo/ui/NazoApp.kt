@@ -4063,6 +4063,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                             quizCollectionStore.delete(collection.id)
                             quizCollections = quizCollectionStore.get()
                         },
+                        onRestoreCollection = { collection, originalIndex ->
+                            quizCollectionStore.restore(collection, originalIndex)
+                            quizCollections = quizCollectionStore.get()
+                        },
                         onBackClick = { goBack() },
                     )
 

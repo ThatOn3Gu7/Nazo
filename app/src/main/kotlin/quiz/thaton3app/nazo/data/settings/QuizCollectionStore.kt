@@ -154,6 +154,18 @@ class QuizCollectionStore internal constructor(
         return changed
     }
 
+    /** Restores one recently deleted collection at its former shelf position. */
+    @Synchronized
+    fun restore(collection: QuizCollection, index: Int): Boolean {
+        val collections = get().toMutableList()
+        if (collections.size >= QuizCollectionPolicy.MAX_COLLECTIONS) return false
+        if (collections.any { it.id == collection.id }) return false
+        if (collections.any { QuizCollectionPolicy.matches(it, collection.setup) }) return false
+        collections.add(index.coerceIn(0, collections.size), collection)
+        persist(collections)
+        return true
+    }
+
     private fun repair(): List<QuizCollection> = emptyList<QuizCollection>().also(::persist)
 
     private fun persist(collections: List<QuizCollection>) {
