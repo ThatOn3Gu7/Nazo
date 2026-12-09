@@ -20,6 +20,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.graphics.toArgb
+import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
+import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
@@ -66,6 +68,29 @@ internal object WidgetAmbient {
 
     /** Corner radius of the widget card, matching res/drawable/widget_bg.xml. */
     private const val CORNER_DP = 24f
+
+    private val sakuraPetalPaths = Array(SAKURA_PETAL_SILHOUETTES.size) { index ->
+        widgetSakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
+    }
+    private val sakuraVeinPath = widgetSakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
+
+    private fun widgetSakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
+        require(coordinates.size >= 8 && (coordinates.size - 2) % 6 == 0)
+        moveTo(coordinates[0], coordinates[1])
+        var index = 2
+        while (index < coordinates.size) {
+            cubicTo(
+                coordinates[index],
+                coordinates[index + 1],
+                coordinates[index + 2],
+                coordinates[index + 3],
+                coordinates[index + 4],
+                coordinates[index + 5],
+            )
+            index += 6
+        }
+        if (shouldClose) close()
+    }
 
     /**
      * Build the background for one widget.
@@ -127,7 +152,7 @@ internal object WidgetAmbient {
         val rng = Random(("$widgetId|$style|$w|$h").hashCode())
         when (style) {
             "constellation" -> drawConstellation(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
-            "rain" -> drawRain(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
+            "rain" -> drawSakura(canvas, w.toFloat(), h.toFloat(), pxPerDp, rng)
             "orbs" -> drawOrbs(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
             else -> drawShapes(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
         }
@@ -242,22 +267,68 @@ internal object WidgetAmbient {
         }
     }
 
-    // -- rain --------------------------------------------------------------
+    // -- sakura ------------------------------------------------------------
 
-    /** Vertical streaks; length scales with height, count with width. */
-    private fun drawRain(canvas: Canvas, w: Float, h: Float, pxPerDp: Float, accent: Int, rng: Random) {
-        val n = countFor(w, h, pxPerDp, 6f, 6, 44)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    /**
+     * Paused frame of the live Sakura Rain: layered notched petals with varied
+     * depth, heading and edge-on tumble. The widget remains completely idle.
+     */
+    private fun drawSakura(canvas: Canvas, w: Float, h: Float, pxPerDp: Float, rng: Random) {
+        val unit = min(w, h)
+        val n = countFor(w, h, pxPerDp, 5.2f, 7, 40)
+        val fronts = intArrayOf(
+            Color.parseColor("#FFFF8EAD"),
+            Color.parseColor("#FFFFA9BF"),
+            Color.parseColor("#FFF27FA3"),
+            Color.parseColor("#FFFFD1DE"),
+            Color.parseColor("#FFE96F99"),
+        )
+        val backs = intArrayOf(
+            Color.parseColor("#FFC83F6D"),
+            Color.parseColor("#FFD6557B"),
+            Color.parseColor("#FFB93463"),
+            Color.parseColor("#FFD56887"),
+            Color.parseColor("#FFB82F62"),
+        )
+        val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val veinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = max(1f, min(w, h) * 0.010f)
+            strokeWidth = 0.045f
         }
+
         repeat(n) {
-            val x = rng.nextFloat() * w
-            val len = h * (0.14f + rng.nextFloat() * 0.26f)
-            val y = rng.nextFloat() * (h - len)
-            paint.color = alpha(accent, 0.12f + rng.nextFloat() * 0.20f)
-            canvas.drawLine(x, y, x, y + len, paint)
+            val depth = 0.18f + rng.nextFloat() * 0.82f
+            val radius = unit * (0.022f + depth * 0.032f)
+            val x = (-0.04f + rng.nextFloat() * 1.08f) * w
+            val y = rng.nextFloat() * h
+            val edgeScale = 0.20f + rng.nextFloat() * 0.80f
+            val palette = rng.nextInt(fronts.size)
+            val silhouette = sakuraPetalPaths[rng.nextInt(sakuraPetalPaths.size)]
+            val widthScale = 0.88f + rng.nextFloat() * 0.24f
+            val lengthScale = 0.92f + rng.nextFloat() * 0.18f
+            val opacity = 0.28f + depth * 0.34f
+
+            edgePaint.shader = null
+            edgePaint.color = alpha(backs[palette], opacity * 0.72f)
+            petalPaint.shader = LinearGradient(
+                0f, -1f, 0f, 1f,
+                alpha(fronts[palette], opacity),
+                alpha(backs[palette], opacity * 0.92f),
+                Shader.TileMode.CLAMP,
+            )
+            veinPaint.color = alpha(backs[palette], opacity * 0.88f)
+
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(rng.nextFloat() * 360f)
+            canvas.scale(radius * edgeScale * widthScale, radius * lengthScale)
+            canvas.drawPath(silhouette, edgePaint)
+            canvas.scale(0.92f, 0.92f)
+            canvas.drawPath(silhouette, petalPaint)
+            if (edgeScale > 0.38f) canvas.drawPath(sakuraVeinPath, veinPaint)
+            canvas.restore()
         }
     }
 

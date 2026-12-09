@@ -87,6 +87,8 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 import quiz.thaton3app.nazo.AppIconOption
+import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
+import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.R
 import quiz.thaton3app.nazo.progression.LevelReward
@@ -134,7 +136,7 @@ private val BACKGROUND_EFFECTS = listOf(
     BackgroundEffect("none", "None", "Clean, still backdrop — no moving particles"),
     BackgroundEffect("shapes", "Floating Shapes", "Drifting geometric particles"),
     BackgroundEffect("constellation", "Constellation Web", "Twinkling stars linked by glowing lines"),
-    BackgroundEffect("rain", "Digital Rain", "Falling streams of glowing drops"),
+    BackgroundEffect("rain", "Sakura Rain", "Wind-swept cherry blossoms with natural flutter"),
     BackgroundEffect("orbs", "Glowing Orbs", "Soft wandering gradient orbs"),
 )
 
@@ -2793,6 +2795,36 @@ private val PREVIEW_STAR_VY = floatArrayOf(0.5f, 0.7f, -0.6f, 0.4f, -0.8f, -0.5f
 private val PREVIEW_BUF_X = FloatArray(PREVIEW_STAR_X.size)
 private val PREVIEW_BUF_Y = FloatArray(PREVIEW_STAR_Y.size)
 
+// Sakura preview trajectories. Keeping the source values and petal silhouette
+// at file scope means the animated cards allocate nothing in their draw loop.
+private val PREVIEW_SAKURA_X = floatArrayOf(0.08f, 0.20f, 0.34f, 0.47f, 0.59f, 0.71f, 0.83f, 0.94f, 0.27f, 0.67f)
+private val PREVIEW_SAKURA_OFFSET = floatArrayOf(0.1f, 2.8f, 1.4f, 4.1f, 0.8f, 3.3f, 1.9f, 4.8f, 5.3f, 5.9f)
+private val PREVIEW_SAKURA_DURATION = floatArrayOf(5.6f, 6.8f, 5.1f, 7.2f, 6.1f, 5.4f, 6.6f, 5.8f, 7.5f, 6.3f)
+private val PREVIEW_SAKURA_DEPTH = floatArrayOf(0.35f, 0.72f, 0.48f, 0.92f, 0.58f, 0.30f, 0.81f, 0.44f, 0.66f, 0.52f)
+private val PREVIEW_SAKURA_PATHS = Array(SAKURA_PETAL_SILHOUETTES.size) { index ->
+    previewSakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
+}
+private val PREVIEW_SAKURA_VEIN = previewSakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
+private val PREVIEW_SAKURA_VEIN_STROKE = Stroke(width = 0.045f, cap = StrokeCap.Round)
+
+private fun previewSakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
+    require(coordinates.size >= 8 && (coordinates.size - 2) % 6 == 0)
+    moveTo(coordinates[0], coordinates[1])
+    var index = 2
+    while (index < coordinates.size) {
+        cubicTo(
+            coordinates[index],
+            coordinates[index + 1],
+            coordinates[index + 2],
+            coordinates[index + 3],
+            coordinates[index + 4],
+            coordinates[index + 5],
+        )
+        index += 6
+    }
+    if (shouldClose) close()
+}
+
 /**
  * Miniature, sped-up renditions of each ambient style, scaled to the card and
  * drawn at slightly higher alpha than the real backgrounds so they read at
@@ -2877,23 +2909,55 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float) {
         }
 
         "rain" -> {
-            val len = h * 0.45f
-            for (i in 0 until 7) {
-                val x = (0.07f + i * 0.14f) * w
-                val speed = 6f + (i % 3) * 2.5f
-                val yFrac = ((t * speed + i * 0.37f) % 1f + 1f) % 1f
-                val y = yFrac * (h + len) - len
-                drawLine(
-                    color = NazoPrimary.copy(alpha = 0.40f),
-                    start = Offset(x, y),
-                    end = Offset(x, y + len),
-                    strokeWidth = 2.5f,
+            val seconds = t * 30f
+            for (i in PREVIEW_SAKURA_X.indices) {
+                val duration = PREVIEW_SAKURA_DURATION[i]
+                val age = (seconds + PREVIEW_SAKURA_OFFSET[i]) % duration
+                val p = age / duration
+                val depth = PREVIEW_SAKURA_DEPTH[i]
+                val flutter = age * (4.1f + depth * 2.4f) + i * 0.73f
+                val x = (
+                    PREVIEW_SAKURA_X[i] + p * (0.08f + depth * 0.07f) +
+                        sin(age * (1.0f + depth * 0.5f) + i) * (0.035f + depth * 0.025f)
+                ) * w
+                val y = (-0.16f + p * 1.34f + sin(flutter) * 0.018f) * h
+                val petalSize = h * (0.055f + depth * 0.060f)
+                val edgeScale = 0.18f + abs(cos(flutter)) * 0.82f
+                val color = when (i % 5) {
+                    0 -> Color(0xFFFF8EAD)
+                    1 -> Color(0xFFFFA9BF)
+                    2 -> Color(0xFFF27FA3)
+                    3 -> Color(0xFFFFD1DE)
+                    else -> Color(0xFFE96F99)
+                }
+                val silhouette = PREVIEW_SAKURA_PATHS[i % PREVIEW_SAKURA_PATHS.size]
+                val individualWidth = 0.88f + (i % 4) * 0.07f
+                val individualLength = 0.93f + ((i * 3) % 5) * 0.04f
+
+                canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(i * 31f + age * (34f - depth * 13f) + sin(age * 1.3f + i) * 22f)
+                canvas.scale(
+                    petalSize * edgeScale * individualWidth,
+                    petalSize * individualLength,
                 )
-                drawCircle(
-                    color = NazoSuccess.copy(alpha = 0.85f),
-                    radius = 3f,
-                    center = Offset(x, y + len),
+                drawPath(
+                    path = silhouette,
+                    color = Color(0xFFC83F6D).copy(alpha = 0.42f),
                 )
+                canvas.scale(0.91f, 0.91f)
+                drawPath(
+                    path = silhouette,
+                    color = color.copy(alpha = 0.70f + depth * 0.20f),
+                )
+                if (edgeScale > 0.30f) {
+                    drawPath(
+                        path = PREVIEW_SAKURA_VEIN,
+                        color = Color(0xFFC83F6D).copy(alpha = 0.52f + depth * 0.16f),
+                        style = PREVIEW_SAKURA_VEIN_STROKE,
+                    )
+                }
+                canvas.restore()
             }
         }
 
