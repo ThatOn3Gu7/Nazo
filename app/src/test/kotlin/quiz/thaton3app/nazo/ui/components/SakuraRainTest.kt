@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 
 class SakuraRainTest {
     private val repoRoot: File = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
@@ -87,13 +88,62 @@ class SakuraRainTest {
 
         assertTrue(ambient.contains("Color(0xFFFF8EAD)"))
         assertTrue(ambient.contains("0.16f + petal.depth * 0.23f"))
-        assertTrue(ambient.contains("val petals = arrayOf("))
+        assertTrue(ambient.contains("Array(SAKURA_PETAL_SILHOUETTES.size)"))
         assertTrue(ambient.contains("cache.petals[petal.shapeIndex % cache.petals.size]"))
         assertTrue(ambient.contains("petal.widthScale"))
         assertTrue(ambient.contains("petal.lengthScale"))
 
         assertTrue(appearance.contains("PREVIEW_SAKURA_PATHS"))
         assertTrue(widget.contains("sakuraPetalPaths[rng.nextInt(sakuraPetalPaths.size)]"))
+    }
+
+    @Test
+    fun cachedPetalGeometryIsBoundedDistinctAndSharedAcrossSurfaces() {
+        assertEquals(
+            listOf("classic", "slender", "rounded", "windswept"),
+            SAKURA_PETAL_SILHOUETTES.map { it.name },
+        )
+        assertEquals(
+            SAKURA_PETAL_SILHOUETTES.size,
+            SAKURA_PETAL_SILHOUETTES.map { it.coordinates.contentHashCode() }.toSet().size,
+        )
+
+        SAKURA_PETAL_SILHOUETTES.forEach { silhouette ->
+            val coordinates = silhouette.coordinates
+            assertTrue(coordinates.all { abs(it) <= 1.10f })
+            assertTrue(silhouette.attachmentHalfWidth in 0.10f..0.18f)
+            assertTrue(silhouette.notchY - silhouette.leftTipY in 0.04f..0.20f)
+            assertTrue(silhouette.notchY - silhouette.rightTipY in 0.04f..0.20f)
+
+            // The final cubic returns to the starting attachment corner by
+            // bowing below it, producing a short rounded edge instead of a tip.
+            val finalCubic = coordinates.size - 6
+            assertTrue(coordinates[finalCubic + 1] > coordinates[1])
+            assertTrue(coordinates[finalCubic + 3] > coordinates[1])
+            assertEquals(coordinates[0], coordinates[finalCubic + 4], 0f)
+            assertEquals(coordinates[1], coordinates[finalCubic + 5], 0f)
+        }
+
+        val ambient = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/AmbientBackground.kt",
+        ).readText()
+        val appearance = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AppearanceScreen.kt",
+        ).readText()
+        val widget = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/widget/WidgetAmbient.kt",
+        ).readText()
+        val sharedPathSource = "SAKURA_PETAL_SILHOUETTES[index].coordinates"
+
+        assertTrue(ambient.contains(sharedPathSource))
+        assertTrue(appearance.contains(sharedPathSource))
+        assertTrue(widget.contains(sharedPathSource))
+        assertTrue(ambient.contains("SAKURA_VEIN_COORDINATES"))
+        assertTrue(appearance.contains("SAKURA_VEIN_COORDINATES"))
+        assertTrue(widget.contains("SAKURA_VEIN_COORDINATES"))
     }
 
     @Test

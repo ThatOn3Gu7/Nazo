@@ -18,6 +18,9 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
+import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
+import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
+import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoSuccess
@@ -148,80 +151,36 @@ private class ParticleDrawCache {
 }
 
 /**
- * Four related sakura silhouettes. They keep the notched cherry-blossom
- * identity while varying width, lobe balance, crown height and asymmetry, so
- * the field feels wind-picked rather than stamped from one icon.
+ * Platform Paths are built once from renderer-neutral coordinates. Their
+ * obovate bodies, shallow off-centre clefts, and rounded attachment edges keep
+ * the field recognisably petal-like rather than stamping heart icons.
  */
 private class SakuraDrawCache {
-    val petals = arrayOf(
-        sakuraPetalPath(),
-        sakuraPetalPath(
-            leftWidth = 0.78f,
-            rightWidth = 0.82f,
-            baseLength = 1.12f,
-            leftCrown = -1.08f,
-            rightCrown = -1.04f,
-            leftTip = -0.84f,
-            rightTip = -0.82f,
-            notchY = -0.52f,
-        ),
-        sakuraPetalPath(
-            leftWidth = 1.07f,
-            rightWidth = 1.00f,
-            baseLength = 0.88f,
-            leftCrown = -0.93f,
-            rightCrown = -0.91f,
-            leftTip = -0.73f,
-            rightTip = -0.72f,
-            notchY = -0.39f,
-        ),
-        sakuraPetalPath(
-            leftWidth = 0.80f,
-            rightWidth = 1.09f,
-            baseLength = 1.03f,
-            leftCrown = -0.94f,
-            rightCrown = -1.09f,
-            leftTip = -0.75f,
-            rightTip = -0.87f,
-            notchX = -0.045f,
-            notchY = -0.50f,
-        ),
-    )
-
-    val highlight = Path().apply {
-        moveTo(-0.02f, 0.72f)
-        cubicTo(-0.16f, 0.37f, -0.58f, 0.18f, -0.61f, -0.20f)
-        cubicTo(-0.63f, -0.46f, -0.36f, -0.73f, -0.15f, -0.68f)
+    val petals = Array(SAKURA_PETAL_SILHOUETTES.size) { index ->
+        sakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
     }
-
-    val vein = Path().apply {
-        moveTo(0f, 0.86f)
-        cubicTo(-0.02f, 0.48f, 0.02f, 0.05f, 0f, -0.45f)
-    }
-
+    val highlight = sakuraPath(SAKURA_HIGHLIGHT_COORDINATES, shouldClose = false)
+    val vein = sakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
     val highlightStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
     val veinStroke = Stroke(width = 0.045f, cap = StrokeCap.Round)
 }
 
-private fun sakuraPetalPath(
-    leftWidth: Float = 1f,
-    rightWidth: Float = 1f,
-    baseLength: Float = 1f,
-    leftCrown: Float = -1.02f,
-    rightCrown: Float = -1.02f,
-    leftTip: Float = -0.80f,
-    rightTip: Float = -0.80f,
-    notchX: Float = 0f,
-    notchY: Float = -0.48f,
-): Path = Path().apply {
-    moveTo(0f, baseLength)
-    cubicTo(-0.20f * leftWidth, 0.66f * baseLength, -0.84f * leftWidth, 0.43f, -0.91f * leftWidth, -0.16f)
-    cubicTo(-0.96f * leftWidth, -0.62f, -0.49f * leftWidth, leftCrown, -0.13f * leftWidth, leftTip)
-    cubicTo(-0.04f * leftWidth, leftTip + 0.06f, notchX - 0.02f, notchY - 0.09f, notchX, notchY)
-    cubicTo(notchX + 0.02f, notchY - 0.09f, 0.04f * rightWidth, rightTip + 0.06f, 0.13f * rightWidth, rightTip)
-    cubicTo(0.49f * rightWidth, rightCrown, 0.96f * rightWidth, -0.62f, 0.91f * rightWidth, -0.16f)
-    cubicTo(0.84f * rightWidth, 0.43f, 0.20f * rightWidth, 0.66f * baseLength, 0f, baseLength)
-    close()
+private fun sakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
+    require(coordinates.size >= 8 && (coordinates.size - 2) % 6 == 0)
+    moveTo(coordinates[0], coordinates[1])
+    var index = 2
+    while (index < coordinates.size) {
+        cubicTo(
+            coordinates[index],
+            coordinates[index + 1],
+            coordinates[index + 2],
+            coordinates[index + 3],
+            coordinates[index + 4],
+            coordinates[index + 5],
+        )
+        index += 6
+    }
+    if (shouldClose) close()
 }
 
 // Slightly deeper than the first implementation: still soft behind content,

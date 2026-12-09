@@ -20,6 +20,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.graphics.toArgb
+import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
+import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
@@ -67,37 +69,27 @@ internal object WidgetAmbient {
     /** Corner radius of the widget card, matching res/drawable/widget_bg.xml. */
     private const val CORNER_DP = 24f
 
-    private val sakuraPetalPaths = arrayOf(
-        widgetSakuraPetalPath(),
-        widgetSakuraPetalPath(0.78f, 0.82f, 1.12f, -1.08f, -1.04f, -0.84f, -0.82f, 0f, -0.52f),
-        widgetSakuraPetalPath(1.07f, 1.00f, 0.88f, -0.93f, -0.91f, -0.73f, -0.72f, 0f, -0.39f),
-        widgetSakuraPetalPath(0.80f, 1.09f, 1.03f, -0.94f, -1.09f, -0.75f, -0.87f, -0.045f, -0.50f),
-    )
-
-    private fun widgetSakuraPetalPath(
-        leftWidth: Float = 1f,
-        rightWidth: Float = 1f,
-        baseLength: Float = 1f,
-        leftCrown: Float = -1.02f,
-        rightCrown: Float = -1.02f,
-        leftTip: Float = -0.80f,
-        rightTip: Float = -0.80f,
-        notchX: Float = 0f,
-        notchY: Float = -0.48f,
-    ): Path = Path().apply {
-        moveTo(0f, baseLength)
-        cubicTo(-0.20f * leftWidth, 0.66f * baseLength, -0.84f * leftWidth, 0.43f, -0.91f * leftWidth, -0.16f)
-        cubicTo(-0.96f * leftWidth, -0.62f, -0.49f * leftWidth, leftCrown, -0.13f * leftWidth, leftTip)
-        cubicTo(-0.04f * leftWidth, leftTip + 0.06f, notchX - 0.02f, notchY - 0.09f, notchX, notchY)
-        cubicTo(notchX + 0.02f, notchY - 0.09f, 0.04f * rightWidth, rightTip + 0.06f, 0.13f * rightWidth, rightTip)
-        cubicTo(0.49f * rightWidth, rightCrown, 0.96f * rightWidth, -0.62f, 0.91f * rightWidth, -0.16f)
-        cubicTo(0.84f * rightWidth, 0.43f, 0.20f * rightWidth, 0.66f * baseLength, 0f, baseLength)
-        close()
+    private val sakuraPetalPaths = Array(SAKURA_PETAL_SILHOUETTES.size) { index ->
+        widgetSakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
     }
+    private val sakuraVeinPath = widgetSakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
 
-    private val sakuraVeinPath = Path().apply {
-        moveTo(0f, 0.86f)
-        cubicTo(-0.02f, 0.48f, 0.02f, 0.05f, 0f, -0.45f)
+    private fun widgetSakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
+        require(coordinates.size >= 8 && (coordinates.size - 2) % 6 == 0)
+        moveTo(coordinates[0], coordinates[1])
+        var index = 2
+        while (index < coordinates.size) {
+            cubicTo(
+                coordinates[index],
+                coordinates[index + 1],
+                coordinates[index + 2],
+                coordinates[index + 3],
+                coordinates[index + 4],
+                coordinates[index + 5],
+            )
+            index += 6
+        }
+        if (shouldClose) close()
     }
 
     /**
