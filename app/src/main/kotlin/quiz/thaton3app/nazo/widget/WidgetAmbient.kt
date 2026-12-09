@@ -67,14 +67,31 @@ internal object WidgetAmbient {
     /** Corner radius of the widget card, matching res/drawable/widget_bg.xml. */
     private const val CORNER_DP = 24f
 
-    private val sakuraPetalPath = Path().apply {
-        moveTo(0f, 1f)
-        cubicTo(-0.20f, 0.66f, -0.84f, 0.43f, -0.91f, -0.16f)
-        cubicTo(-0.96f, -0.62f, -0.49f, -1.02f, -0.13f, -0.80f)
-        cubicTo(-0.04f, -0.74f, -0.02f, -0.57f, 0f, -0.48f)
-        cubicTo(0.02f, -0.57f, 0.04f, -0.74f, 0.13f, -0.80f)
-        cubicTo(0.49f, -1.02f, 0.96f, -0.62f, 0.91f, -0.16f)
-        cubicTo(0.84f, 0.43f, 0.20f, 0.66f, 0f, 1f)
+    private val sakuraPetalPaths = arrayOf(
+        widgetSakuraPetalPath(),
+        widgetSakuraPetalPath(0.78f, 0.82f, 1.12f, -1.08f, -1.04f, -0.84f, -0.82f, 0f, -0.52f),
+        widgetSakuraPetalPath(1.07f, 1.00f, 0.88f, -0.93f, -0.91f, -0.73f, -0.72f, 0f, -0.39f),
+        widgetSakuraPetalPath(0.80f, 1.09f, 1.03f, -0.94f, -1.09f, -0.75f, -0.87f, -0.045f, -0.50f),
+    )
+
+    private fun widgetSakuraPetalPath(
+        leftWidth: Float = 1f,
+        rightWidth: Float = 1f,
+        baseLength: Float = 1f,
+        leftCrown: Float = -1.02f,
+        rightCrown: Float = -1.02f,
+        leftTip: Float = -0.80f,
+        rightTip: Float = -0.80f,
+        notchX: Float = 0f,
+        notchY: Float = -0.48f,
+    ): Path = Path().apply {
+        moveTo(0f, baseLength)
+        cubicTo(-0.20f * leftWidth, 0.66f * baseLength, -0.84f * leftWidth, 0.43f, -0.91f * leftWidth, -0.16f)
+        cubicTo(-0.96f * leftWidth, -0.62f, -0.49f * leftWidth, leftCrown, -0.13f * leftWidth, leftTip)
+        cubicTo(-0.04f * leftWidth, leftTip + 0.06f, notchX - 0.02f, notchY - 0.09f, notchX, notchY)
+        cubicTo(notchX + 0.02f, notchY - 0.09f, 0.04f * rightWidth, rightTip + 0.06f, 0.13f * rightWidth, rightTip)
+        cubicTo(0.49f * rightWidth, rightCrown, 0.96f * rightWidth, -0.62f, 0.91f * rightWidth, -0.16f)
+        cubicTo(0.84f * rightWidth, 0.43f, 0.20f * rightWidth, 0.66f * baseLength, 0f, baseLength)
         close()
     }
 
@@ -268,16 +285,18 @@ internal object WidgetAmbient {
         val unit = min(w, h)
         val n = countFor(w, h, pxPerDp, 5.2f, 7, 40)
         val fronts = intArrayOf(
-            Color.parseColor("#FFFFAFC4"),
-            Color.parseColor("#FFFFC5D3"),
-            Color.parseColor("#FFF79AB5"),
-            Color.parseColor("#FFFFE5EB"),
+            Color.parseColor("#FFFF8EAD"),
+            Color.parseColor("#FFFFA9BF"),
+            Color.parseColor("#FFF27FA3"),
+            Color.parseColor("#FFFFD1DE"),
+            Color.parseColor("#FFE96F99"),
         )
         val backs = intArrayOf(
-            Color.parseColor("#FFD95A82"),
-            Color.parseColor("#FFE77A9A"),
-            Color.parseColor("#FFC94C78"),
-            Color.parseColor("#FFE997AE"),
+            Color.parseColor("#FFC83F6D"),
+            Color.parseColor("#FFD6557B"),
+            Color.parseColor("#FFB93463"),
+            Color.parseColor("#FFD56887"),
+            Color.parseColor("#FFB82F62"),
         )
         val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -294,25 +313,28 @@ internal object WidgetAmbient {
             val y = rng.nextFloat() * h
             val edgeScale = 0.20f + rng.nextFloat() * 0.80f
             val palette = rng.nextInt(fronts.size)
-            val opacity = 0.23f + depth * 0.30f
+            val silhouette = sakuraPetalPaths[rng.nextInt(sakuraPetalPaths.size)]
+            val widthScale = 0.88f + rng.nextFloat() * 0.24f
+            val lengthScale = 0.92f + rng.nextFloat() * 0.18f
+            val opacity = 0.28f + depth * 0.34f
 
             edgePaint.shader = null
-            edgePaint.color = alpha(backs[palette], opacity * 0.50f)
+            edgePaint.color = alpha(backs[palette], opacity * 0.72f)
             petalPaint.shader = LinearGradient(
                 0f, -1f, 0f, 1f,
                 alpha(fronts[palette], opacity),
                 alpha(backs[palette], opacity * 0.92f),
                 Shader.TileMode.CLAMP,
             )
-            veinPaint.color = alpha(backs[palette], opacity * 0.82f)
+            veinPaint.color = alpha(backs[palette], opacity * 0.88f)
 
             canvas.save()
             canvas.translate(x, y)
             canvas.rotate(rng.nextFloat() * 360f)
-            canvas.scale(radius * edgeScale, radius)
-            canvas.drawPath(sakuraPetalPath, edgePaint)
-            canvas.scale(0.93f, 0.93f)
-            canvas.drawPath(sakuraPetalPath, petalPaint)
+            canvas.scale(radius * edgeScale * widthScale, radius * lengthScale)
+            canvas.drawPath(silhouette, edgePaint)
+            canvas.scale(0.92f, 0.92f)
+            canvas.drawPath(silhouette, petalPaint)
             if (edgeScale > 0.38f) canvas.drawPath(sakuraVeinPath, veinPaint)
             canvas.restore()
         }

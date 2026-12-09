@@ -71,6 +71,9 @@ private data class SakuraPetal(
     val initialHeading: Float,
     val angularVelocity: Float,
     val paletteIndex: Int,
+    val shapeIndex: Int,
+    val widthScale: Float,
+    val lengthScale: Float,
     val staticProgress: Float,
 )
 
@@ -144,20 +147,46 @@ private class ParticleDrawCache {
     }
 }
 
-/** Original notched cherry-blossom silhouette plus a subtle centre vein. */
+/**
+ * Four related sakura silhouettes. They keep the notched cherry-blossom
+ * identity while varying width, lobe balance, crown height and asymmetry, so
+ * the field feels wind-picked rather than stamped from one icon.
+ */
 private class SakuraDrawCache {
-    val petal = Path().apply {
-        // Narrow base at the stem, rounded lobes at the outer edge, and the
-        // characteristic notch in the centre of a sakura petal.
-        moveTo(0f, 1f)
-        cubicTo(-0.20f, 0.66f, -0.84f, 0.43f, -0.91f, -0.16f)
-        cubicTo(-0.96f, -0.62f, -0.49f, -1.02f, -0.13f, -0.80f)
-        cubicTo(-0.04f, -0.74f, -0.02f, -0.57f, 0f, -0.48f)
-        cubicTo(0.02f, -0.57f, 0.04f, -0.74f, 0.13f, -0.80f)
-        cubicTo(0.49f, -1.02f, 0.96f, -0.62f, 0.91f, -0.16f)
-        cubicTo(0.84f, 0.43f, 0.20f, 0.66f, 0f, 1f)
-        close()
-    }
+    val petals = arrayOf(
+        sakuraPetalPath(),
+        sakuraPetalPath(
+            leftWidth = 0.78f,
+            rightWidth = 0.82f,
+            baseLength = 1.12f,
+            leftCrown = -1.08f,
+            rightCrown = -1.04f,
+            leftTip = -0.84f,
+            rightTip = -0.82f,
+            notchY = -0.52f,
+        ),
+        sakuraPetalPath(
+            leftWidth = 1.07f,
+            rightWidth = 1.00f,
+            baseLength = 0.88f,
+            leftCrown = -0.93f,
+            rightCrown = -0.91f,
+            leftTip = -0.73f,
+            rightTip = -0.72f,
+            notchY = -0.39f,
+        ),
+        sakuraPetalPath(
+            leftWidth = 0.80f,
+            rightWidth = 1.09f,
+            baseLength = 1.03f,
+            leftCrown = -0.94f,
+            rightCrown = -1.09f,
+            leftTip = -0.75f,
+            rightTip = -0.87f,
+            notchX = -0.045f,
+            notchY = -0.50f,
+        ),
+    )
 
     val highlight = Path().apply {
         moveTo(-0.02f, 0.72f)
@@ -174,18 +203,43 @@ private class SakuraDrawCache {
     val veinStroke = Stroke(width = 0.045f, cap = StrokeCap.Round)
 }
 
+private fun sakuraPetalPath(
+    leftWidth: Float = 1f,
+    rightWidth: Float = 1f,
+    baseLength: Float = 1f,
+    leftCrown: Float = -1.02f,
+    rightCrown: Float = -1.02f,
+    leftTip: Float = -0.80f,
+    rightTip: Float = -0.80f,
+    notchX: Float = 0f,
+    notchY: Float = -0.48f,
+): Path = Path().apply {
+    moveTo(0f, baseLength)
+    cubicTo(-0.20f * leftWidth, 0.66f * baseLength, -0.84f * leftWidth, 0.43f, -0.91f * leftWidth, -0.16f)
+    cubicTo(-0.96f * leftWidth, -0.62f, -0.49f * leftWidth, leftCrown, -0.13f * leftWidth, leftTip)
+    cubicTo(-0.04f * leftWidth, leftTip + 0.06f, notchX - 0.02f, notchY - 0.09f, notchX, notchY)
+    cubicTo(notchX + 0.02f, notchY - 0.09f, 0.04f * rightWidth, rightTip + 0.06f, 0.13f * rightWidth, rightTip)
+    cubicTo(0.49f * rightWidth, rightCrown, 0.96f * rightWidth, -0.62f, 0.91f * rightWidth, -0.16f)
+    cubicTo(0.84f * rightWidth, 0.43f, 0.20f * rightWidth, 0.66f * baseLength, 0f, baseLength)
+    close()
+}
+
+// Slightly deeper than the first implementation: still soft behind content,
+// but saturated enough to remain recognisably pink in both light and dark UI.
 private val SAKURA_FRONT_COLORS = arrayOf(
-    Color(0xFFFFAFC4),
-    Color(0xFFFFC5D3),
-    Color(0xFFF79AB5),
-    Color(0xFFFFE5EB),
+    Color(0xFFFF8EAD),
+    Color(0xFFFFA9BF),
+    Color(0xFFF27FA3),
+    Color(0xFFFFD1DE),
+    Color(0xFFE96F99),
 )
 
 private val SAKURA_VEIN_COLORS = arrayOf(
-    Color(0xFFD95A82),
-    Color(0xFFE77A9A),
-    Color(0xFFC94C78),
-    Color(0xFFE997AE),
+    Color(0xFFC83F6D),
+    Color(0xFFD6557B),
+    Color(0xFFB93463),
+    Color(0xFFD56887),
+    Color(0xFFB82F62),
 )
 
 // ---------------------------------------------------------------------------
@@ -626,44 +680,45 @@ private fun DrawScope.drawSakuraRain(
         val petalSize = unit * (0.014f + petal.depth * 0.020f)
         val exitScale = 0.78f + master * 0.22f
         val scaleIn = 0.48f + birth * 0.52f
-        val alpha = (0.12f + petal.depth * 0.20f) *
-            (0.72f + face * 0.28f) * birth * globalEntrance * master
+        val alpha = (0.16f + petal.depth * 0.23f) *
+            (0.74f + face * 0.26f) * birth * globalEntrance * master
         if (alpha <= 0.001f) continue
 
         val heading = petal.initialHeading + petal.angularVelocity * age +
             sin(age * petal.meanderRate + petal.meanderPhase) * 24f +
             sin(flutterAngle) * 7f
         val palette = petal.paletteIndex % SAKURA_FRONT_COLORS.size
+        val silhouette = cache.petals[petal.shapeIndex % cache.petals.size]
 
         canvas.save()
         canvas.translate(xFraction * w, yFraction * h)
         canvas.rotate(heading)
         canvas.scale(
-            petalSize * edgeScale * scaleIn * exitScale,
-            petalSize * scaleIn * exitScale,
+            petalSize * edgeScale * scaleIn * exitScale * petal.widthScale,
+            petalSize * scaleIn * exitScale * petal.lengthScale,
         )
 
-        // A darker silhouette keeps pale petals legible in light mode. The
-        // off-centre highlight and vein create a hand-painted anime cel feel
-        // without a bitmap allocation or per-frame gradient shader.
+        // A stronger berry-pink rim separates the petals from light surfaces
+        // without adding glow or increasing their footprint over content. The
+        // off-centre highlight and vein preserve the hand-painted anime feel.
         drawPath(
-            path = cache.petal,
-            color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.34f),
+            path = silhouette,
+            color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.62f),
         )
-        canvas.scale(0.94f, 0.94f)
+        canvas.scale(0.93f, 0.93f)
         drawPath(
-            path = cache.petal,
+            path = silhouette,
             color = SAKURA_FRONT_COLORS[palette].copy(alpha = alpha),
         )
         if (face > 0.30f) {
             drawPath(
                 path = cache.highlight,
-                color = Color.White.copy(alpha = alpha * 0.38f * face),
+                color = Color.White.copy(alpha = alpha * 0.46f * face),
                 style = cache.highlightStroke,
             )
             drawPath(
                 path = cache.vein,
-                color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.72f),
+                color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.82f),
                 style = cache.veinStroke,
             )
         }
@@ -841,6 +896,9 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
             angularVelocity = (12f + random.nextFloat() * 22f) *
                 (if (random.nextBoolean()) 1f else -1f),
             paletteIndex = random.nextInt(SAKURA_FRONT_COLORS.size),
+            shapeIndex = random.nextInt(4),
+            widthScale = 0.88f + random.nextFloat() * 0.24f,
+            lengthScale = 0.92f + random.nextFloat() * 0.18f,
             staticProgress = 0.08f + random.nextFloat() * 0.84f,
         )
     }.sortedBy { it.depth } // Painter's order: distant petals behind near ones.

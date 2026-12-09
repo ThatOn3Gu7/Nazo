@@ -64,9 +64,35 @@ class SakuraRainTest {
         assertFalse(ambient.contains("drawDigitalRain"))
 
         assertTrue(appearance.contains("BackgroundEffect(\"rain\", \"Sakura Rain\""))
-        assertTrue(appearance.contains("PREVIEW_SAKURA_PATH"))
+        assertTrue(appearance.contains("PREVIEW_SAKURA_PATHS"))
         assertTrue(onboarding.contains("\"rain\" to \"Sakura Rain\""))
         assertTrue(widget.contains("\"rain\" -> drawSakura("))
         assertFalse(appearance.contains("Digital Rain"))
+    }
+
+    @Test
+    fun petalsUseDeeperContrastAndDeterministicShapeVariation() {
+        val ambient = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/AmbientBackground.kt",
+        ).readText()
+        val appearance = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AppearanceScreen.kt",
+        ).readText()
+        val widget = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/widget/WidgetAmbient.kt",
+        ).readText()
+
+        assertTrue(ambient.contains("Color(0xFFFF8EAD)"))
+        assertTrue(ambient.contains("0.16f + petal.depth * 0.23f"))
+        assertTrue(ambient.contains("val petals = arrayOf("))
+        assertTrue(ambient.contains("cache.petals[petal.shapeIndex % cache.petals.size]"))
+        assertTrue(ambient.contains("petal.widthScale"))
+        assertTrue(ambient.contains("petal.lengthScale"))
+
+        assertTrue(appearance.contains("PREVIEW_SAKURA_PATHS"))
+        assertTrue(widget.contains("sakuraPetalPaths[rng.nextInt(sakuraPetalPaths.size)]"))
     }
 }

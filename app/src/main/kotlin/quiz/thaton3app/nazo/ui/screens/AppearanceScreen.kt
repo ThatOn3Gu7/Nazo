@@ -2799,14 +2799,31 @@ private val PREVIEW_SAKURA_X = floatArrayOf(0.08f, 0.20f, 0.34f, 0.47f, 0.59f, 0
 private val PREVIEW_SAKURA_OFFSET = floatArrayOf(0.1f, 2.8f, 1.4f, 4.1f, 0.8f, 3.3f, 1.9f, 4.8f, 5.3f, 5.9f)
 private val PREVIEW_SAKURA_DURATION = floatArrayOf(5.6f, 6.8f, 5.1f, 7.2f, 6.1f, 5.4f, 6.6f, 5.8f, 7.5f, 6.3f)
 private val PREVIEW_SAKURA_DEPTH = floatArrayOf(0.35f, 0.72f, 0.48f, 0.92f, 0.58f, 0.30f, 0.81f, 0.44f, 0.66f, 0.52f)
-private val PREVIEW_SAKURA_PATH = Path().apply {
-    moveTo(0f, 1f)
-    cubicTo(-0.20f, 0.66f, -0.84f, 0.43f, -0.91f, -0.16f)
-    cubicTo(-0.96f, -0.62f, -0.49f, -1.02f, -0.13f, -0.80f)
-    cubicTo(-0.04f, -0.74f, -0.02f, -0.57f, 0f, -0.48f)
-    cubicTo(0.02f, -0.57f, 0.04f, -0.74f, 0.13f, -0.80f)
-    cubicTo(0.49f, -1.02f, 0.96f, -0.62f, 0.91f, -0.16f)
-    cubicTo(0.84f, 0.43f, 0.20f, 0.66f, 0f, 1f)
+private val PREVIEW_SAKURA_PATHS = arrayOf(
+    previewSakuraPetalPath(),
+    previewSakuraPetalPath(0.78f, 0.82f, 1.12f, -1.08f, -1.04f, -0.84f, -0.82f, 0f, -0.52f),
+    previewSakuraPetalPath(1.07f, 1.00f, 0.88f, -0.93f, -0.91f, -0.73f, -0.72f, 0f, -0.39f),
+    previewSakuraPetalPath(0.80f, 1.09f, 1.03f, -0.94f, -1.09f, -0.75f, -0.87f, -0.045f, -0.50f),
+)
+
+private fun previewSakuraPetalPath(
+    leftWidth: Float = 1f,
+    rightWidth: Float = 1f,
+    baseLength: Float = 1f,
+    leftCrown: Float = -1.02f,
+    rightCrown: Float = -1.02f,
+    leftTip: Float = -0.80f,
+    rightTip: Float = -0.80f,
+    notchX: Float = 0f,
+    notchY: Float = -0.48f,
+): Path = Path().apply {
+    moveTo(0f, baseLength)
+    cubicTo(-0.20f * leftWidth, 0.66f * baseLength, -0.84f * leftWidth, 0.43f, -0.91f * leftWidth, -0.16f)
+    cubicTo(-0.96f * leftWidth, -0.62f, -0.49f * leftWidth, leftCrown, -0.13f * leftWidth, leftTip)
+    cubicTo(-0.04f * leftWidth, leftTip + 0.06f, notchX - 0.02f, notchY - 0.09f, notchX, notchY)
+    cubicTo(notchX + 0.02f, notchY - 0.09f, 0.04f * rightWidth, rightTip + 0.06f, 0.13f * rightWidth, rightTip)
+    cubicTo(0.49f * rightWidth, rightCrown, 0.96f * rightWidth, -0.62f, 0.91f * rightWidth, -0.16f)
+    cubicTo(0.84f * rightWidth, 0.43f, 0.20f * rightWidth, 0.66f * baseLength, 0f, baseLength)
     close()
 }
 
@@ -2908,25 +2925,32 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float) {
                 val y = (-0.16f + p * 1.34f + sin(flutter) * 0.018f) * h
                 val petalSize = h * (0.055f + depth * 0.060f)
                 val edgeScale = 0.18f + abs(cos(flutter)) * 0.82f
-                val color = when (i % 4) {
-                    0 -> Color(0xFFFFAFC4)
-                    1 -> Color(0xFFFFC5D3)
-                    2 -> Color(0xFFF79AB5)
-                    else -> Color(0xFFFFE5EB)
+                val color = when (i % 5) {
+                    0 -> Color(0xFFFF8EAD)
+                    1 -> Color(0xFFFFA9BF)
+                    2 -> Color(0xFFF27FA3)
+                    3 -> Color(0xFFFFD1DE)
+                    else -> Color(0xFFE96F99)
                 }
+                val silhouette = PREVIEW_SAKURA_PATHS[i % PREVIEW_SAKURA_PATHS.size]
+                val individualWidth = 0.88f + (i % 4) * 0.07f
+                val individualLength = 0.93f + ((i * 3) % 5) * 0.04f
 
                 canvas.save()
                 canvas.translate(x, y)
                 canvas.rotate(i * 31f + age * (34f - depth * 13f) + sin(age * 1.3f + i) * 22f)
-                canvas.scale(petalSize * edgeScale, petalSize)
-                drawPath(
-                    path = PREVIEW_SAKURA_PATH,
-                    color = Color(0xFFD95A82).copy(alpha = 0.24f),
+                canvas.scale(
+                    petalSize * edgeScale * individualWidth,
+                    petalSize * individualLength,
                 )
-                canvas.scale(0.90f, 0.90f)
                 drawPath(
-                    path = PREVIEW_SAKURA_PATH,
-                    color = color.copy(alpha = 0.62f + depth * 0.20f),
+                    path = silhouette,
+                    color = Color(0xFFC83F6D).copy(alpha = 0.42f),
+                )
+                canvas.scale(0.91f, 0.91f)
+                drawPath(
+                    path = silhouette,
+                    color = color.copy(alpha = 0.70f + depth * 0.20f),
                 )
                 canvas.restore()
             }
