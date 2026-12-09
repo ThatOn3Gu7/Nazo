@@ -127,6 +127,31 @@ class QuizCollectionStoreTest {
     }
 
     @Test
+    fun recentlyDeletedCollectionCanBeRestoredAtItsOriginalPosition() {
+        val prefs = FakeSharedPreferences()
+        val store = QuizCollectionStore(prefs)
+        val first = store.save(setup(topic = "First"))
+        val middle = store.save(setup(topic = "Middle"))
+        val last = store.save(setup(topic = "Last"))
+        assertEquals(listOf(last, middle, first), store.get())
+
+        assertTrue(store.delete(middle.id))
+        assertTrue(store.restore(middle, index = 1))
+
+        assertEquals(listOf(last, middle, first), QuizCollectionStore(prefs).get())
+    }
+
+    @Test
+    fun restoreRefusesDuplicateIdsAndEquivalentSetups() {
+        val store = QuizCollectionStore(FakeSharedPreferences())
+        val saved = store.save(setup())
+
+        assertFalse(store.restore(saved, index = 0))
+        assertFalse(store.restore(saved.copy(id = "different-id"), index = 0))
+        assertEquals(listOf(saved), store.get())
+    }
+
+    @Test
     fun malformedStorageRepairsToAStableEmptyDocument() {
         val prefs = FakeSharedPreferences()
         prefs.edit().putString(QuizCollectionStore.KEY, "{not json").commit()

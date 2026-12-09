@@ -38,6 +38,36 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun rootQuickControlsShareThePlayAndServicesBreadcrumb() {
+        val offline = settingsSearchResults("offline mode").single()
+        val reminder = settingsSearchResults("daily reminder").single()
+
+        assertEquals("Settings › Play & services", offline.breadcrumb)
+        assertEquals("Settings › Play & services", reminder.breadcrumb)
+    }
+
+    @Test
+    fun updateSearchOpensTheDedicatedDestinationAndSpecificPreferences() {
+        assertEquals(
+            listOf(SettingsSearchIds.AppUpdates),
+            settingsSearchResults("download update").map(SettingsSearchEntry::id),
+        )
+        assertEquals(
+            listOf(SettingsSearchIds.UpdateFrequency),
+            settingsSearchResults("custom interval").map(SettingsSearchEntry::id),
+        )
+        assertEquals(
+            listOf(SettingsSearchIds.PrereleaseUpdates),
+            settingsSearchResults("beta release candidate").map(SettingsSearchEntry::id),
+        )
+        assertTrue(
+            settingsSearchResults("automatic update checks").all {
+                it.route == SettingsSearchRoute.AppUpdates
+            },
+        )
+    }
+
+    @Test
     fun providerSearchCanBeBroadOrProviderSpecific() {
         assertEquals(
             listOf(

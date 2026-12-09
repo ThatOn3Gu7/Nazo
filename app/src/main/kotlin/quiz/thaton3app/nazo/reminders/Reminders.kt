@@ -131,7 +131,10 @@ class ReminderWorker(context: Context, params: WorkerParameters) :
             "Five quick questions — a new puzzle is up today."
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_update_notification)
+            // Android status-bar icons must be flat alpha masks, so use the
+            // notification-sized monochrome Nazo mark rather than the updater's
+            // download glyph (or the full-color adaptive launcher artwork).
+            .setSmallIcon(R.drawable.ic_nazo_notification)
             .setContentTitle("Your Daily Challenge is waiting")
             .setContentText(text)
             .setContentIntent(pendingIntent)

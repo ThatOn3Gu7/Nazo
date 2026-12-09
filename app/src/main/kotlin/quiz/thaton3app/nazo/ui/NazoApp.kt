@@ -246,6 +246,7 @@ sealed interface Screen {
     data object Appearance : Screen
     data object Accessibility : Screen
     data object BackupRestore : Screen
+    data object AppUpdates : Screen
     data object About : Screen
     data object Changelog : Screen
     data object Licenses : Screen
@@ -380,6 +381,7 @@ internal fun Screen.predictiveBackTitle(): String = when (this) {
     Screen.Appearance -> "Appearance"
     Screen.Accessibility -> "Accessibility Studio"
     Screen.BackupRestore -> "Backup & Restore"
+    Screen.AppUpdates -> "App updates"
     Screen.About -> "About"
     Screen.Changelog -> "Changelogs"
     Screen.Licenses -> "Licenses"
@@ -520,6 +522,7 @@ private fun Screen.asSettingsDetail(): Screen? = when (this) {
     Screen.Appearance,
     Screen.Accessibility,
     Screen.BackupRestore,
+    Screen.AppUpdates,
     Screen.About,
     // Nested Statistics/About routes stay in the same detail pane rather than
     // taking over the window in landscape.
@@ -3987,9 +3990,16 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         challengePackProgress = challengePackProgress,
                         onStartChallengePack = ::startChallengePack,
                         onDeleteCollection = { collection ->
-                            quizCollectionStore.delete(collection.id)
+                            val deleted = quizCollectionStore.delete(collection.id)
                             quizCollections = quizCollectionStore.get()
+                            deleted
                         },
+                        onRestoreCollection = { collection, originalIndex ->
+                            val restored = quizCollectionStore.restore(collection, originalIndex)
+                            quizCollections = quizCollectionStore.get()
+                            restored
+                        },
+                        active = currentScreen == Screen.Home,
                         challengePackCount = ChallengePackCatalog.all.size,
                         onOpenLibrary = { navigate(Screen.PlayLibrary) },
                         classicLayout = classicHomeLayout,
@@ -4057,10 +4067,17 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         },
                         onApplyCollection = ::applyCollectionFromLibrary,
                         onDeleteCollection = { collection ->
-                            quizCollectionStore.delete(collection.id)
+                            val deleted = quizCollectionStore.delete(collection.id)
                             quizCollections = quizCollectionStore.get()
+                            deleted
+                        },
+                        onRestoreCollection = { collection, originalIndex ->
+                            val restored = quizCollectionStore.restore(collection, originalIndex)
+                            quizCollections = quizCollectionStore.get()
+                            restored
                         },
                         onBackClick = { goBack() },
+                        active = currentScreen == Screen.PlayLibrary,
                     )
 
                     Screen.Settings -> SettingsScreen(
@@ -4086,6 +4103,10 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                         onOpenBackupRestore = {
                             settingsSpotlightRequest = null
                             navigate(Screen.BackupRestore)
+                        },
+                        onOpenAppUpdates = {
+                            settingsSpotlightRequest = null
+                            navigate(Screen.AppUpdates)
                         },
                         onOpenAbout = {
                             settingsSpotlightRequest = null
@@ -4117,6 +4138,7 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 SettingsSearchRoute.AiProvider -> navigate(Screen.AiProvider)
                                 SettingsSearchRoute.Appearance -> navigate(Screen.Appearance)
                                 SettingsSearchRoute.Accessibility -> navigate(Screen.Accessibility)
+                                SettingsSearchRoute.AppUpdates -> navigate(Screen.AppUpdates)
                                 SettingsSearchRoute.BackupRestore -> navigate(Screen.BackupRestore)
                             }
                         },
@@ -4443,6 +4465,11 @@ fun NazoApp(launchDailyChallenge: Boolean = false) {
                                 ReminderScheduler.isEnabled(context.applicationContext),
                             )
                         },
+                        spotlightRequest = settingsSpotlightRequest,
+                    )
+
+                    Screen.AppUpdates -> AppUpdatesScreen(
+                        onBackClick = { goBack() },
                         spotlightRequest = settingsSpotlightRequest,
                     )
 

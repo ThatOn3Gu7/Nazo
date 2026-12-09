@@ -85,10 +85,10 @@ class UpdateScheduleTest {
     }
 
     @Test
-    fun `about explains schedules and wires custom persistence to the scheduler`() {
-        val about = File(
+    fun `dedicated update screen explains schedules and wires persistence to scheduler`() {
+        val updates = File(
             repoRoot,
-            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AboutScreen.kt",
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AppUpdatesScreen.kt",
         ).readText()
         val main = File(
             repoRoot,
@@ -99,23 +99,23 @@ class UpdateScheduleTest {
             "app/src/main/kotlin/quiz/thaton3app/nazo/data/UpdateScheduler.kt",
         ).readText()
 
-        assertTrue(about.contains("Every time Nazo opens"))
-        assertTrue(about.contains("Every 7 days"))
-        assertTrue(about.contains("Every 14 days"))
-        assertTrue(about.contains("Manual only"))
-        assertTrue(about.contains("CustomUpdateIntervalEditor("))
-        assertTrue(about.contains("SettingsCard {\n                    UpdateFrequency.entries"))
-        assertTrue(about.contains("visible = customExpanded"))
-        assertTrue(about.contains("expandVertically(animationSpec = tween(220))"))
-        assertTrue(about.contains("shrinkVertically(animationSpec = tween(220))"))
-        val frequencyRow = about
-            .substringAfter("private fun UpdateFrequencyOptionRow(")
-            .substringBefore("private fun CustomUpdateIntervalEditor(")
+        assertTrue(updates.contains("Every time Nazo opens"))
+        assertTrue(updates.contains("Every 7 days"))
+        assertTrue(updates.contains("Every 14 days"))
+        assertTrue(updates.contains("Manual only"))
+        assertTrue(updates.contains("CustomIntervalEditor("))
+        assertTrue(updates.contains("UpdateFrequency.entries.forEachIndexed"))
+        assertTrue(updates.contains("visible = customExpanded"))
+        assertTrue(updates.contains("expandVertically(animationSpec = tween(220))"))
+        assertTrue(updates.contains("shrinkVertically(animationSpec = tween(220))"))
+        val frequencyRow = updates
+            .substringAfter("private fun UpdateFrequencyRow(")
+            .substringBefore("private fun CustomIntervalEditor(")
         assertTrue(frequencyRow.contains("Icons.Filled.KeyboardArrowDown"))
         assertTrue(frequencyRow.contains(".rotate(arrowRotation)"))
         assertFalse(frequencyRow.contains("Icons.Filled.CheckCircle"))
-        assertTrue(about.contains("updatePrefs.updateSchedule = schedule"))
-        assertTrue(about.contains("Android may run them later"))
+        assertTrue(updates.contains("updatePrefs.updateSchedule = schedule"))
+        assertTrue(updates.contains("Android may run"))
         assertTrue(main.contains("UpdatePrefs(this).updateSchedule"))
         assertTrue(scheduler.contains("schedule.repeatIntervalMinutes"))
         assertTrue(scheduler.contains("TimeUnit.MINUTES"))

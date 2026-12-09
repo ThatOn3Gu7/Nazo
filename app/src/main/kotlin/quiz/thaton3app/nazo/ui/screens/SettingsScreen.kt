@@ -66,12 +66,16 @@ enum class SettingsSearchRoute {
     AiProvider,
     Appearance,
     Accessibility,
+    AppUpdates,
     BackupRestore,
 }
 
 internal object SettingsSearchIds {
     const val OfflineMode = "settings.offline"
     const val DailyReminder = "settings.reminder"
+    const val AppUpdates = "updates.overview"
+    const val UpdateFrequency = "updates.frequency"
+    const val PrereleaseUpdates = "updates.prerelease"
     const val GeminiProvider = "provider.gemini"
     const val OpenRouterProvider = "provider.openrouter"
     const val OpenCodeProvider = "provider.opencode"
@@ -142,6 +146,7 @@ private fun searchEntry(
         SettingsSearchRoute.AiProvider -> "AI & Model Configuration › $section"
         SettingsSearchRoute.Appearance -> "Appearance › $section"
         SettingsSearchRoute.Accessibility -> "Accessibility studio › $section"
+        SettingsSearchRoute.AppUpdates -> "App updates › $section"
         SettingsSearchRoute.BackupRestore -> "Backup & Restore › $section"
     }}",
     subtitle = subtitle,
@@ -151,13 +156,28 @@ private fun searchEntry(
 internal val settingsSearchCatalog: List<SettingsSearchEntry> = listOf(
     searchEntry(
         SettingsSearchIds.OfflineMode, SettingsSearchRoute.Settings,
-        "Offline mode", "Mode", "Use the local question library without API calls.",
+        "Offline mode", "Play & services", "Use the local question library without API calls.",
         "local questions", "no network", "connection",
     ),
     searchEntry(
         SettingsSearchIds.DailyReminder, SettingsSearchRoute.Settings,
-        "Daily reminder", "Reminders", "An evening notification for an unplayed Daily Challenge.",
+        "Daily reminder", "Play & services", "An evening notification for an unplayed Daily Challenge.",
         "notification", "nudge", "daily challenge",
+    ),
+    searchEntry(
+        SettingsSearchIds.AppUpdates, SettingsSearchRoute.AppUpdates,
+        "App updates", "Overview", "Check for releases, download updates, and manage update preferences.",
+        "update app", "new version", "download update", "github release",
+    ),
+    searchEntry(
+        SettingsSearchIds.UpdateFrequency, SettingsSearchRoute.AppUpdates,
+        "Automatic update checks", "Preferences", "Choose a built-in or custom background check schedule.",
+        "frequency", "schedule", "interval", "custom timer",
+    ),
+    searchEntry(
+        SettingsSearchIds.PrereleaseUpdates, SettingsSearchRoute.AppUpdates,
+        "Pre-release updates", "Preferences", "Include beta and release-candidate versions.",
+        "beta", "release candidate", "early builds",
     ),
     searchEntry(
         SettingsSearchIds.GeminiProvider, SettingsSearchRoute.AiProvider,
@@ -324,6 +344,7 @@ fun SettingsScreen(
     onOpenAppearance: () -> Unit = {},
     onOpenAccessibility: () -> Unit = {},
     onOpenBackupRestore: () -> Unit = {},
+    onOpenAppUpdates: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     forceOffline: Boolean = false,
     onForceOfflineChange: (Boolean) -> Unit = {},
@@ -407,22 +428,20 @@ fun SettingsScreen(
                 return@Column
             }
 
-            SectionLabel("AI & ENGINE")
+            // The root screen uses two strong groups instead of five sparse
+            // one-row sections. This keeps the same controls and destinations,
+            // but presents them with the shared divided-table vocabulary used
+            // by the rest of Nazo's settings surfaces.
+            SectionLabel("PLAY & SERVICES")
             Spacer(Modifier.height(8.dp))
             SettingsCard {
                 SettingsRow(
                     icon = Icons.Filled.VpnKey,
-                    title = "AI Provider & API Keys",
-                    subtitle = "Configure Gemini, OpenRouter, OpenCode, and model settings",
+                    title = "AI provider & API keys",
+                    subtitle = "Providers, API keys, and model settings",
                     onClick = onOpenAiProvider,
                 )
-            }
-            
-            Spacer(Modifier.height(24.dp))
-            
-            SectionLabel("MODE")
-            Spacer(Modifier.height(8.dp))
-            SettingsCard {
+                RowDivider()
                 SettingsSwitchRow(
                     icon = Icons.Filled.SignalWifiOff,
                     title = "Offline mode",
@@ -430,20 +449,14 @@ fun SettingsScreen(
                         SettingsSearchIds.OfflineMode,
                         spotlightRequest,
                     ),
-                    subtitle = "Use the local question library only — no API calls",
+                    subtitle = "Use built-in questions without API calls",
                     checked = forceOffline,
                     onCheckedChange = onForceOfflineChange,
                 )
-            }
-            
-            Spacer(Modifier.height(24.dp))
-            
-            SectionLabel("REMINDERS")
-            Spacer(Modifier.height(8.dp))
-            // Enabling the daily reminder needs POST_NOTIFICATIONS on Android 13+.
-            // The toggle turns on either way; the worker independently re-checks the
-            // permission before posting, so a later grant/revoke just works.
-            SettingsCard {
+                RowDivider()
+                // Enabling the daily reminder needs POST_NOTIFICATIONS on Android 13+.
+                // The toggle turns on either way; the worker independently re-checks the
+                // permission before posting, so a later grant/revoke just works.
                 SettingsSwitchRow(
                     icon = Icons.Filled.Notifications,
                     title = "Daily reminder",
@@ -451,28 +464,21 @@ fun SettingsScreen(
                         SettingsSearchIds.DailyReminder,
                         spotlightRequest,
                     ),
-                    subtitle = "One evening nudge when today's challenge is unplayed",
+                    subtitle = "Evening nudge for an unplayed Daily Challenge",
                     checked = remindersEnabled,
                     onCheckedChange = changeReminderSetting,
                 )
             }
-            
+
             Spacer(Modifier.height(24.dp))
-            
-            SectionLabel("GENERAL")
+
+            SectionLabel("APP & DATA")
             Spacer(Modifier.height(8.dp))
             SettingsCard {
                 SettingsRow(
-                    icon = Icons.Filled.BarChart,
-                    title = "Statistics",
-                    subtitle = "Total questions answered, accuracy rate, and streaks",
-                    onClick = onOpenStatistics,
-                )
-                RowDivider()
-                SettingsRow(
                     icon = Icons.Filled.Palette,
                     title = "Appearance",
-                    subtitle = "Theme options, green accent shades",
+                    subtitle = "Themes, palettes, effects, icons, and layout",
                     onClick = onOpenAppearance,
                 )
                 RowDivider()
@@ -484,26 +490,34 @@ fun SettingsScreen(
                 )
                 RowDivider()
                 SettingsRow(
+                    icon = Icons.Filled.BarChart,
+                    title = "Statistics",
+                    subtitle = "Accuracy, streaks, mastery, records, and progress",
+                    onClick = onOpenStatistics,
+                )
+                RowDivider()
+                SettingsRow(
                     icon = Icons.Filled.Backup,
                     title = "Backup & Restore",
-                    subtitle = "Export or import your quiz history and custom settings",
+                    subtitle = "Export, restore, and automate local backups",
                     onClick = onOpenBackupRestore,
                 )
-            }
-            
-            Spacer(Modifier.height(24.dp))
-            
-            SectionLabel("INFO")
-            Spacer(Modifier.height(8.dp))
-            SettingsCard {
+                RowDivider()
+                SettingsRow(
+                    icon = Icons.Filled.SystemUpdateAlt,
+                    title = "App updates",
+                    subtitle = "Check, install, and schedule new versions",
+                    onClick = onOpenAppUpdates,
+                )
+                RowDivider()
                 SettingsRow(
                     icon = Icons.Filled.Info,
                     title = "About",
-                    subtitle = "App version ${BuildConfig.VERSION_NAME} & credits",
+                    subtitle = "Version ${BuildConfig.VERSION_NAME}, licenses, credits, and project details",
                     onClick = onOpenAbout,
                 )
             }
-            
+
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -701,6 +715,7 @@ private fun settingsSearchIcon(route: SettingsSearchRoute): ImageVector = when (
     SettingsSearchRoute.AiProvider -> Icons.Filled.VpnKey
     SettingsSearchRoute.Appearance -> Icons.Filled.Palette
     SettingsSearchRoute.Accessibility -> Icons.Filled.AccessibilityNew
+    SettingsSearchRoute.AppUpdates -> Icons.Filled.SystemUpdateAlt
     SettingsSearchRoute.BackupRestore -> Icons.Filled.Backup
 }
 

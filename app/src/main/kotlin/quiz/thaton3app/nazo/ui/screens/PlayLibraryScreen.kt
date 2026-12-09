@@ -48,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,8 +107,10 @@ fun PlayLibraryScreen(
     collections: List<QuizCollection>,
     onStartPack: (ChallengePack, QuizLaunchOrigin) -> Unit,
     onApplyCollection: (QuizCollection) -> Unit,
-    onDeleteCollection: (QuizCollection) -> Unit,
+    onDeleteCollection: (QuizCollection) -> Boolean,
+    onRestoreCollection: (QuizCollection, Int) -> Boolean,
     onBackClick: () -> Unit,
+    active: Boolean = true,
 ) {
     // System back intentionally belongs to NazoApp's root PredictiveBackHandler.
     // A local BackHandler wins gesture dispatch and collapses the swipe into an
@@ -122,6 +125,18 @@ fun PlayLibraryScreen(
     val selectSection: (PlayLibrarySection) -> Unit = { selected ->
         if (selected != section) Haptics.light(context)
         section = selected
+    }
+    val collectionUndoState = rememberCollectionUndoState(collections)
+    LaunchedEffect(active) {
+        if (!active) collectionUndoState.clear()
+    }
+    val deleteCollection: (QuizCollection) -> Unit = { collection ->
+        if (active) collectionUndoState.delete(collection, collections, onDeleteCollection)
+    }
+    val undoCollection: (PendingCollectionUndo) -> Unit = { pending ->
+        if (collectionUndoState.restore(pending, collections, onRestoreCollection)) {
+            Haptics.soft(context)
+        }
     }
 
     Column(
@@ -192,38 +207,44 @@ fun PlayLibraryScreen(
         if (playLibraryNavigationPlacement(landscape) ==
             PlayLibraryNavigationPlacement.LeftRail
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .widthIn(max = 1_200.dp)
-                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-            ) {
-                Box(
+            Box(modifier = Modifier.fillMaxSize()) {
+                Row(
                     modifier = Modifier
-                        .width(168.dp)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.TopStart,
+                        .fillMaxSize()
+                        .widthIn(max = 1_200.dp)
+                        .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
                 ) {
-                    PlayLibraryRail(
+                    Box(
+                        modifier = Modifier
+                            .width(168.dp)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                        PlayLibraryRail(
+                            section = section,
+                            packCount = packs.size,
+                            collectionCount = collections.size,
+                            onSelected = selectSection,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Spacer(Modifier.size(14.dp))
+                    PlayLibraryContent(
                         section = section,
-                        packCount = packs.size,
-                        collectionCount = collections.size,
-                        onSelected = selectSection,
-                        modifier = Modifier.fillMaxWidth(),
+                        packs = packs,
+                        packProgress = packProgress,
+                        collections = collections,
+                        motionAllowed = !reduceMotion,
+                        landscape = true,
+                        onStartPack = onStartPack,
+                        onApplyCollection = onApplyCollection,
+                        onDeleteCollection = deleteCollection,
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                Spacer(Modifier.size(14.dp))
-                PlayLibraryContent(
-                    section = section,
-                    packs = packs,
-                    packProgress = packProgress,
-                    collections = collections,
-                    motionAllowed = !reduceMotion,
-                    landscape = true,
-                    onStartPack = onStartPack,
-                    onApplyCollection = onApplyCollection,
-                    onDeleteCollection = onDeleteCollection,
-                    modifier = Modifier.weight(1f),
+                CollectionUndoHost(
+                    pending = collectionUndoState.pending.takeIf { active }.orEmpty(),
+                    onUndo = undoCollection,
                 )
             }
         } else {
@@ -238,18 +259,24 @@ fun PlayLibraryScreen(
                     .padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(14.dp))
-            PlayLibraryContent(
-                section = section,
-                packs = packs,
-                packProgress = packProgress,
-                collections = collections,
-                motionAllowed = !reduceMotion,
-                landscape = false,
-                onStartPack = onStartPack,
-                onApplyCollection = onApplyCollection,
-                onDeleteCollection = onDeleteCollection,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                PlayLibraryContent(
+                    section = section,
+                    packs = packs,
+                    packProgress = packProgress,
+                    collections = collections,
+                    motionAllowed = !reduceMotion,
+                    landscape = false,
+                    onStartPack = onStartPack,
+                    onApplyCollection = onApplyCollection,
+                    onDeleteCollection = deleteCollection,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                CollectionUndoHost(
+                    pending = collectionUndoState.pending.takeIf { active }.orEmpty(),
+                    onUndo = undoCollection,
+                )
+            }
         }
     }
 }
