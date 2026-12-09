@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
@@ -292,7 +291,6 @@ private fun CollectionUndoBar(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = 640.dp)
-            .shadow(elevation = 10.dp, shape = shape, clip = false)
             .background(NazoSurface, shape)
             .border(1.dp, NazoPrimary.copy(alpha = 0.28f), shape)
             .padding(start = 11.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),

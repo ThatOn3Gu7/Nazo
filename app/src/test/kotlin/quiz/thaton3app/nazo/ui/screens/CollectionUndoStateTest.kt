@@ -160,6 +160,7 @@ class CollectionUndoStateTest {
         assertTrue(source.contains("Size(size.width * fraction, size.height)"))
         assertTrue(source.contains("Size(size.width * fraction, trackHeight)"))
         assertTrue(source.contains("easing = LinearEasing"))
+        assertFalse(source.contains(".shadow("))
     }
 
     @Test
