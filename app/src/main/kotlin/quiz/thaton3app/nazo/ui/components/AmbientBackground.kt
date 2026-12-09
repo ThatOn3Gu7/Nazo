@@ -862,9 +862,11 @@ private fun buildConstellationStars(): List<ConstellationStar> {
     }
 }
 
+private const val SAKURA_STREAM_OVERLAP_SECONDS = 0.55f
+
 private fun buildSakuraPetals(): List<SakuraPetal> {
     val random = Random(4044)
-    return List(28) { index ->
+    val unscheduled = List(28) { index ->
         val depth = 0.16f + random.nextFloat() * 0.84f
         val terminalVelocity = 0.040f + depth * 0.047f
         val initialVelocity = terminalVelocity * (0.22f + random.nextFloat() * 0.18f)
@@ -873,7 +875,9 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
         // duration places the reset below the canvas, never in view.
         val lifetime = (1.205f + (terminalVelocity - initialVelocity) * dragTime) /
             terminalVelocity
-        val entryDelay = if (index < 2) {
+        // Retain the original deterministic random sequence and use the former
+        // short-burst delay as a tiny organic offset in the new stream schedule.
+        val entryJitterSource = if (index < 2) {
             index * 0.16f
         } else {
             0.18f + index / 27f * 3.45f + random.nextFloat() * 0.20f
@@ -885,7 +889,7 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
             initialVelocity = initialVelocity,
             terminalVelocity = terminalVelocity,
             dragTime = dragTime,
-            entryDelay = entryDelay,
+            entryDelay = entryJitterSource,
             lifetime = lifetime,
             meanderAmplitude = 0.025f + random.nextFloat() * 0.050f,
             meanderRate = 0.38f + random.nextFloat() * 0.58f,
@@ -901,7 +905,29 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
             lengthScale = 0.92f + random.nextFloat() * 0.18f,
             staticProgress = 0.08f + random.nextFloat() * 0.84f,
         )
-    }.sortedBy { it.depth } // Painter's order: distant petals behind near ones.
+    }
+
+    // The old entrance emitted all 28 petals in under four seconds, then had
+    // nothing left to spawn until the first one completed a 14–27 second fall.
+    // Schedule first flights across the quickest petal's full journey instead.
+    // That quickest petal respawns half a second after the final first-flight
+    // event, so the opening cascade joins the endless stream without a gap.
+    val emissionOrder = unscheduled.sortedBy { it.lifetime }
+    val streamWindow = (emissionOrder.first().lifetime - SAKURA_STREAM_OVERLAP_SECONDS)
+        .coerceAtLeast(1f)
+    val lastIndex = emissionOrder.lastIndex
+    val scheduled = emissionOrder.mapIndexed { position, petal ->
+        val evenDelay = position.toFloat() / lastIndex * streamWindow
+        val jitter = (((petal.entryDelay * 5.37f) % 1f) - 0.5f) * 0.18f
+        val scheduledDelay = when (position) {
+            0 -> 0f
+            lastIndex -> streamWindow
+            else -> (evenDelay + jitter).coerceIn(0f, streamWindow)
+        }
+        petal.copy(entryDelay = scheduledDelay)
+    }
+
+    return scheduled.sortedBy { it.depth } // Painter's order: distant petals behind near ones.
 }
 
 private fun buildGlowingOrbs(): List<GlowingOrb> {

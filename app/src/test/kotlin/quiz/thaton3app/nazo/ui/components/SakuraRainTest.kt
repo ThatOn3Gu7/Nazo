@@ -95,4 +95,18 @@ class SakuraRainTest {
         assertTrue(appearance.contains("PREVIEW_SAKURA_PATHS"))
         assertTrue(widget.contains("sakuraPetalPaths[rng.nextInt(sakuraPetalPaths.size)]"))
     }
+
+    @Test
+    fun openingCascadeFlowsIntoTheRecurringStreamWithoutABatchGap() {
+        val ambient = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/AmbientBackground.kt",
+        ).readText()
+
+        assertTrue(ambient.contains("val emissionOrder = unscheduled.sortedBy { it.lifetime }"))
+        assertTrue(ambient.contains("emissionOrder.first().lifetime - SAKURA_STREAM_OVERLAP_SECONDS"))
+        assertTrue(ambient.contains("lastIndex -> streamWindow"))
+        assertTrue(ambient.contains("petal.copy(entryDelay = scheduledDelay)"))
+        assertTrue(ambient.contains("styleAgeSeconds - petal.entryDelay"))
+    }
 }
