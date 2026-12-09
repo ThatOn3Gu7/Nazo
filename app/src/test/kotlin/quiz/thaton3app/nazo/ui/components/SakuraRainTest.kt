@@ -1,0 +1,72 @@
+package quiz.thaton3app.nazo.ui.components
+
+import java.io.File
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SakuraRainTest {
+    private val repoRoot: File = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+        .first { File(it, "app/src/main/kotlin").isDirectory }
+
+    @Test
+    fun dragModelFallsSmoothlyTowardTerminalVelocity() {
+        val initial = 0.018f
+        val terminal = 0.072f
+        val dragTime = 1.2f
+        val distances = (0..80).map { step ->
+            sakuraFallDistance(step * 0.25f, initial, terminal, dragTime)
+        }
+
+        assertEquals(0f, distances.first(), 0f)
+        distances.zipWithNext().forEach { (before, after) ->
+            assertTrue("petals must keep falling", after > before)
+        }
+
+        val lateOneSecond = sakuraFallDistance(13f, initial, terminal, dragTime) -
+            sakuraFallDistance(12f, initial, terminal, dragTime)
+        assertEquals(terminal, lateOneSecond, 0.001f)
+    }
+
+    @Test
+    fun sharedWindContainsGustsRatherThanAConstantSidewaysLine() {
+        val displacements = (0..24).map { sakuraWindDisplacement(it * 0.5f) }
+        val halfSecondSteps = displacements.zipWithNext { before, after -> after - before }
+
+        assertTrue(halfSecondSteps.max() - halfSecondSteps.min() > 0.008f)
+        assertTrue(abs(sakuraWindDisplacement(12f) - sakuraWindDisplacement(2f)) > 0.03f)
+    }
+
+    @Test
+    fun legacyRainPreferenceNowMapsEverySurfaceToSakura() {
+        val ambient = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/AmbientBackground.kt",
+        ).readText()
+        val appearance = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AppearanceScreen.kt",
+        ).readText()
+        val onboarding = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/onboarding/OnboardingScreen.kt",
+        ).readText()
+        val widget = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/widget/WidgetAmbient.kt",
+        ).readText()
+
+        assertTrue(ambient.contains("\"rain\" -> drawSakuraRain("))
+        assertTrue(ambient.contains("styleAgeSeconds - petal.entryDelay"))
+        assertTrue(ambient.contains("trans.retiringStyleStart = trans.shownStyleStart"))
+        assertFalse(ambient.contains("drawDigitalRain"))
+
+        assertTrue(appearance.contains("BackgroundEffect(\"rain\", \"Sakura Rain\""))
+        assertTrue(appearance.contains("PREVIEW_SAKURA_PATH"))
+        assertTrue(onboarding.contains("\"rain\" to \"Sakura Rain\""))
+        assertTrue(widget.contains("\"rain\" -> drawSakura("))
+        assertFalse(appearance.contains("Digital Rain"))
+    }
+}

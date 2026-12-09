@@ -17,6 +17,7 @@ history; there should be no per-version release-note files.
 - **Improved** — Daily Challenge reminders now use a notification-sized monochrome version of Nazo’s real brand mark in the status bar, lock screen, and notification shade instead of borrowing the updater’s download arrow. Update alerts keep their purpose-specific download icon.
 - **Improved** — Saved setups can be toggled directly from Home again, while removals from Home or Play Library open independent screen-local Undo cards. Consecutive removals remain individually recoverable in their exact shelf order for their own ten-second windows, with a right-to-left timer draining inside every Undo button; leaving the originating screen immediately discards its stack.
 - **Improved** — Focused Home’s Friendly rival target now expands, fades, and collapses as one retained surface, so the Generate action and surrounding setup controls settle smoothly instead of snapping when a matching rival appears or disappears. Reduced motion uses a brief fade instead.
+- **Improved** — Sakura Rain replaces Digital Rain with hand-drawn notched petals that drift through layered depth, shared gusts, drag, flutter, lift, and tumbling instead of falling in straight lines. A new selection releases blossoms naturally from above, transitions still scale and fade, reduced motion keeps a quiet static arrangement, and Appearance, onboarding, and widgets share the same cherry-blossom identity.
 
 ## Release archive
 
