@@ -7,13 +7,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
+import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
+import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
+import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoSuccess
@@ -45,11 +52,32 @@ private data class ConstellationStar(
     val pulsePhase: Float,
 )
 
-private data class RainDrop(
-    val fracX: Float,
-    val speed: Float,
-    val length: Float,
-    val alpha: Float,
+/**
+ * One deterministic blossom petal. Positions are solved analytically from the
+ * style's age rather than mutating particle state every frame; this keeps the
+ * animation stable after a skipped frame and avoids per-frame allocations.
+ */
+private data class SakuraPetal(
+    val seed: Int,
+    val spawnX: Float,
+    val depth: Float,
+    val initialVelocity: Float,
+    val terminalVelocity: Float,
+    val dragTime: Float,
+    val entryDelay: Float,
+    val lifetime: Float,
+    val meanderAmplitude: Float,
+    val meanderRate: Float,
+    val meanderPhase: Float,
+    val flutterRate: Float,
+    val flutterPhase: Float,
+    val initialHeading: Float,
+    val angularVelocity: Float,
+    val paletteIndex: Int,
+    val shapeIndex: Int,
+    val widthScale: Float,
+    val lengthScale: Float,
+    val staticProgress: Float,
 )
 
 private data class GlowingOrb(
@@ -122,21 +150,72 @@ private class ParticleDrawCache {
     }
 }
 
+/**
+ * Platform Paths are built once from renderer-neutral coordinates. Their
+ * obovate bodies, shallow off-centre clefts, and rounded attachment edges keep
+ * the field recognisably petal-like rather than stamping heart icons.
+ */
+private class SakuraDrawCache {
+    val petals = Array(SAKURA_PETAL_SILHOUETTES.size) { index ->
+        sakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
+    }
+    val highlight = sakuraPath(SAKURA_HIGHLIGHT_COORDINATES, shouldClose = false)
+    val vein = sakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
+    val highlightStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
+    val veinStroke = Stroke(width = 0.045f, cap = StrokeCap.Round)
+}
+
+private fun sakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
+    require(coordinates.size >= 8 && (coordinates.size - 2) % 6 == 0)
+    moveTo(coordinates[0], coordinates[1])
+    var index = 2
+    while (index < coordinates.size) {
+        cubicTo(
+            coordinates[index],
+            coordinates[index + 1],
+            coordinates[index + 2],
+            coordinates[index + 3],
+            coordinates[index + 4],
+            coordinates[index + 5],
+        )
+        index += 6
+    }
+    if (shouldClose) close()
+}
+
+// Slightly deeper than the first implementation: still soft behind content,
+// but saturated enough to remain recognisably pink in both light and dark UI.
+private val SAKURA_FRONT_COLORS = arrayOf(
+    Color(0xFFFF8EAD),
+    Color(0xFFFFA9BF),
+    Color(0xFFF27FA3),
+    Color(0xFFFFD1DE),
+    Color(0xFFE96F99),
+)
+
+private val SAKURA_VEIN_COLORS = arrayOf(
+    Color(0xFFC83F6D),
+    Color(0xFFD6557B),
+    Color(0xFFB93463),
+    Color(0xFFD56887),
+    Color(0xFFB82F62),
+)
+
 // ---------------------------------------------------------------------------
 // Entrance ("bloom") / exit transition support
 // ---------------------------------------------------------------------------
 // When the style changes, the incoming variant doesn't just appear: it blooms
 // in with choreography that suits its character (constellation web grows out
 // of a small centre web, orbs pop in small then spring up to size, shapes
-// scale in with a twist, rain falls in from above the screen), while the
-// outgoing variant fades away briefly instead of hard-cutting. All progress
+// scale in with a twist, sakura petals begin their flight above the screen),
+// while the outgoing variant fades away briefly instead of hard-cutting. All progress
 // values are derived in the DRAW phase from the same unbounded frame clock
 // that animates the styles — no extra animations, no recomposition.
 
 /** Per-style bloom durations, in clock cycles (1 cycle = 30 s). */
 private const val BLOOM_SHAPES_CYCLES = 1.8f / 30f
 private const val BLOOM_CONSTELLATION_CYCLES = 2.4f / 30f
-private const val BLOOM_RAIN_CYCLES = 1.7f / 30f
+private const val BLOOM_SAKURA_CYCLES = 2.8f / 30f
 private const val BLOOM_ORBS_CYCLES = 2.0f / 30f
 
 /** How long the outgoing style takes to fade away, in cycles. */
@@ -144,7 +223,7 @@ private const val FADE_OUT_CYCLES = 0.45f / 30f
 
 private fun bloomCyclesFor(style: String): Float = when (style) {
     "constellation" -> BLOOM_CONSTELLATION_CYCLES
-    "rain" -> BLOOM_RAIN_CYCLES
+    "rain" -> BLOOM_SAKURA_CYCLES // Keep the persisted id; only the artwork changed.
     "orbs" -> BLOOM_ORBS_CYCLES
     else -> BLOOM_SHAPES_CYCLES
 }
@@ -188,13 +267,21 @@ private class BackgroundTransition {
     var bloomStart = 0f
     var retireStart = 0f
 
+    /**
+     * Original style-start times. Sakura uses its own age so a new selection
+     * genuinely releases petals from above; a retiring field keeps moving from
+     * the exact same trajectory while it fades.
+     */
+    var shownStyleStart = 0f
+    var retiringStyleStart = 0f
+
     /** Latest clock value, mirrored from the frame loop as a plain var. */
     var clock = 0f
 }
 
 /**
  * Enhanced ambient background supporting multiple distinct visual variants
- * (Floating Shapes, Constellation Web, Digital Rain, Glowing Orbs) plus an
+ * (Floating Shapes, Constellation Web, Sakura Rain, Glowing Orbs) plus an
  * optional interactive touch ripple / sparkle burst system.
  * `style = "none"` disables the effect entirely.
  *
@@ -217,8 +304,10 @@ fun AmbientBackground(
     if (trans.shown != style) {
         trans.retiring = trans.shown.takeIf { it != "none" }
         trans.retireStart = trans.clock
+        trans.retiringStyleStart = trans.shownStyleStart
         trans.shown = style
         trans.bloomStart = trans.clock
+        trans.shownStyleStart = trans.clock
         if (style != "none" || trans.retiring != null) engineActive = true
     }
 
@@ -228,9 +317,10 @@ fun AmbientBackground(
 
     val shapeParticles = remember { buildShapeParticles() }
     val constellationStars = remember { buildConstellationStars() }
-    val rainDrops = remember { buildRainDrops() }
+    val sakuraPetals = remember { buildSakuraPetals() }
     val glowingOrbs = remember { buildGlowingOrbs() }
-    val cache = remember { ParticleDrawCache() }
+    val shapeCache = remember { ParticleDrawCache() }
+    val sakuraCache = remember { SakuraDrawCache() }
 
     // Unbounded, monotonic animation clock (in "cycles": 1.0 = the old 30s
     // sweep, so every existing speed constant below keeps its exact pace).
@@ -273,8 +363,18 @@ fun AmbientBackground(
             trans.retiring = null
             if (trans.shown != "none") {
                 drawAmbientStyle(
-                    trans.shown, 0f, appear = 1f, master = 1f,
-                    shapeParticles, constellationStars, rainDrops, glowingOrbs, cache,
+                    style = trans.shown,
+                    t = 0f,
+                    styleAgeSeconds = 0f,
+                    appear = 1f,
+                    master = 1f,
+                    staticFrame = true,
+                    shapeParticles = shapeParticles,
+                    constellationStars = constellationStars,
+                    sakuraPetals = sakuraPetals,
+                    glowingOrbs = glowingOrbs,
+                    shapeCache = shapeCache,
+                    sakuraCache = sakuraCache,
                 )
             }
             return@Canvas
@@ -290,8 +390,18 @@ fun AmbientBackground(
             } else {
                 val master = 1f - easeOutCubic(fadeP.coerceIn(0f, 1f))
                 drawAmbientStyle(
-                    retiring, t, appear = 1f, master = master,
-                    shapeParticles, constellationStars, rainDrops, glowingOrbs, cache,
+                    style = retiring,
+                    t = t,
+                    styleAgeSeconds = (t - trans.retiringStyleStart) * 30f,
+                    appear = 1f,
+                    master = master,
+                    staticFrame = false,
+                    shapeParticles = shapeParticles,
+                    constellationStars = constellationStars,
+                    sakuraPetals = sakuraPetals,
+                    glowingOrbs = glowingOrbs,
+                    shapeCache = shapeCache,
+                    sakuraCache = sakuraCache,
                 )
             }
         }
@@ -301,8 +411,18 @@ fun AmbientBackground(
         if (trans.shown != "none") {
             val appear = ((t - trans.bloomStart) / bloomCyclesFor(trans.shown)).coerceIn(0f, 1f)
             drawAmbientStyle(
-                trans.shown, t, appear = appear, master = 1f,
-                shapeParticles, constellationStars, rainDrops, glowingOrbs, cache,
+                style = trans.shown,
+                t = t,
+                styleAgeSeconds = (t - trans.shownStyleStart) * 30f,
+                appear = appear,
+                master = 1f,
+                staticFrame = false,
+                shapeParticles = shapeParticles,
+                constellationStars = constellationStars,
+                sakuraPetals = sakuraPetals,
+                glowingOrbs = glowingOrbs,
+                shapeCache = shapeCache,
+                sakuraCache = sakuraCache,
             )
         }
     }
@@ -317,19 +437,29 @@ fun AmbientBackground(
 private fun DrawScope.drawAmbientStyle(
     style: String,
     t: Float,
+    styleAgeSeconds: Float,
     appear: Float,
     master: Float,
+    staticFrame: Boolean,
     shapeParticles: List<ShapeParticle>,
     constellationStars: List<ConstellationStar>,
-    rainDrops: List<RainDrop>,
+    sakuraPetals: List<SakuraPetal>,
     glowingOrbs: List<GlowingOrb>,
-    cache: ParticleDrawCache,
+    shapeCache: ParticleDrawCache,
+    sakuraCache: SakuraDrawCache,
 ) {
     when (style) {
         "constellation" -> drawConstellationWeb(constellationStars, t, appear, master)
-        "rain" -> drawDigitalRain(rainDrops, t, appear, master)
+        "rain" -> drawSakuraRain(
+            petals = sakuraPetals,
+            cache = sakuraCache,
+            styleAgeSeconds = styleAgeSeconds,
+            appear = appear,
+            master = master,
+            staticFrame = staticFrame,
+        )
         "orbs" -> drawGlowingOrbsStyle(glowingOrbs, t, appear, master)
-        else -> drawFloatingShapes(shapeParticles, cache, t, appear, master)
+        else -> drawFloatingShapes(shapeParticles, shapeCache, t, appear, master)
     }
 }
 
@@ -408,43 +538,150 @@ private fun DrawScope.drawConstellationWeb(
     }
 }
 
-private fun DrawScope.drawDigitalRain(
-    drops: List<RainDrop>,
-    t: Float,
+/**
+ * Distance travelled in screen heights by a light petal under linear drag.
+ * It begins at [initialVelocity] and asymptotically approaches
+ * [terminalVelocity], avoiding both rain-like constant motion and unbounded
+ * gravity acceleration.
+ */
+internal fun sakuraFallDistance(
+    seconds: Float,
+    initialVelocity: Float,
+    terminalVelocity: Float,
+    dragTime: Float,
+): Float {
+    if (seconds <= 0f) return 0f
+    return terminalVelocity * seconds -
+        (terminalVelocity - initialVelocity) * dragTime * (1f - exp(-seconds / dragTime))
+}
+
+/**
+ * Integrated shared wind field, in screen widths. Differencing this function
+ * between two moments produces a coherent breeze with slow gusts: petals turn
+ * together without moving as one rigid sheet.
+ */
+internal fun sakuraWindDisplacement(seconds: Float): Float =
+    seconds * 0.010f +
+        sin(seconds * 0.33f) * 0.035f +
+        sin(seconds * 0.79f + 1.4f) * 0.014f
+
+private fun sakuraCycleJitter(seed: Int, cycle: Int): Float {
+    var bits = seed * 1_103_515_245 + cycle * 12_345
+    bits = bits xor (bits ushr 16)
+    return (bits and 0xFFFF) / 65_535f
+}
+
+private fun DrawScope.drawSakuraRain(
+    petals: List<SakuraPetal>,
+    cache: SakuraDrawCache,
+    styleAgeSeconds: Float,
     appear: Float,
     master: Float,
+    staticFrame: Boolean,
 ) {
-    // --- DIGITAL RAIN STYLE ---
-    // Bloom: streaks start above the top edge and fall INTO the screen one
-    // after another, sweeping down to their natural positions — the rain
-    // "starts pouring" instead of materialising mid-air.
+    // --- SAKURA RAIN STYLE ---
+    // Every petal is born above the top edge. Drag settles it into a gentle
+    // terminal fall while a shared wind field, individual meander and fast
+    // edge-on flutter make the path curve naturally. There is deliberately no
+    // horizontal wrapping: a petal that blows out of frame stays out until its
+    // next off-screen respawn.
     val w = size.width
     val h = size.height
-    for (i in drops.indices) {
-        val drop = drops[i]
-        val entry = easeOutCubic(stagger(appear, i, drops.size, 0.6f))
-        if (entry <= 0f) continue
-        val x = (drop.fracX * w)
-        // Falling downwards correctly: t increases, y moves downwards (addition)
-        val yBase = ((t * drop.speed * h * 1.8f + (i * 91f)) % (h + drop.length)) - drop.length
-        // Entrance offset: at entry == 0 the whole streak sits above the
-        // screen; at entry == 1 it is exactly at its steady-state position.
-        val y = yBase - (1f - entry) * (h + drop.length * 2f)
-        val alpha = drop.alpha * master
+    val unit = if (w < h) w else h
+    val canvas = drawContext.canvas
+    val globalEntrance = if (staticFrame) 1f else easeOutCubic((appear * 1.45f).coerceIn(0f, 1f))
 
-        // Glowing vertical trail line
-        drawLine(
-            color = NazoPrimary.copy(alpha = alpha * 0.4f),
-            start = Offset(x, y),
-            end = Offset(x, y + drop.length),
-            strokeWidth = 2.5f,
+    for (petal in petals) {
+        val elapsed = if (staticFrame) {
+            petal.staticProgress * petal.lifetime
+        } else {
+            styleAgeSeconds - petal.entryDelay
+        }
+        if (elapsed < 0f) continue
+
+        val cycle = if (staticFrame) 0 else floor(elapsed / petal.lifetime).toInt()
+        val age = if (staticFrame) elapsed else elapsed - cycle * petal.lifetime
+        val cycleStart = if (staticFrame) 0f else styleAgeSeconds - age
+        val birth = easeOutCubic((age / 0.72f).coerceIn(0f, 1f))
+
+        // Vertical speed follows drag toward a bounded terminal velocity. The
+        // small orientation-linked lift is strongest for distant, light petals.
+        val flutterAngle = age * petal.flutterRate * (2f * PI.toFloat()) + petal.flutterPhase
+        val lift = (sin(flutterAngle) - sin(petal.flutterPhase)) *
+            (0.008f + (1f - petal.depth) * 0.007f)
+        val yFraction = -0.075f + sakuraFallDistance(
+            seconds = age,
+            initialVelocity = petal.initialVelocity,
+            terminalVelocity = petal.terminalVelocity,
+            dragTime = petal.dragTime,
+        ) + lift
+
+        // Wind is correlated across the field, while each petal has a slower
+        // pendulum-like meander and a tiny high-frequency flutter correction.
+        val wind = (sakuraWindDisplacement(if (staticFrame) age else styleAgeSeconds) -
+            sakuraWindDisplacement(cycleStart)) * (0.70f + petal.depth * 0.55f)
+        val meander = petal.meanderAmplitude * (
+            sin(age * petal.meanderRate + petal.meanderPhase) - sin(petal.meanderPhase)
         )
-        // Bright lead droplet head at the bottom of the streak
-        drawCircle(
-            color = NazoSuccess.copy(alpha = alpha * 0.95f),
-            radius = 3.5f,
-            center = Offset(x, y + drop.length),
+        val flutterDrift = 0.008f * (
+            sin(flutterAngle * 0.52f + petal.meanderPhase) -
+                sin(petal.flutterPhase * 0.52f + petal.meanderPhase)
         )
+        val spawnJitter = (sakuraCycleJitter(petal.seed, cycle) - 0.5f) * 0.16f
+        val xFraction = petal.spawnX + spawnJitter + wind + meander + flutterDrift
+
+        // Nothing teleports across an edge; out-of-view trajectories simply
+        // remain undrawn until their next natural spawn above the canvas.
+        if (xFraction < -0.14f || xFraction > 1.14f || yFraction > 1.13f) continue
+
+        val face = abs(cos(flutterAngle))
+        val edgeScale = 0.16f + face * 0.84f
+        val petalSize = unit * (0.014f + petal.depth * 0.020f)
+        val exitScale = 0.78f + master * 0.22f
+        val scaleIn = 0.48f + birth * 0.52f
+        val alpha = (0.16f + petal.depth * 0.23f) *
+            (0.74f + face * 0.26f) * birth * globalEntrance * master
+        if (alpha <= 0.001f) continue
+
+        val heading = petal.initialHeading + petal.angularVelocity * age +
+            sin(age * petal.meanderRate + petal.meanderPhase) * 24f +
+            sin(flutterAngle) * 7f
+        val palette = petal.paletteIndex % SAKURA_FRONT_COLORS.size
+        val silhouette = cache.petals[petal.shapeIndex % cache.petals.size]
+
+        canvas.save()
+        canvas.translate(xFraction * w, yFraction * h)
+        canvas.rotate(heading)
+        canvas.scale(
+            petalSize * edgeScale * scaleIn * exitScale * petal.widthScale,
+            petalSize * scaleIn * exitScale * petal.lengthScale,
+        )
+
+        // A stronger berry-pink rim separates the petals from light surfaces
+        // without adding glow or increasing their footprint over content. The
+        // off-centre highlight and vein preserve the hand-painted anime feel.
+        drawPath(
+            path = silhouette,
+            color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.62f),
+        )
+        canvas.scale(0.93f, 0.93f)
+        drawPath(
+            path = silhouette,
+            color = SAKURA_FRONT_COLORS[palette].copy(alpha = alpha),
+        )
+        if (face > 0.30f) {
+            drawPath(
+                path = cache.highlight,
+                color = Color.White.copy(alpha = alpha * 0.46f * face),
+                style = cache.highlightStroke,
+            )
+            drawPath(
+                path = cache.vein,
+                color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.82f),
+                style = cache.veinStroke,
+            )
+        }
+        canvas.restore()
     }
 }
 
@@ -584,16 +821,72 @@ private fun buildConstellationStars(): List<ConstellationStar> {
     }
 }
 
-private fun buildRainDrops(): List<RainDrop> {
+private const val SAKURA_STREAM_OVERLAP_SECONDS = 0.55f
+
+private fun buildSakuraPetals(): List<SakuraPetal> {
     val random = Random(4044)
-    return List(22) {
-        RainDrop(
-            fracX = random.nextFloat(),
-            speed = 0.7f + random.nextFloat() * 0.8f,
-            length = 65f + random.nextFloat() * 85f,
-            alpha = 0.35f + random.nextFloat() * 0.4f,
+    val unscheduled = List(28) { index ->
+        val depth = 0.16f + random.nextFloat() * 0.84f
+        val terminalVelocity = 0.040f + depth * 0.047f
+        val initialVelocity = terminalVelocity * (0.22f + random.nextFloat() * 0.18f)
+        val dragTime = 0.75f + random.nextFloat() * 0.90f
+        // The exponential term is effectively settled by the lower edge. This
+        // duration places the reset below the canvas, never in view.
+        val lifetime = (1.205f + (terminalVelocity - initialVelocity) * dragTime) /
+            terminalVelocity
+        // Retain the original deterministic random sequence and use the former
+        // short-burst delay as a tiny organic offset in the new stream schedule.
+        val entryJitterSource = if (index < 2) {
+            index * 0.16f
+        } else {
+            0.18f + index / 27f * 3.45f + random.nextFloat() * 0.20f
+        }
+        SakuraPetal(
+            seed = random.nextInt(),
+            spawnX = -0.10f + random.nextFloat() * 1.12f,
+            depth = depth,
+            initialVelocity = initialVelocity,
+            terminalVelocity = terminalVelocity,
+            dragTime = dragTime,
+            entryDelay = entryJitterSource,
+            lifetime = lifetime,
+            meanderAmplitude = 0.025f + random.nextFloat() * 0.050f,
+            meanderRate = 0.38f + random.nextFloat() * 0.58f,
+            meanderPhase = random.nextFloat() * (2f * PI.toFloat()),
+            flutterRate = 0.42f + random.nextFloat() * 0.72f,
+            flutterPhase = random.nextFloat() * (2f * PI.toFloat()),
+            initialHeading = random.nextFloat() * 360f,
+            angularVelocity = (12f + random.nextFloat() * 22f) *
+                (if (random.nextBoolean()) 1f else -1f),
+            paletteIndex = random.nextInt(SAKURA_FRONT_COLORS.size),
+            shapeIndex = random.nextInt(4),
+            widthScale = 0.88f + random.nextFloat() * 0.24f,
+            lengthScale = 0.92f + random.nextFloat() * 0.18f,
+            staticProgress = 0.08f + random.nextFloat() * 0.84f,
         )
     }
+
+    // The old entrance emitted all 28 petals in under four seconds, then had
+    // nothing left to spawn until the first one completed a 14–27 second fall.
+    // Schedule first flights across the quickest petal's full journey instead.
+    // That quickest petal respawns half a second after the final first-flight
+    // event, so the opening cascade joins the endless stream without a gap.
+    val emissionOrder = unscheduled.sortedBy { it.lifetime }
+    val streamWindow = (emissionOrder.first().lifetime - SAKURA_STREAM_OVERLAP_SECONDS)
+        .coerceAtLeast(1f)
+    val lastIndex = emissionOrder.lastIndex
+    val scheduled = emissionOrder.mapIndexed { position, petal ->
+        val evenDelay = position.toFloat() / lastIndex * streamWindow
+        val jitter = (((petal.entryDelay * 5.37f) % 1f) - 0.5f) * 0.18f
+        val scheduledDelay = when (position) {
+            0 -> 0f
+            lastIndex -> streamWindow
+            else -> (evenDelay + jitter).coerceIn(0f, streamWindow)
+        }
+        petal.copy(entryDelay = scheduledDelay)
+    }
+
+    return scheduled.sortedBy { it.depth } // Painter's order: distant petals behind near ones.
 }
 
 private fun buildGlowingOrbs(): List<GlowingOrb> {

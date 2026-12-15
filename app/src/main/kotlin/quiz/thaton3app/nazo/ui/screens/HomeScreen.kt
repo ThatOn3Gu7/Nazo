@@ -112,6 +112,7 @@ import quiz.thaton3app.nazo.ui.components.contextualEmptyStateCopy
 import quiz.thaton3app.nazo.ui.components.FriendlyRivalHomeCard
 import quiz.thaton3app.nazo.ui.components.Haptics
 import quiz.thaton3app.nazo.ui.components.NazoSecondaryButton
+import quiz.thaton3app.nazo.ui.components.NazoTransientMessage
 import quiz.thaton3app.nazo.data.QuizStats
 import quiz.thaton3app.nazo.data.StreakProtection
 import quiz.thaton3app.nazo.progression.StreakRoutine
@@ -3235,34 +3236,40 @@ private fun HomeGameLaunchpad(
             onClick = onSetupClick,
         )
 
-        if (rivalGhost != null && mode == NazoMode.QUIZ) {
-            Spacer(Modifier.height(9.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(NazoPrimary.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Flag,
-                    contentDescription = null,
-                    tint = NazoPrimary,
-                    modifier = Modifier.size(17.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Friendly rival target",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NazoTextSecondary,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${rivalGhost.correct}/${rivalGhost.totalQuestions}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = NazoPrimary,
-                    fontWeight = FontWeight.Bold,
-                )
+        NazoTransientMessage(
+            value = rivalGhost.takeIf { mode == NazoMode.QUIZ },
+            modifier = Modifier.fillMaxWidth(),
+            label = "launchpadFriendlyRivalVisibility",
+        ) { visibleRival ->
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(9.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(NazoPrimary.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Flag,
+                        contentDescription = null,
+                        tint = NazoPrimary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Friendly rival target",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = NazoTextSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${visibleRival.correct}/${visibleRival.totalQuestions}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = NazoPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
 
