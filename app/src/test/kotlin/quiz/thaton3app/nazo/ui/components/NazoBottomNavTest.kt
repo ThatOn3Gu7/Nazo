@@ -55,13 +55,52 @@ class NazoBottomNavTest {
     }
 
     @Test
-    fun oneMeasuredIndicatorReplacesPerItemBackgroundFades() {
+    fun oneIndicatorUsesMeasuredDockedAndStableFloatingTargets() {
         assertTrue(source.contains("NazoNavigationSelectionIndicator("))
         assertTrue(source.contains("homeBounds = it.boundsInParent()"))
         assertTrue(source.contains("settingsBounds = it.boundsInParent()"))
+        assertTrue(source.contains("val indicatorHomeBounds = if (isFloating)"))
+        assertTrue(source.contains("val indicatorSettingsBounds = if (isFloating)"))
+        assertTrue(source.contains("rememberTextMeasurer()"))
+        assertTrue(source.contains("modifier = if (isFloating) Modifier else Modifier.onGloballyPositioned"))
         assertTrue(source.contains("rememberSlidingIndicatorEdges("))
         assertTrue(source.contains("reduceMotionOverride = reduceMotion"))
         assertFalse(source.contains("animatedBg"))
+    }
+
+    @Test
+    fun floatingBarTargetsTheFullyRevealedLabelFromTheFirstFrame() {
+        val bounds = nazoFloatingBarSelectionBounds(
+            collapsedItemWidthPx = 54f,
+            homeLabelWidthPx = 42f,
+            settingsLabelWidthPx = 70f,
+            homeExpandedHeightPx = 38f,
+            settingsExpandedHeightPx = 38f,
+            itemSpacingPx = 2f,
+        )
+
+        assertEquals(0f, bounds.home.left, 0f)
+        assertEquals(96f, bounds.home.right, 0f)
+        assertEquals(56f, bounds.settings.left, 0f)
+        assertEquals(180f, bounds.settings.right, 0f)
+        assertEquals(38f, bounds.settings.bottom, 0f)
+    }
+
+    @Test
+    fun floatingRailAlsoTargetsItsFullyRevealedStack() {
+        val bounds = nazoFloatingRailSelectionBounds(
+            collapsedItemHeightPx = 42f,
+            homeLabelHeightPx = 56f,
+            settingsLabelHeightPx = 104f,
+            homeExpandedWidthPx = 40f,
+            settingsExpandedWidthPx = 44f,
+            itemSpacingPx = 6f,
+        )
+
+        assertEquals(98f, bounds.home.bottom, 0f)
+        assertEquals(48f, bounds.settings.top, 0f)
+        assertEquals(194f, bounds.settings.bottom, 0f)
+        assertEquals(44f, bounds.settings.right, 0f)
     }
 
     @Test
