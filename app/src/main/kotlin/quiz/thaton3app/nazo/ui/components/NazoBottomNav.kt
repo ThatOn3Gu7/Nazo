@@ -74,6 +74,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -122,6 +123,74 @@ internal fun nazoNavigationSelectionAxis(landscape: Boolean): NazoNavigationSele
     if (landscape) NazoNavigationSelectionAxis.Vertical
     else NazoNavigationSelectionAxis.Horizontal
 
+internal data class NazoFloatingSelectionBounds(
+    val home: Rect,
+    val settings: Rect,
+)
+
+/**
+ * Final portrait bounds for each floating selection.
+ *
+ * The labels reveal by changing layout width, so measuring the currently
+ * visible item would give the traveling highlight a different destination on
+ * every animation frame. These end bounds let it begin one uninterrupted trip
+ * while the selected label reveals beneath it.
+ */
+internal fun nazoFloatingBarSelectionBounds(
+    collapsedItemWidthPx: Float,
+    homeLabelWidthPx: Float,
+    settingsLabelWidthPx: Float,
+    homeExpandedHeightPx: Float,
+    settingsExpandedHeightPx: Float,
+    itemSpacingPx: Float,
+): NazoFloatingSelectionBounds {
+    val collapsedWidth = collapsedItemWidthPx.coerceAtLeast(0f)
+    val spacing = itemSpacingPx.coerceAtLeast(0f)
+    val settingsLeft = collapsedWidth + spacing
+    return NazoFloatingSelectionBounds(
+        home = Rect(
+            left = 0f,
+            top = 0f,
+            right = collapsedWidth + homeLabelWidthPx.coerceAtLeast(0f),
+            bottom = homeExpandedHeightPx.coerceAtLeast(0f),
+        ),
+        settings = Rect(
+            left = settingsLeft,
+            top = 0f,
+            right = settingsLeft + collapsedWidth + settingsLabelWidthPx.coerceAtLeast(0f),
+            bottom = settingsExpandedHeightPx.coerceAtLeast(0f),
+        ),
+    )
+}
+
+/** Same stable-destination calculation for the floating landscape rail. */
+internal fun nazoFloatingRailSelectionBounds(
+    collapsedItemHeightPx: Float,
+    homeLabelHeightPx: Float,
+    settingsLabelHeightPx: Float,
+    homeExpandedWidthPx: Float,
+    settingsExpandedWidthPx: Float,
+    itemSpacingPx: Float,
+): NazoFloatingSelectionBounds {
+    val collapsedHeight = collapsedItemHeightPx.coerceAtLeast(0f)
+    val spacing = itemSpacingPx.coerceAtLeast(0f)
+    val settingsTop = collapsedHeight + spacing
+    return NazoFloatingSelectionBounds(
+        home = Rect(
+            left = 0f,
+            top = 0f,
+            right = homeExpandedWidthPx.coerceAtLeast(0f),
+            bottom = collapsedHeight + homeLabelHeightPx.coerceAtLeast(0f),
+        ),
+        settings = Rect(
+            left = 0f,
+            top = settingsTop,
+            right = settingsExpandedWidthPx.coerceAtLeast(0f),
+            bottom = settingsTop + collapsedHeight + settingsLabelHeightPx.coerceAtLeast(0f),
+        ),
+    )
+}
+
 internal enum class NazoRailOutsideInsets { NavigationBars, TappableElements }
 
 internal data class NazoRailInsetPolicy(
@@ -162,7 +231,17 @@ internal fun nazoRailInsetPolicy(floating: Boolean): NazoRailInsetPolicy =
 private fun Modifier.blockTouchThrough(): Modifier =
     this.pointerInput(Unit) { detectTapGestures { /* absorb: not a tab */ } }
 
-/** Shared duration for the floating bar's tab transition (tint + label expand). */
+/** Shared duration for the floating bar's tab transition (tint + label reveal). */
+private const val TAB_ANIM_MS = 280
+private val NAV_ICON_SIZE = 18.dp
+private val NAV_ITEM_HORIZONTAL_PADDING = 18.dp
+private val NAV_ITEM_VERTICAL_PADDING = 9.dp
+private val NAV_LABEL_GAP = 7.dp
+private val FLOATING_RAIL_HORIZONTAL_PADDING = 9.dp
+private val FLOATING_RAIL_VERTICAL_PADDING = 12.dp
+private val FLOATING_RAIL_LABEL_GAP = 6.dp
+private val RAIL_ITEM_SPACING = 6.dp
+
 /** Pre-measured ink metrics for a stacked label. */
 private data class LetterMetrics(
     val chars: List<Char>,
@@ -170,6 +249,37 @@ private data class LetterMetrics(
     val width: Float,
     val height: Float,
 )
+
+@Composable
+private fun rememberLetterMetrics(
+    text: String,
+    fontSizeSp: Float,
+    letterSpacing: Dp,
+): LetterMetrics {
+    val density = LocalDensity.current
+    val fontSizePx = with(density) { fontSizeSp.sp.toPx() }
+    val spacingPx = with(density) { letterSpacing.toPx() }
+    return remember(text, fontSizePx, spacingPx) {
+        val chars = text.uppercase().toList()
+        val paint = AndroidPaint().apply {
+            textSize = fontSizePx
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            isAntiAlias = true
+        }
+        val bounds = chars.map { char ->
+            AndroidRect().also { rect ->
+                paint.getTextBounds(char.toString(), 0, 1, rect)
+            }
+        }
+        var totalHeight = spacingPx * (chars.size - 1).coerceAtLeast(0)
+        var maxWidth = 0f
+        bounds.forEach { rect ->
+            totalHeight += rect.height().toFloat()
+            maxWidth = maxOf(maxWidth, rect.width().toFloat())
+        }
+        LetterMetrics(chars, bounds, maxWidth, totalHeight)
+    }
+}
 
 /**
  * Draws [text] as a vertical stack of UPPERCASE letters whose total height is
@@ -197,32 +307,9 @@ private fun StackedLetters(
     letterSpacing: Dp,
 ) {
     val density = LocalDensity.current
-    val fontSizePx: Float = with(density) { fontSizeSp.sp.toPx() }
-    val spacingPx: Float = with(density) { letterSpacing.toPx() }
-
-    // Ink bounds per letter, plus the total canvas size. Keyed so this only
-    // recomputes when something that affects the metrics changes.
-    val metrics: LetterMetrics = remember(text, fontSizePx, spacingPx) {
-        val chars: List<Char> = text.uppercase().toList()
-        val paint = AndroidPaint().apply {
-            textSize = fontSizePx
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-        val bounds: List<AndroidRect> = chars.map { ch ->
-            val r = AndroidRect()
-            paint.getTextBounds(ch.toString(), 0, 1, r)
-            r
-        }
-        var totalHeight = spacingPx * (chars.size - 1).coerceAtLeast(0)
-        var maxWidth = 0f
-        bounds.forEach { r ->
-            totalHeight += r.height().toFloat()
-            if (r.width().toFloat() > maxWidth) maxWidth = r.width().toFloat()
-        }
-        LetterMetrics(chars, bounds, maxWidth, totalHeight)
-    }
-
+    val fontSizePx = with(density) { fontSizeSp.sp.toPx() }
+    val spacingPx = with(density) { letterSpacing.toPx() }
+    val metrics = rememberLetterMetrics(text, fontSizeSp, letterSpacing)
     val argb: Int = color.toArgb()
     Canvas(
         modifier = Modifier.size(
@@ -249,8 +336,6 @@ private fun StackedLetters(
         }
     }
 }
-
-private const val TAB_ANIM_MS = 280
 
 @Composable
 fun NazoBottomNav(
@@ -452,6 +537,24 @@ private fun NazoNavRail(
 
     var homeBounds by remember(floating) { mutableStateOf<Rect?>(null) }
     var settingsBounds by remember(floating) { mutableStateOf<Rect?>(null) }
+    val density = LocalDensity.current
+    val homeLetterMetrics = rememberLetterMetrics("Home", fontSizeSp = 10f, letterSpacing = 3.dp)
+    val settingsLetterMetrics = rememberLetterMetrics("Settings", fontSizeSp = 10f, letterSpacing = 3.dp)
+    val floatingTargets = with(density) {
+        val iconSize = NAV_ICON_SIZE.toPx()
+        val horizontalPadding = FLOATING_RAIL_HORIZONTAL_PADDING.toPx() * 2f
+        val collapsedHeight = iconSize + FLOATING_RAIL_VERTICAL_PADDING.toPx() * 2f
+        nazoFloatingRailSelectionBounds(
+            collapsedItemHeightPx = collapsedHeight,
+            homeLabelHeightPx = FLOATING_RAIL_LABEL_GAP.toPx() + homeLetterMetrics.height,
+            settingsLabelHeightPx = FLOATING_RAIL_LABEL_GAP.toPx() + settingsLetterMetrics.height,
+            homeExpandedWidthPx = horizontalPadding + maxOf(iconSize, homeLetterMetrics.width),
+            settingsExpandedWidthPx = horizontalPadding + maxOf(iconSize, settingsLetterMetrics.width),
+            itemSpacingPx = RAIL_ITEM_SPACING.toPx(),
+        )
+    }
+    val indicatorHomeBounds = if (floating) floatingTargets.home else homeBounds
+    val indicatorSettingsBounds = if (floating) floatingTargets.settings else settingsBounds
     Box(
         modifier = modifier
             // Floating capsules keep every navigation inset outside the painted
@@ -495,15 +598,15 @@ private fun NazoNavRail(
     ) {
         NazoNavigationSelectionIndicator(
             selected = selected,
-            homeBounds = homeBounds,
-            settingsBounds = settingsBounds,
+            homeBounds = indicatorHomeBounds,
+            settingsBounds = indicatorSettingsBounds,
             axis = nazoNavigationSelectionAxis(landscape = true),
             reduceMotion = reduceMotion,
             shape = if (floating) RoundedCornerShape(50) else RoundedCornerShape(18.dp),
         )
         Column(
             modifier = if (floating) Modifier else Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(RAIL_ITEM_SPACING),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // Docked rail: both items get the SAME width so their selected fill
@@ -515,9 +618,11 @@ private fun NazoNavRail(
                 selected = selected == NazoTab.Home,
                 isFloating = floating,
                 reduceMotion = reduceMotion,
-                modifier = itemWidth.onGloballyPositioned {
-                    homeBounds = it.boundsInParent()
-                },
+                modifier = itemWidth.then(
+                    if (floating) Modifier else Modifier.onGloballyPositioned {
+                        homeBounds = it.boundsInParent()
+                    },
+                ),
                 onClick = onHomeClick,
             )
             NazoNavRailItem(
@@ -526,9 +631,11 @@ private fun NazoNavRail(
                 selected = selected == NazoTab.Settings,
                 isFloating = floating,
                 reduceMotion = reduceMotion,
-                modifier = itemWidth.onGloballyPositioned {
-                    settingsBounds = it.boundsInParent()
-                },
+                modifier = itemWidth.then(
+                    if (floating) Modifier else Modifier.onGloballyPositioned {
+                        settingsBounds = it.boundsInParent()
+                    },
+                ),
                 onClick = onSettingsClick,
             )
         }
@@ -538,8 +645,8 @@ private fun NazoNavRail(
 /**
  * One rail tab: icon above, label below.
  *
- * Unlike the portrait pill the label is always shown — a rail is wide enough
- * for it, and hiding it would leave two unlabelled icons with no context.
+ * The docked rail keeps both labels visible. The floating rail mirrors the
+ * portrait capsule and reveals only the selected label.
  */
 @Composable
 private fun NazoNavRailItem(
@@ -586,15 +693,15 @@ private fun NazoNavRailItem(
                 onClick()
             }
             .padding(
-                horizontal = if (isFloating) 9.dp else 8.dp,
-                vertical = if (isFloating) 12.dp else 10.dp,
+                horizontal = if (isFloating) FLOATING_RAIL_HORIZONTAL_PADDING else 8.dp,
+                vertical = if (isFloating) FLOATING_RAIL_VERTICAL_PADDING else 10.dp,
             ),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = animatedTint,
-            modifier = Modifier.size(if (isFloating) 18.dp else 20.dp),
+            modifier = Modifier.size(if (isFloating) NAV_ICON_SIZE else 20.dp),
         )
 
         // Same rule as the portrait pill: floating shows the label only for the
@@ -614,7 +721,7 @@ private fun NazoNavRailItem(
             ) + fadeOut(animationSpec = tween((labelAnimationMillis / 2).coerceAtLeast(1))),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(FLOATING_RAIL_LABEL_GAP))
                 StackedLetters(
                     text = label,
                     color = animatedTint,
@@ -696,11 +803,36 @@ private fun NavItems(
 ) {
     var homeBounds by remember(isFloating) { mutableStateOf<Rect?>(null) }
     var settingsBounds by remember(isFloating) { mutableStateOf<Rect?>(null) }
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val selectedLabelStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = FontWeight.SemiBold,
+    )
+    val homeLabelSize = remember(textMeasurer, selectedLabelStyle) {
+        textMeasurer.measure(text = "Home", style = selectedLabelStyle, maxLines = 1).size
+    }
+    val settingsLabelSize = remember(textMeasurer, selectedLabelStyle) {
+        textMeasurer.measure(text = "Settings", style = selectedLabelStyle, maxLines = 1).size
+    }
+    val floatingTargets = with(density) {
+        val iconSize = NAV_ICON_SIZE.toPx()
+        val verticalPadding = NAV_ITEM_VERTICAL_PADDING.toPx() * 2f
+        nazoFloatingBarSelectionBounds(
+            collapsedItemWidthPx = iconSize + NAV_ITEM_HORIZONTAL_PADDING.toPx() * 2f,
+            homeLabelWidthPx = NAV_LABEL_GAP.toPx() + homeLabelSize.width,
+            settingsLabelWidthPx = NAV_LABEL_GAP.toPx() + settingsLabelSize.width,
+            homeExpandedHeightPx = verticalPadding + maxOf(iconSize, homeLabelSize.height.toFloat()),
+            settingsExpandedHeightPx = verticalPadding + maxOf(iconSize, settingsLabelSize.height.toFloat()),
+            itemSpacingPx = itemSpacing.toPx(),
+        )
+    }
+    val indicatorHomeBounds = if (isFloating) floatingTargets.home else homeBounds
+    val indicatorSettingsBounds = if (isFloating) floatingTargets.settings else settingsBounds
     Box {
         NazoNavigationSelectionIndicator(
             selected = selected,
-            homeBounds = homeBounds,
-            settingsBounds = settingsBounds,
+            homeBounds = indicatorHomeBounds,
+            settingsBounds = indicatorSettingsBounds,
             axis = nazoNavigationSelectionAxis(landscape = false),
             reduceMotion = reduceMotion,
             shape = RoundedCornerShape(50),
@@ -715,7 +847,7 @@ private fun NavItems(
                 selected = selected == NazoTab.Home,
                 isFloating = isFloating,
                 reduceMotion = reduceMotion,
-                modifier = Modifier.onGloballyPositioned {
+                modifier = if (isFloating) Modifier else Modifier.onGloballyPositioned {
                     homeBounds = it.boundsInParent()
                 },
                 onClick = onHomeClick,
@@ -726,7 +858,7 @@ private fun NavItems(
                 selected = selected == NazoTab.Settings,
                 isFloating = isFloating,
                 reduceMotion = reduceMotion,
-                modifier = Modifier.onGloballyPositioned {
+                modifier = if (isFloating) Modifier else Modifier.onGloballyPositioned {
                     settingsBounds = it.boundsInParent()
                 },
                 onClick = onSettingsClick,
@@ -770,18 +902,21 @@ private fun NazoNavItem(
                 Haptics.light(context)
                 onClick()
             }
-            .padding(horizontal = 18.dp, vertical = 9.dp),
+            .padding(
+                horizontal = NAV_ITEM_HORIZONTAL_PADDING,
+                vertical = NAV_ITEM_VERTICAL_PADDING,
+            ),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = animatedTint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(NAV_ICON_SIZE),
         )
 
-        // Floating navigation keeps only the selected label. Its size change
-        // continues to shape the compact capsule while the shared highlight
-        // physically stretches and travels between the measured tab bounds.
+        // Floating navigation keeps only the selected label. Its reveal still
+        // shapes the compact capsule, but the highlight travels toward the
+        // pre-measured FINAL bounds instead of chasing this changing width.
         AnimatedVisibility(
             visible = !isFloating || selected,
             enter = expandHorizontally(
@@ -794,7 +929,7 @@ private fun NazoNavItem(
             ) + fadeOut(animationSpec = tween((labelAnimationMillis / 2).coerceAtLeast(1))),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(NAV_LABEL_GAP))
                 Text(
                     text = label,
                     color = animatedTint,
