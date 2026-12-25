@@ -20,9 +20,12 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 import androidx.compose.ui.graphics.toArgb
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_CLOUDS
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BOLT
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ambient.distantStormCloudX
 import quiz.thaton3app.nazo.ambient.nearbySakuraGlow
 import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
@@ -167,6 +170,7 @@ internal object WidgetAmbient {
             "constellation" -> drawConstellation(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
             "rain" -> drawSakura(canvas, w.toFloat(), h.toFloat(), pxPerDp, rng)
             "snow" -> drawSnow(canvas, w.toFloat(), h.toFloat(), pxPerDp, rng)
+            "storm" -> drawDistantStorm(canvas, w.toFloat(), h.toFloat())
             "orbs" -> drawOrbs(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
             else -> drawShapes(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
         }
@@ -418,6 +422,60 @@ internal object WidgetAmbient {
             canvas.drawPath(path, corePaint)
             canvas.restore()
         }
+    }
+
+    // -- distant storm -----------------------------------------------------
+
+    /** A still cloud bank and faint bolt; widgets never schedule weather animation. */
+    private fun drawDistantStorm(canvas: Canvas, w: Float, h: Float) {
+        val unit = min(w, h)
+        val haze = Color.parseColor("#FF46647D")
+        val cloudColor = Color.parseColor("#FF718BA2")
+        val cloudEdge = Color.parseColor("#FF9CB1C2")
+        val lightning = Color.parseColor("#FFD5EDFF")
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        DISTANT_STORM_CLOUDS.forEachIndexed { index, cloud ->
+            val radius = unit * cloud.radiusFraction
+            val x = distantStormCloudX(cloud, 0f) * w
+            val y = cloud.yFraction * h
+            paint.color = alpha(haze, cloud.alpha * 0.25f)
+            canvas.drawCircle(x, y, radius * 1.34f, paint)
+            paint.color = alpha(cloudColor, cloud.alpha)
+            canvas.drawCircle(x, y, radius, paint)
+            if (index % 2 == 0) {
+                paint.color = alpha(cloudEdge, cloud.alpha * 0.24f)
+                canvas.drawCircle(x - radius * 0.12f, y - radius * 0.13f, radius * 0.64f, paint)
+            }
+        }
+
+        paint.color = alpha(lightning, 0.010f)
+        canvas.drawCircle(w * 0.76f, h * 0.18f, unit * 0.40f, paint)
+        val bolt = Path().apply {
+            var index = 0
+            while (index < DISTANT_STORM_RIGHT_BOLT.size) {
+                val x = DISTANT_STORM_RIGHT_BOLT[index] * w
+                val y = DISTANT_STORM_RIGHT_BOLT[index + 1] * h
+                if (index == 0) moveTo(x, y) else lineTo(x, y)
+                index += 2
+            }
+        }
+        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = max(2f, unit * 0.018f)
+            color = alpha(lightning, 0.025f)
+        }
+        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = max(1f, unit * 0.0045f)
+            color = alpha(lightning, 0.12f)
+        }
+        canvas.drawPath(bolt, halo)
+        canvas.drawPath(bolt, core)
     }
 
     // -- orbs --------------------------------------------------------------
