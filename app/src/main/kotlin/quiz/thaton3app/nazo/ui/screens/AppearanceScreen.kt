@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -90,6 +91,7 @@ import quiz.thaton3app.nazo.AppIconOption
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ambient.nearbySakuraGlow
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.R
 import quiz.thaton3app.nazo.progression.LevelReward
@@ -2791,6 +2793,9 @@ private fun SparkleOptionCard(
 }
 
 
+private val PREVIEW_SHAPE_GLOW_STROKE = Stroke(width = 8f)
+private val PREVIEW_SHAPE_CORE_STROKE = Stroke(width = 3f)
+
 // Constellation preview stars (fractional base positions + drift velocities).
 // Top-level so nothing is allocated per frame; the position buffers below are
 // reused every draw (UI-thread only, so sharing them across cards is safe).
@@ -2811,6 +2816,10 @@ private val PREVIEW_SAKURA_PATHS = Array(SAKURA_PETAL_SILHOUETTES.size) { index 
     previewSakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
 }
 private val PREVIEW_SAKURA_VEIN = previewSakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
+private val PREVIEW_SAKURA_OUTER_GLOW_STROKE =
+    Stroke(width = 0.30f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val PREVIEW_SAKURA_INNER_GLOW_STROKE =
+    Stroke(width = 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round)
 private val PREVIEW_SAKURA_VEIN_STROKE = Stroke(width = 0.045f, cap = StrokeCap.Round)
 
 private fun previewSakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
@@ -2842,6 +2851,7 @@ private val PREVIEW_SNOW_PATHS = Array(SNOWFLAKE_GEOMETRIES.size) { geometryInde
         }
     }
 }
+private val PREVIEW_SNOW_OUTER_GLOW_STROKE = Stroke(width = 0.32f, cap = StrokeCap.Round)
 private val PREVIEW_SNOW_GLOW_STROKE = Stroke(width = 0.19f, cap = StrokeCap.Round)
 private val PREVIEW_SNOW_CORE_STROKE = Stroke(width = 0.075f, cap = StrokeCap.Round)
 
@@ -2857,16 +2867,22 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
     val canvas = drawContext.canvas
     when (style) {
         "shapes" -> {
-            val stroke = Stroke(width = 3f)
             // Drifting circle
+            val circleCenter = Offset(
+                (0.16f + 0.04f * sin(t * 5f * TAU)) * w,
+                (0.55f + 0.16f * cos(t * 4f * TAU)) * h,
+            )
+            drawCircle(
+                color = NazoPrimary.copy(alpha = 0.12f),
+                radius = h * 0.17f,
+                center = circleCenter,
+                style = PREVIEW_SHAPE_GLOW_STROKE,
+            )
             drawCircle(
                 color = NazoPrimary.copy(alpha = 0.42f),
                 radius = h * 0.17f,
-                center = Offset(
-                    (0.16f + 0.04f * sin(t * 5f * TAU)) * w,
-                    (0.55f + 0.16f * cos(t * 4f * TAU)) * h,
-                ),
-                style = stroke,
+                center = circleCenter,
+                style = PREVIEW_SHAPE_CORE_STROKE,
             )
             // Rotating square
             val sq = h * 0.14f
@@ -2877,10 +2893,16 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
             )
             canvas.rotate(t * 2f * 360f)
             drawRect(
+                color = NazoSuccess.copy(alpha = 0.11f),
+                topLeft = Offset(-sq, -sq),
+                size = Size(sq * 2f, sq * 2f),
+                style = PREVIEW_SHAPE_GLOW_STROKE,
+            )
+            drawRect(
                 color = NazoSuccess.copy(alpha = 0.38f),
                 topLeft = Offset(-sq, -sq),
                 size = Size(sq * 2f, sq * 2f),
-                style = stroke,
+                style = PREVIEW_SHAPE_CORE_STROKE,
             )
             canvas.restore()
             // Counter-rotating diamond
@@ -2892,10 +2914,16 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
             )
             canvas.rotate(45f - t * 1.5f * 360f)
             drawRect(
+                color = NazoError.copy(alpha = 0.095f),
+                topLeft = Offset(-dm, -dm),
+                size = Size(dm * 2f, dm * 2f),
+                style = PREVIEW_SHAPE_GLOW_STROKE,
+            )
+            drawRect(
                 color = NazoError.copy(alpha = 0.32f),
                 topLeft = Offset(-dm, -dm),
                 size = Size(dm * 2f, dm * 2f),
-                style = stroke,
+                style = PREVIEW_SHAPE_CORE_STROKE,
             )
             canvas.restore()
         }
@@ -2961,6 +2989,19 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
                     petalSize * edgeScale * individualWidth,
                     petalSize * individualLength,
                 )
+                val proximity = nearbySakuraGlow(depth)
+                if (proximity > 0f) {
+                    drawPath(
+                        path = silhouette,
+                        color = color.copy(alpha = proximity * 0.07f),
+                        style = PREVIEW_SAKURA_OUTER_GLOW_STROKE,
+                    )
+                    drawPath(
+                        path = silhouette,
+                        color = color.copy(alpha = proximity * 0.11f),
+                        style = PREVIEW_SAKURA_INNER_GLOW_STROKE,
+                    )
+                }
                 drawPath(
                     path = silhouette,
                     color = Color(0xFFC83F6D).copy(alpha = 0.42f),
@@ -3026,6 +3067,11 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
                 canvas.scale(radius, radius)
                 drawPath(
                     path = path,
+                    color = snowPalette.bloom.copy(alpha = 0.055f + depth * 0.035f),
+                    style = PREVIEW_SNOW_OUTER_GLOW_STROKE,
+                )
+                drawPath(
+                    path = path,
                     color = snowPalette.bloom.copy(alpha = 0.18f + depth * 0.10f),
                     style = PREVIEW_SNOW_GLOW_STROKE,
                 )
@@ -3045,9 +3091,20 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
                 canvas.translate((0.12f + i * 0.19f) * w, (0.97f - (i % 2) * 0.02f) * h)
                 canvas.rotate(i * 29f)
                 canvas.scale(radius, radius)
+                val fade = remaining * remaining
                 drawPath(
                     path = path,
-                    color = snowPalette.core.copy(alpha = 0.62f * remaining * remaining),
+                    color = snowPalette.bloom.copy(alpha = 0.05f * fade),
+                    style = PREVIEW_SNOW_OUTER_GLOW_STROKE,
+                )
+                drawPath(
+                    path = path,
+                    color = snowPalette.bloom.copy(alpha = 0.16f * fade),
+                    style = PREVIEW_SNOW_GLOW_STROKE,
+                )
+                drawPath(
+                    path = path,
+                    color = snowPalette.core.copy(alpha = 0.62f * fade),
                     style = PREVIEW_SNOW_CORE_STROKE,
                 )
                 canvas.restore()
@@ -3064,8 +3121,9 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: Sn
                     1 -> Color(0xFF9C6ADE)
                     else -> Color(0xFFFFA726)
                 }
-                drawCircle(color = color.copy(alpha = 0.10f), radius = h * 0.55f, center = Offset(cx, cy))
-                drawCircle(color = color.copy(alpha = 0.22f), radius = h * 0.32f, center = Offset(cx, cy))
+                drawCircle(color = color.copy(alpha = 0.035f), radius = h * 0.72f, center = Offset(cx, cy))
+                drawCircle(color = color.copy(alpha = 0.080f), radius = h * 0.50f, center = Offset(cx, cy))
+                drawCircle(color = color.copy(alpha = 0.20f), radius = h * 0.30f, center = Offset(cx, cy))
             }
         }
 

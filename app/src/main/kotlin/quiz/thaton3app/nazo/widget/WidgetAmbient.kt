@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ambient.nearbySakuraGlow
 import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
@@ -218,6 +219,7 @@ internal object WidgetAmbient {
     private fun drawShapes(canvas: Canvas, w: Float, h: Float, pxPerDp: Float, accent: Int, rng: Random) {
         val unit = min(w, h)
         val n = countFor(w, h, pxPerDp, 2.2f, 4, 26)
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
         repeat(n) {
@@ -225,14 +227,20 @@ internal object WidgetAmbient {
             val cy = rng.nextFloat() * h
             // Size follows the widget's short edge so shapes stay proportionate.
             val r = unit * (0.045f + rng.nextFloat() * 0.055f)
+            val opacity = 0.16f + rng.nextFloat() * 0.16f
             paint.strokeWidth = max(1.2f, r * 0.14f)
-            paint.color = alpha(accent, 0.16f + rng.nextFloat() * 0.16f)
+            paint.color = alpha(accent, opacity)
+            glowPaint.strokeWidth = paint.strokeWidth * 2.6f
+            glowPaint.color = alpha(accent, opacity * 0.30f)
             val sides = 3 + rng.nextInt(4)
             val rotation = rng.nextFloat() * 2f * PI.toFloat()
             if (sides == 6) {
+                canvas.drawCircle(cx, cy, r * 0.85f, glowPaint)
                 canvas.drawCircle(cx, cy, r * 0.85f, paint)
             } else {
-                canvas.drawPath(polygon(cx, cy, r, sides, rotation), paint)
+                val path = polygon(cx, cy, r, sides, rotation)
+                canvas.drawPath(path, glowPaint)
+                canvas.drawPath(path, paint)
             }
         }
     }
@@ -305,6 +313,12 @@ internal object WidgetAmbient {
         )
         val petalPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 0.22f
+        }
         val veinPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
@@ -337,6 +351,8 @@ internal object WidgetAmbient {
                 Shader.TileMode.CLAMP,
             )
             veinPaint.color = alpha(backs[palette], opacity * 0.88f)
+            val proximity = if (settled) 0f else nearbySakuraGlow(depth)
+            glowPaint.color = alpha(fronts[palette], opacity * proximity * 0.12f)
 
             canvas.save()
             canvas.translate(x, y)
@@ -345,6 +361,7 @@ internal object WidgetAmbient {
                 radius * edgeScale * widthScale,
                 radius * lengthScale * (if (settled) 0.78f else 1f),
             )
+            if (proximity > 0f) canvas.drawPath(silhouette, glowPaint)
             canvas.drawPath(silhouette, edgePaint)
             canvas.scale(0.92f, 0.92f)
             canvas.drawPath(silhouette, petalPaint)
@@ -359,6 +376,11 @@ internal object WidgetAmbient {
     private fun drawSnow(canvas: Canvas, w: Float, h: Float, pxPerDp: Float, rng: Random) {
         val unit = min(w, h)
         val n = countFor(w, h, pxPerDp, 5.8f, 9, 46)
+        val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 0.32f
+        }
         val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
@@ -382,6 +404,7 @@ internal object WidgetAmbient {
                 (-0.02f + rng.nextFloat() * 0.94f) * h
             }
             val opacity = if (settled) 0.26f + depth * 0.20f else 0.34f + depth * 0.34f
+            outerGlowPaint.color = alpha(Color.parseColor("#FFB7DDFF"), opacity * 0.09f)
             glowPaint.color = alpha(Color.parseColor("#FFB7DDFF"), opacity * 0.26f)
             corePaint.color = alpha(Color.parseColor("#FFF4FAFF"), opacity)
 
@@ -390,6 +413,7 @@ internal object WidgetAmbient {
             canvas.rotate(rng.nextFloat() * 360f)
             canvas.scale(radius, radius)
             val path = snowflakePaths[rng.nextInt(snowflakePaths.size)]
+            canvas.drawPath(path, outerGlowPaint)
             canvas.drawPath(path, glowPaint)
             canvas.drawPath(path, corePaint)
             canvas.restore()
