@@ -22,6 +22,7 @@ import kotlin.random.Random
 import androidx.compose.ui.graphics.toArgb
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
+import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
 import quiz.thaton3app.nazo.ui.theme.CustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.DefaultCustomPaletteSet
 import quiz.thaton3app.nazo.ui.theme.resolveAccent
@@ -73,6 +74,17 @@ internal object WidgetAmbient {
         widgetSakuraPath(SAKURA_PETAL_SILHOUETTES[index].coordinates, shouldClose = true)
     }
     private val sakuraVeinPath = widgetSakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
+    private val snowflakePaths = Array(SNOWFLAKE_GEOMETRIES.size) { geometryIndex ->
+        Path().apply {
+            val segments = SNOWFLAKE_GEOMETRIES[geometryIndex].segments
+            var index = 0
+            while (index < segments.size) {
+                moveTo(segments[index], segments[index + 1])
+                lineTo(segments[index + 2], segments[index + 3])
+                index += 4
+            }
+        }
+    }
 
     private fun widgetSakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Path().apply {
         require(coordinates.size >= 8 && (coordinates.size - 2) % 6 == 0)
@@ -153,6 +165,7 @@ internal object WidgetAmbient {
         when (style) {
             "constellation" -> drawConstellation(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
             "rain" -> drawSakura(canvas, w.toFloat(), h.toFloat(), pxPerDp, rng)
+            "snow" -> drawSnow(canvas, w.toFloat(), h.toFloat(), pxPerDp, rng)
             "orbs" -> drawOrbs(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
             else -> drawShapes(canvas, w.toFloat(), h.toFloat(), pxPerDp, accent, rng)
         }
@@ -298,17 +311,22 @@ internal object WidgetAmbient {
             strokeWidth = 0.045f
         }
 
-        repeat(n) {
+        repeat(n) { index ->
             val depth = 0.18f + rng.nextFloat() * 0.82f
             val radius = unit * (0.022f + depth * 0.032f)
+            val settled = index < (n / 5).coerceAtLeast(2)
             val x = (-0.04f + rng.nextFloat() * 1.08f) * w
-            val y = rng.nextFloat() * h
-            val edgeScale = 0.20f + rng.nextFloat() * 0.80f
+            val y = if (settled) {
+                h * (0.97f - (index % 3) * 0.010f)
+            } else {
+                rng.nextFloat() * h
+            }
+            val edgeScale = if (settled) 0.72f else 0.20f + rng.nextFloat() * 0.80f
             val palette = rng.nextInt(fronts.size)
             val silhouette = sakuraPetalPaths[rng.nextInt(sakuraPetalPaths.size)]
             val widthScale = 0.88f + rng.nextFloat() * 0.24f
             val lengthScale = 0.92f + rng.nextFloat() * 0.18f
-            val opacity = 0.28f + depth * 0.34f
+            val opacity = if (settled) 0.18f + depth * 0.18f else 0.28f + depth * 0.34f
 
             edgePaint.shader = null
             edgePaint.color = alpha(backs[palette], opacity * 0.72f)
@@ -322,12 +340,58 @@ internal object WidgetAmbient {
 
             canvas.save()
             canvas.translate(x, y)
-            canvas.rotate(rng.nextFloat() * 360f)
-            canvas.scale(radius * edgeScale * widthScale, radius * lengthScale)
+            canvas.rotate(if (settled) 62f + rng.nextFloat() * 56f else rng.nextFloat() * 360f)
+            canvas.scale(
+                radius * edgeScale * widthScale,
+                radius * lengthScale * (if (settled) 0.78f else 1f),
+            )
             canvas.drawPath(silhouette, edgePaint)
             canvas.scale(0.92f, 0.92f)
             canvas.drawPath(silhouette, petalPaint)
             if (edgeScale > 0.38f) canvas.drawPath(sakuraVeinPath, veinPaint)
+            canvas.restore()
+        }
+    }
+
+    // -- snow --------------------------------------------------------------
+
+    /** Static snowfall with a shallow, fading-looking cluster along the floor. */
+    private fun drawSnow(canvas: Canvas, w: Float, h: Float, pxPerDp: Float, rng: Random) {
+        val unit = min(w, h)
+        val n = countFor(w, h, pxPerDp, 5.8f, 9, 46)
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 0.19f
+        }
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 0.075f
+        }
+        val settledCount = (n / 5).coerceAtLeast(2)
+
+        repeat(n) { index ->
+            val depth = 0.18f + rng.nextFloat() * 0.82f
+            val settled = index < settledCount
+            val radius = unit * (0.010f + depth * 0.012f) * (0.84f + rng.nextFloat() * 0.30f)
+            val x = (0.03f + rng.nextFloat() * 0.94f) * w
+            val y = if (settled) {
+                h * (0.975f - (index % 4) * 0.008f)
+            } else {
+                (-0.02f + rng.nextFloat() * 0.94f) * h
+            }
+            val opacity = if (settled) 0.26f + depth * 0.20f else 0.34f + depth * 0.34f
+            glowPaint.color = alpha(Color.parseColor("#FFB7DDFF"), opacity * 0.26f)
+            corePaint.color = alpha(Color.parseColor("#FFF4FAFF"), opacity)
+
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.rotate(rng.nextFloat() * 360f)
+            canvas.scale(radius, radius)
+            val path = snowflakePaths[rng.nextInt(snowflakePaths.size)]
+            canvas.drawPath(path, glowPaint)
+            canvas.drawPath(path, corePaint)
             canvas.restore()
         }
     }

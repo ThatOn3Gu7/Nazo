@@ -81,8 +81,9 @@ class ThemePreferences(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_GUESS_AUTO_CROP, value).apply()
 
     /**
-     * Ambient background style variant. The persisted "rain" id now renders
-     * Sakura Rain, preserving existing choices and widget compatibility.
+     * Ambient background style variant. The persisted "rain" id renders
+     * Sakura Rain; "snow" renders Snowfall. Existing ids remain compatible
+     * with app upgrades and widgets.
      */
     var backgroundStyle: String
         get() = prefs.getString(KEY_BG_STYLE, "shapes") ?: "shapes"

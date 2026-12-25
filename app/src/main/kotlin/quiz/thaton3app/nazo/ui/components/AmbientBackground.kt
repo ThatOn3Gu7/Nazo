@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
@@ -21,6 +22,8 @@ import kotlin.random.Random
 import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
+import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoSuccess
@@ -57,7 +60,7 @@ private data class ConstellationStar(
  * style's age rather than mutating particle state every frame; this keeps the
  * animation stable after a skipped frame and avoids per-frame allocations.
  */
-private data class SakuraPetal(
+internal data class SakuraPetal(
     val seed: Int,
     val spawnX: Float,
     val depth: Float,
@@ -78,6 +81,30 @@ private data class SakuraPetal(
     val widthScale: Float,
     val lengthScale: Float,
     val staticProgress: Float,
+    val impactAge: Float,
+    val settleDuration: Float,
+    val settleLayer: Int,
+    val restingHeading: Float,
+)
+
+/** Deterministic analytical snowflake; no mutable per-frame particle state. */
+internal data class Snowflake(
+    val seed: Int,
+    val spawnX: Float,
+    val depth: Float,
+    val fallSpeed: Float,
+    val entryDelay: Float,
+    val lifetime: Float,
+    val swayAmplitude: Float,
+    val swayRate: Float,
+    val swayPhase: Float,
+    val spinRate: Float,
+    val initialHeading: Float,
+    val shapeIndex: Int,
+    val sizeScale: Float,
+    val staticProgress: Float,
+    val settleDuration: Float,
+    val settleLayer: Int,
 )
 
 private data class GlowingOrb(
@@ -183,6 +210,53 @@ private fun sakuraPath(coordinates: FloatArray, shouldClose: Boolean): Path = Pa
     if (shouldClose) close()
 }
 
+private class SnowDrawCache {
+    val flakes = Array(SNOWFLAKE_GEOMETRIES.size) { geometryIndex ->
+        Path().apply {
+            val segments = SNOWFLAKE_GEOMETRIES[geometryIndex].segments
+            var index = 0
+            while (index < segments.size) {
+                moveTo(segments[index], segments[index + 1])
+                lineTo(segments[index + 2], segments[index + 3])
+                index += 4
+            }
+        }
+    }
+    val glowStroke = Stroke(width = 0.19f, cap = StrokeCap.Round)
+    val coreStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
+}
+
+/** Snow stays frosty on dark surfaces and switches to icy ink on light ones. */
+internal data class SnowPalette(
+    val bloom: Color,
+    val core: Color,
+    val baseAlpha: Float,
+    val depthAlpha: Float,
+    val bloomAlphaScale: Float,
+    val usesDarkInk: Boolean,
+)
+
+internal fun snowPaletteFor(surface: Color): SnowPalette =
+    if (surface.luminance() >= 0.45f) {
+        SnowPalette(
+            bloom = Color(0xFF76B4D7),
+            core = Color(0xFF2F6F95),
+            baseAlpha = 0.42f,
+            depthAlpha = 0.38f,
+            bloomAlphaScale = 0.42f,
+            usesDarkInk = true,
+        )
+    } else {
+        SnowPalette(
+            bloom = Color(0xFFB7DDFF),
+            core = Color(0xFFF4FAFF),
+            baseAlpha = 0.20f,
+            depthAlpha = 0.32f,
+            bloomAlphaScale = 0.24f,
+            usesDarkInk = false,
+        )
+    }
+
 // Slightly deeper than the first implementation: still soft behind content,
 // but saturated enough to remain recognisably pink in both light and dark UI.
 private val SAKURA_FRONT_COLORS = arrayOf(
@@ -216,6 +290,7 @@ private val SAKURA_VEIN_COLORS = arrayOf(
 private const val BLOOM_SHAPES_CYCLES = 1.8f / 30f
 private const val BLOOM_CONSTELLATION_CYCLES = 2.4f / 30f
 private const val BLOOM_SAKURA_CYCLES = 2.8f / 30f
+private const val BLOOM_SNOW_CYCLES = 2.6f / 30f
 private const val BLOOM_ORBS_CYCLES = 2.0f / 30f
 
 /** How long the outgoing style takes to fade away, in cycles. */
@@ -224,6 +299,7 @@ private const val FADE_OUT_CYCLES = 0.45f / 30f
 private fun bloomCyclesFor(style: String): Float = when (style) {
     "constellation" -> BLOOM_CONSTELLATION_CYCLES
     "rain" -> BLOOM_SAKURA_CYCLES // Keep the persisted id; only the artwork changed.
+    "snow" -> BLOOM_SNOW_CYCLES
     "orbs" -> BLOOM_ORBS_CYCLES
     else -> BLOOM_SHAPES_CYCLES
 }
@@ -281,7 +357,7 @@ private class BackgroundTransition {
 
 /**
  * Enhanced ambient background supporting multiple distinct visual variants
- * (Floating Shapes, Constellation Web, Sakura Rain, Glowing Orbs) plus an
+ * (Floating Shapes, Constellation Web, Sakura Rain, Snowfall, Glowing Orbs) plus an
  * optional interactive touch ripple / sparkle burst system.
  * `style = "none"` disables the effect entirely.
  *
@@ -293,7 +369,7 @@ private class BackgroundTransition {
 @Composable
 fun AmbientBackground(
     modifier: Modifier = Modifier,
-    style: String = "shapes", // "none" | "shapes" | "constellation" | "rain" | "orbs"
+    style: String = "shapes", // "none" | "shapes" | "constellation" | "rain" | "snow" | "orbs"
 ) {
     val trans = remember { BackgroundTransition() }
     // Whether the canvas + frame clock should exist at all. Starts true for a
@@ -318,9 +394,13 @@ fun AmbientBackground(
     val shapeParticles = remember { buildShapeParticles() }
     val constellationStars = remember { buildConstellationStars() }
     val sakuraPetals = remember { buildSakuraPetals() }
+    val snowflakes = remember { buildSnowflakes() }
     val glowingOrbs = remember { buildGlowingOrbs() }
     val shapeCache = remember { ParticleDrawCache() }
     val sakuraCache = remember { SakuraDrawCache() }
+    val snowCache = remember { SnowDrawCache() }
+    val ambientSurface = NazoBackground
+    val snowPalette = remember(ambientSurface) { snowPaletteFor(ambientSurface) }
 
     // Unbounded, monotonic animation clock (in "cycles": 1.0 = the old 30s
     // sweep, so every existing speed constant below keeps its exact pace).
@@ -372,9 +452,12 @@ fun AmbientBackground(
                     shapeParticles = shapeParticles,
                     constellationStars = constellationStars,
                     sakuraPetals = sakuraPetals,
+                    snowflakes = snowflakes,
                     glowingOrbs = glowingOrbs,
                     shapeCache = shapeCache,
                     sakuraCache = sakuraCache,
+                    snowCache = snowCache,
+                    snowPalette = snowPalette,
                 )
             }
             return@Canvas
@@ -399,9 +482,12 @@ fun AmbientBackground(
                     shapeParticles = shapeParticles,
                     constellationStars = constellationStars,
                     sakuraPetals = sakuraPetals,
+                    snowflakes = snowflakes,
                     glowingOrbs = glowingOrbs,
                     shapeCache = shapeCache,
                     sakuraCache = sakuraCache,
+                    snowCache = snowCache,
+                    snowPalette = snowPalette,
                 )
             }
         }
@@ -420,9 +506,12 @@ fun AmbientBackground(
                 shapeParticles = shapeParticles,
                 constellationStars = constellationStars,
                 sakuraPetals = sakuraPetals,
+                snowflakes = snowflakes,
                 glowingOrbs = glowingOrbs,
                 shapeCache = shapeCache,
                 sakuraCache = sakuraCache,
+                snowCache = snowCache,
+                snowPalette = snowPalette,
             )
         }
     }
@@ -444,15 +533,27 @@ private fun DrawScope.drawAmbientStyle(
     shapeParticles: List<ShapeParticle>,
     constellationStars: List<ConstellationStar>,
     sakuraPetals: List<SakuraPetal>,
+    snowflakes: List<Snowflake>,
     glowingOrbs: List<GlowingOrb>,
     shapeCache: ParticleDrawCache,
     sakuraCache: SakuraDrawCache,
+    snowCache: SnowDrawCache,
+    snowPalette: SnowPalette,
 ) {
     when (style) {
         "constellation" -> drawConstellationWeb(constellationStars, t, appear, master)
         "rain" -> drawSakuraRain(
             petals = sakuraPetals,
             cache = sakuraCache,
+            styleAgeSeconds = styleAgeSeconds,
+            appear = appear,
+            master = master,
+            staticFrame = staticFrame,
+        )
+        "snow" -> drawSnowfall(
+            snowflakes = snowflakes,
+            cache = snowCache,
+            palette = snowPalette,
             styleAgeSeconds = styleAgeSeconds,
             appear = appear,
             master = master,
@@ -571,6 +672,132 @@ private fun sakuraCycleJitter(seed: Int, cycle: Int): Float {
     return (bits and 0xFFFF) / 65_535f
 }
 
+internal fun sakuraImpactAge(
+    initialVelocity: Float,
+    terminalVelocity: Float,
+    dragTime: Float,
+    targetDistance: Float,
+    upperBound: Float,
+): Float {
+    var low = 0f
+    var high = upperBound.coerceAtLeast(0f)
+    repeat(24) {
+        val middle = (low + high) * 0.5f
+        if (sakuraFallDistance(middle, initialVelocity, terminalVelocity, dragTime) < targetDistance) {
+            low = middle
+        } else {
+            high = middle
+        }
+    }
+    return (low + high) * 0.5f
+}
+
+private fun sakuraXFraction(
+    petal: SakuraPetal,
+    age: Float,
+    cycleStart: Float,
+    cycle: Int,
+): Float {
+    val flutterAngle = age * petal.flutterRate * (2f * PI.toFloat()) + petal.flutterPhase
+    val wind = (sakuraWindDisplacement(cycleStart + age) - sakuraWindDisplacement(cycleStart)) *
+        (0.70f + petal.depth * 0.55f)
+    val meander = petal.meanderAmplitude * (
+        sin(age * petal.meanderRate + petal.meanderPhase) - sin(petal.meanderPhase)
+    )
+    val flutterDrift = 0.008f * (
+        sin(flutterAngle * 0.52f + petal.meanderPhase) -
+            sin(petal.flutterPhase * 0.52f + petal.meanderPhase)
+    )
+    val spawnJitter = (sakuraCycleJitter(petal.seed, cycle) - 0.5f) * 0.16f
+    return petal.spawnX + spawnJitter + wind + meander + flutterDrift
+}
+
+private fun DrawScope.drawSakuraArtwork(
+    petal: SakuraPetal,
+    cache: SakuraDrawCache,
+    x: Float,
+    y: Float,
+    heading: Float,
+    edgeScale: Float,
+    scale: Float,
+    alpha: Float,
+    face: Float,
+    unit: Float,
+    lengthCompression: Float = 1f,
+) {
+    if (alpha <= 0.001f) return
+    val canvas = drawContext.canvas
+    val petalSize = unit * (0.014f + petal.depth * 0.020f)
+    val palette = petal.paletteIndex % SAKURA_FRONT_COLORS.size
+    val silhouette = cache.petals[petal.shapeIndex % cache.petals.size]
+
+    canvas.save()
+    canvas.translate(x, y)
+    canvas.rotate(heading)
+    canvas.scale(
+        petalSize * edgeScale * scale * petal.widthScale,
+        petalSize * scale * petal.lengthScale * lengthCompression,
+    )
+    drawPath(
+        path = silhouette,
+        color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.62f),
+    )
+    canvas.scale(0.93f, 0.93f)
+    drawPath(
+        path = silhouette,
+        color = SAKURA_FRONT_COLORS[palette].copy(alpha = alpha),
+    )
+    if (face > 0.30f) {
+        drawPath(
+            path = cache.highlight,
+            color = Color.White.copy(alpha = alpha * 0.46f * face),
+            style = cache.highlightStroke,
+        )
+        drawPath(
+            path = cache.vein,
+            color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.82f),
+            style = cache.veinStroke,
+        )
+    }
+    canvas.restore()
+}
+
+private fun DrawScope.drawSettledSakura(
+    petal: SakuraPetal,
+    cache: SakuraDrawCache,
+    cycle: Int,
+    cycleStart: Float,
+    settleAge: Float,
+    globalEntrance: Float,
+    master: Float,
+    unit: Float,
+) {
+    if (settleAge < 0f || settleAge >= petal.settleDuration) return
+    val landingX = sakuraXFraction(petal, petal.impactAge, cycleStart, cycle)
+    if (landingX < -0.04f || landingX > 1.04f) return
+
+    val progress = (settleAge / petal.settleDuration).coerceIn(0f, 1f)
+    val remaining = 1f - progress
+    val bounce = abs(sin(settleAge * 4.8f)) * exp(-settleAge * 2.2f) * 0.012f
+    val slideDirection = if ((petal.seed and 1) == 0) -1f else 1f
+    val slide = slideDirection * (1f - exp(-settleAge * 1.6f)) * 0.010f
+    val restingY = 0.988f - petal.settleLayer * 0.006f - bounce
+    val baseAlpha = 0.14f + petal.depth * 0.20f
+    drawSakuraArtwork(
+        petal = petal,
+        cache = cache,
+        x = (landingX + slide) * size.width,
+        y = restingY * size.height,
+        heading = petal.restingHeading + sin(settleAge * 3f) * exp(-settleAge * 2f) * 8f,
+        edgeScale = 0.72f,
+        scale = 0.90f,
+        alpha = baseAlpha * remaining * remaining * globalEntrance * master,
+        face = 0.82f,
+        unit = unit,
+        lengthCompression = 0.78f,
+    )
+}
+
 private fun DrawScope.drawSakuraRain(
     petals: List<SakuraPetal>,
     cache: SakuraDrawCache,
@@ -579,16 +806,12 @@ private fun DrawScope.drawSakuraRain(
     master: Float,
     staticFrame: Boolean,
 ) {
-    // --- SAKURA RAIN STYLE ---
-    // Every petal is born above the top edge. Drag settles it into a gentle
-    // terminal fall while a shared wind field, individual meander and fast
-    // edge-on flutter make the path curve naturally. There is deliberately no
-    // horizontal wrapping: a petal that blows out of frame stays out until its
-    // next off-screen respawn.
+    // Existing flight physics remain analytical and unchanged. At the lower
+    // edge, a bounded second rendering settles briefly, slides, and fades while
+    // the next flight can begin on schedule; no pile state is mutated per frame.
     val w = size.width
     val h = size.height
     val unit = if (w < h) w else h
-    val canvas = drawContext.canvas
     val globalEntrance = if (staticFrame) 1f else easeOutCubic((appear * 1.45f).coerceIn(0f, 1f))
 
     for (petal in petals) {
@@ -602,10 +825,48 @@ private fun DrawScope.drawSakuraRain(
         val cycle = if (staticFrame) 0 else floor(elapsed / petal.lifetime).toInt()
         val age = if (staticFrame) elapsed else elapsed - cycle * petal.lifetime
         val cycleStart = if (staticFrame) 0f else styleAgeSeconds - age
-        val birth = easeOutCubic((age / 0.72f).coerceIn(0f, 1f))
 
-        // Vertical speed follows drag toward a bounded terminal velocity. The
-        // small orientation-linked lift is strongest for distant, light petals.
+        if (staticFrame && (petal.seed and 3) == 0) {
+            drawSettledSakura(
+                petal = petal,
+                cache = cache,
+                cycle = 0,
+                cycleStart = 0f,
+                settleAge = petal.settleDuration * (0.18f + petal.staticProgress * 0.44f),
+                globalEntrance = 1f,
+                master = master,
+                unit = unit,
+            )
+            continue
+        }
+
+        if (!staticFrame) {
+            drawSettledSakura(
+                petal = petal,
+                cache = cache,
+                cycle = cycle,
+                cycleStart = cycleStart,
+                settleAge = age - petal.impactAge,
+                globalEntrance = globalEntrance,
+                master = master,
+                unit = unit,
+            )
+            if (cycle > 0) {
+                drawSettledSakura(
+                    petal = petal,
+                    cache = cache,
+                    cycle = cycle - 1,
+                    cycleStart = cycleStart - petal.lifetime,
+                    settleAge = age + petal.lifetime - petal.impactAge,
+                    globalEntrance = globalEntrance,
+                    master = master,
+                    unit = unit,
+                )
+            }
+        }
+
+        if (age >= petal.impactAge) continue
+        val birth = easeOutCubic((age / 0.72f).coerceIn(0f, 1f))
         val flutterAngle = age * petal.flutterRate * (2f * PI.toFloat()) + petal.flutterPhase
         val lift = (sin(flutterAngle) - sin(petal.flutterPhase)) *
             (0.008f + (1f - petal.depth) * 0.007f)
@@ -615,73 +876,165 @@ private fun DrawScope.drawSakuraRain(
             terminalVelocity = petal.terminalVelocity,
             dragTime = petal.dragTime,
         ) + lift
+        val xFraction = sakuraXFraction(petal, age, cycleStart, cycle)
 
-        // Wind is correlated across the field, while each petal has a slower
-        // pendulum-like meander and a tiny high-frequency flutter correction.
-        val wind = (sakuraWindDisplacement(if (staticFrame) age else styleAgeSeconds) -
-            sakuraWindDisplacement(cycleStart)) * (0.70f + petal.depth * 0.55f)
-        val meander = petal.meanderAmplitude * (
-            sin(age * petal.meanderRate + petal.meanderPhase) - sin(petal.meanderPhase)
-        )
-        val flutterDrift = 0.008f * (
-            sin(flutterAngle * 0.52f + petal.meanderPhase) -
-                sin(petal.flutterPhase * 0.52f + petal.meanderPhase)
-        )
-        val spawnJitter = (sakuraCycleJitter(petal.seed, cycle) - 0.5f) * 0.16f
-        val xFraction = petal.spawnX + spawnJitter + wind + meander + flutterDrift
-
-        // Nothing teleports across an edge; out-of-view trajectories simply
-        // remain undrawn until their next natural spawn above the canvas.
-        if (xFraction < -0.14f || xFraction > 1.14f || yFraction > 1.13f) continue
+        // Nothing wraps across a side; off-screen paths remain out until the
+        // next natural release above the canvas.
+        if (xFraction < -0.14f || xFraction > 1.14f) continue
 
         val face = abs(cos(flutterAngle))
         val edgeScale = 0.16f + face * 0.84f
-        val petalSize = unit * (0.014f + petal.depth * 0.020f)
+        val birthScale = 0.48f + birth * 0.52f
         val exitScale = 0.78f + master * 0.22f
-        val scaleIn = 0.48f + birth * 0.52f
         val alpha = (0.16f + petal.depth * 0.23f) *
             (0.74f + face * 0.26f) * birth * globalEntrance * master
-        if (alpha <= 0.001f) continue
-
         val heading = petal.initialHeading + petal.angularVelocity * age +
             sin(age * petal.meanderRate + petal.meanderPhase) * 24f +
             sin(flutterAngle) * 7f
-        val palette = petal.paletteIndex % SAKURA_FRONT_COLORS.size
-        val silhouette = cache.petals[petal.shapeIndex % cache.petals.size]
+        drawSakuraArtwork(
+            petal = petal,
+            cache = cache,
+            x = xFraction * w,
+            y = yFraction * h,
+            heading = heading,
+            edgeScale = edgeScale,
+            scale = birthScale * exitScale,
+            alpha = alpha,
+            face = face,
+            unit = unit,
+        )
+    }
+}
 
-        canvas.save()
-        canvas.translate(xFraction * w, yFraction * h)
-        canvas.rotate(heading)
-        canvas.scale(
-            petalSize * edgeScale * scaleIn * exitScale * petal.widthScale,
-            petalSize * scaleIn * exitScale * petal.lengthScale,
-        )
+internal fun snowWindDisplacement(seconds: Float): Float =
+    seconds * 0.0035f +
+        sin(seconds * 0.24f + 0.8f) * 0.028f +
+        sin(seconds * 0.67f) * 0.010f
 
-        // A stronger berry-pink rim separates the petals from light surfaces
-        // without adding glow or increasing their footprint over content. The
-        // off-centre highlight and vein preserve the hand-painted anime feel.
-        drawPath(
-            path = silhouette,
-            color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.62f),
-        )
-        canvas.scale(0.93f, 0.93f)
-        drawPath(
-            path = silhouette,
-            color = SAKURA_FRONT_COLORS[palette].copy(alpha = alpha),
-        )
-        if (face > 0.30f) {
-            drawPath(
-                path = cache.highlight,
-                color = Color.White.copy(alpha = alpha * 0.46f * face),
-                style = cache.highlightStroke,
-            )
-            drawPath(
-                path = cache.vein,
-                color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.82f),
-                style = cache.veinStroke,
-            )
+private fun snowXFraction(
+    flake: Snowflake,
+    age: Float,
+    cycleStart: Float,
+    cycle: Int,
+): Float {
+    val wind = (snowWindDisplacement(cycleStart + age) - snowWindDisplacement(cycleStart)) *
+        (0.55f + flake.depth * 0.55f)
+    val sway = flake.swayAmplitude * (
+        sin(age * flake.swayRate + flake.swayPhase) - sin(flake.swayPhase)
+    )
+    val jitter = (sakuraCycleJitter(flake.seed, cycle) - 0.5f) * 0.12f
+    return flake.spawnX + jitter + wind + sway
+}
+
+private fun DrawScope.drawSnowflakeArtwork(
+    flake: Snowflake,
+    cache: SnowDrawCache,
+    palette: SnowPalette,
+    x: Float,
+    y: Float,
+    heading: Float,
+    scale: Float,
+    alpha: Float,
+    unit: Float,
+) {
+    if (alpha <= 0.001f) return
+    val path = cache.flakes[flake.shapeIndex % cache.flakes.size]
+    val radius = unit * (0.0065f + flake.depth * 0.0065f) * flake.sizeScale * scale
+    val canvas = drawContext.canvas
+    canvas.save()
+    canvas.translate(x, y)
+    canvas.rotate(heading)
+    canvas.scale(radius, radius)
+    drawPath(
+        path = path,
+        color = palette.bloom.copy(alpha = alpha * palette.bloomAlphaScale),
+        style = cache.glowStroke,
+    )
+    drawPath(
+        path = path,
+        color = palette.core.copy(alpha = alpha),
+        style = cache.coreStroke,
+    )
+    canvas.restore()
+}
+
+private fun DrawScope.drawSnowfall(
+    snowflakes: List<Snowflake>,
+    cache: SnowDrawCache,
+    palette: SnowPalette,
+    styleAgeSeconds: Float,
+    appear: Float,
+    master: Float,
+    staticFrame: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val unit = minOf(w, h)
+    val entrance = if (staticFrame) 1f else easeOutCubic((appear * 1.35f).coerceIn(0f, 1f))
+
+    for (index in snowflakes.indices) {
+        val flake = snowflakes[index]
+        val elapsed = if (staticFrame) {
+            flake.staticProgress * flake.lifetime
+        } else {
+            styleAgeSeconds - flake.entryDelay
         }
-        canvas.restore()
+        if (elapsed < 0f) continue
+
+        val cycle = if (staticFrame) 0 else floor(elapsed / flake.lifetime).toInt()
+        val age = if (staticFrame) elapsed else elapsed - cycle * flake.lifetime
+        val cycleStart = if (staticFrame) 0f else styleAgeSeconds - age
+        val alpha = (palette.baseAlpha + flake.depth * palette.depthAlpha) * entrance * master
+
+        val shouldShowStaticRest = staticFrame && index % 5 == 0
+        val settleAge = when {
+            shouldShowStaticRest -> flake.settleDuration * (0.16f + flake.staticProgress * 0.52f)
+            !staticFrame && cycle > 0 -> age
+            else -> -1f
+        }
+        if (settleAge >= 0f && settleAge < flake.settleDuration) {
+            val landingCycle = if (staticFrame) 0 else cycle - 1
+            val landingStart = if (staticFrame) 0f else cycleStart - flake.lifetime
+            val landingX = snowXFraction(flake, flake.lifetime, landingStart, landingCycle)
+            if (landingX >= -0.03f && landingX <= 1.03f) {
+                val progress = settleAge / flake.settleDuration
+                val remaining = 1f - progress
+                val bounce = abs(sin(settleAge * 5.4f)) * exp(-settleAge * 2.5f) * 0.008f
+                val slideDirection = if ((flake.seed and 1) == 0) -1f else 1f
+                val slide = slideDirection * (1f - exp(-settleAge * 1.8f)) * 0.006f
+                val landingHeading = flake.initialHeading + flake.spinRate * flake.lifetime
+                drawSnowflakeArtwork(
+                    flake = flake,
+                    cache = cache,
+                    palette = palette,
+                    x = (landingX + slide) * w,
+                    y = (0.990f - flake.settleLayer * 0.005f - bounce) * h,
+                    heading = landingHeading +
+                        sin(settleAge * 3.4f) * exp(-settleAge * 2.2f) * 7f,
+                    scale = 0.88f,
+                    alpha = alpha * remaining * remaining,
+                    unit = unit,
+                )
+            }
+        }
+
+        if (shouldShowStaticRest) continue
+        val birth = easeOutCubic((age / 0.65f).coerceIn(0f, 1f))
+        val yFraction = -0.07f + age * flake.fallSpeed +
+            sin(age * flake.swayRate * 0.63f + flake.swayPhase) * 0.006f
+        val xFraction = snowXFraction(flake, age, cycleStart, cycle)
+        if (xFraction < -0.08f || xFraction > 1.08f || yFraction > 1.02f) continue
+        drawSnowflakeArtwork(
+            flake = flake,
+            cache = cache,
+            palette = palette,
+            x = xFraction * w,
+            y = yFraction * h,
+            heading = flake.initialHeading + flake.spinRate * age,
+            scale = 0.55f + birth * 0.45f,
+            alpha = alpha * birth,
+            unit = unit,
+        )
     }
 }
 
@@ -823,7 +1176,7 @@ private fun buildConstellationStars(): List<ConstellationStar> {
 
 private const val SAKURA_STREAM_OVERLAP_SECONDS = 0.55f
 
-private fun buildSakuraPetals(): List<SakuraPetal> {
+internal fun buildSakuraPetals(): List<SakuraPetal> {
     val random = Random(4044)
     val unscheduled = List(28) { index ->
         val depth = 0.16f + random.nextFloat() * 0.84f
@@ -841,8 +1194,16 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
         } else {
             0.18f + index / 27f * 3.45f + random.nextFloat() * 0.20f
         }
+        val seed = random.nextInt()
+        val impactAge = sakuraImpactAge(
+            initialVelocity = initialVelocity,
+            terminalVelocity = terminalVelocity,
+            dragTime = dragTime,
+            targetDistance = 1.055f,
+            upperBound = lifetime,
+        )
         SakuraPetal(
-            seed = random.nextInt(),
+            seed = seed,
             spawnX = -0.10f + random.nextFloat() * 1.12f,
             depth = depth,
             initialVelocity = initialVelocity,
@@ -863,6 +1224,10 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
             widthScale = 0.88f + random.nextFloat() * 0.24f,
             lengthScale = 0.92f + random.nextFloat() * 0.18f,
             staticProgress = 0.08f + random.nextFloat() * 0.84f,
+            impactAge = impactAge,
+            settleDuration = 4.8f + ((seed ushr 8) and 0xFF) / 255f * 2.8f,
+            settleLayer = (seed ushr 18).and(0x3),
+            restingHeading = 62f + ((seed ushr 22) and 0xFF) / 255f * 56f,
         )
     }
 
@@ -887,6 +1252,51 @@ private fun buildSakuraPetals(): List<SakuraPetal> {
     }
 
     return scheduled.sortedBy { it.depth } // Painter's order: distant petals behind near ones.
+}
+
+private const val SNOW_STREAM_OVERLAP_SECONDS = 0.45f
+
+internal fun buildSnowflakes(): List<Snowflake> {
+    val random = Random(6066)
+    val unscheduled = List(34) { index ->
+        val depth = 0.14f + random.nextFloat() * 0.86f
+        val fallSpeed = 0.043f + depth * 0.041f
+        val lifetime = 1.07f / fallSpeed
+        val seed = random.nextInt()
+        Snowflake(
+            seed = seed,
+            spawnX = -0.06f + random.nextFloat() * 1.12f,
+            depth = depth,
+            fallSpeed = fallSpeed,
+            entryDelay = index / 33f,
+            lifetime = lifetime,
+            swayAmplitude = 0.014f + depth * 0.022f + random.nextFloat() * 0.020f,
+            swayRate = 0.38f + depth * 0.28f + random.nextFloat() * 0.42f,
+            swayPhase = random.nextFloat() * (2f * PI.toFloat()),
+            spinRate = (7f + depth * 15f + random.nextFloat() * 14f) *
+                (if (random.nextBoolean()) 1f else -1f),
+            initialHeading = random.nextFloat() * 360f,
+            shapeIndex = random.nextInt(SNOWFLAKE_GEOMETRIES.size),
+            sizeScale = 0.82f + random.nextFloat() * 0.38f,
+            staticProgress = 0.06f + random.nextFloat() * 0.88f,
+            settleDuration = 5.2f + ((seed ushr 7) and 0xFF) / 255f * 3.2f,
+            settleLayer = (seed ushr 17).and(0x3),
+        )
+    }
+
+    val emissionOrder = unscheduled.sortedBy { it.lifetime }
+    val streamWindow = (emissionOrder.first().lifetime - SNOW_STREAM_OVERLAP_SECONDS)
+        .coerceAtLeast(1f)
+    val lastIndex = emissionOrder.lastIndex
+    val scheduled = emissionOrder.mapIndexed { position, flake ->
+        val delay = when (position) {
+            0 -> 0f
+            lastIndex -> streamWindow
+            else -> position.toFloat() / lastIndex * streamWindow
+        }
+        flake.copy(entryDelay = delay)
+    }
+    return scheduled.sortedBy { it.depth }
 }
 
 private fun buildGlowingOrbs(): List<GlowingOrb> {

@@ -89,6 +89,7 @@ import kotlin.math.sin
 import quiz.thaton3app.nazo.AppIconOption
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
+import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
 import quiz.thaton3app.nazo.LauncherIconSwitcher
 import quiz.thaton3app.nazo.R
 import quiz.thaton3app.nazo.progression.LevelReward
@@ -109,7 +110,9 @@ import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.SnowPalette
 import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
+import quiz.thaton3app.nazo.ui.components.snowPaletteFor
 import quiz.thaton3app.nazo.ui.components.SPARKLE_METEORS
 import quiz.thaton3app.nazo.ui.components.SPARKLE_STYLES
 import quiz.thaton3app.nazo.ui.components.SPARKLE_TWINKLE
@@ -136,7 +139,8 @@ private val BACKGROUND_EFFECTS = listOf(
     BackgroundEffect("none", "None", "Clean, still backdrop — no moving particles"),
     BackgroundEffect("shapes", "Floating Shapes", "Drifting geometric particles"),
     BackgroundEffect("constellation", "Constellation Web", "Twinkling stars linked by glowing lines"),
-    BackgroundEffect("rain", "Sakura Rain", "Wind-swept cherry blossoms with natural flutter"),
+    BackgroundEffect("rain", "Sakura Rain", "Wind-swept petals that briefly gather below"),
+    BackgroundEffect("snow", "Snowfall", "Glowing snowflakes that drift, settle, and fade"),
     BackgroundEffect("orbs", "Glowing Orbs", "Soft wandering gradient orbs"),
 )
 
@@ -2517,6 +2521,8 @@ private fun EffectOptionCard(
         restingCorner = 18.dp,
         pressedCorner = 9.dp,
     )
+    val previewSurface = NazoSurfaceVariant
+    val snowPalette = remember(previewSurface) { snowPaletteFor(previewSurface) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2535,7 +2541,7 @@ private fun EffectOptionCard(
             ),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawEffectPreview(effect.id, time())
+            drawEffectPreview(effect.id, time(), snowPalette)
         }
         Row(
             modifier = Modifier
@@ -2825,13 +2831,27 @@ private fun previewSakuraPath(coordinates: FloatArray, shouldClose: Boolean): Pa
     if (shouldClose) close()
 }
 
+private val PREVIEW_SNOW_PATHS = Array(SNOWFLAKE_GEOMETRIES.size) { geometryIndex ->
+    Path().apply {
+        val segments = SNOWFLAKE_GEOMETRIES[geometryIndex].segments
+        var index = 0
+        while (index < segments.size) {
+            moveTo(segments[index], segments[index + 1])
+            lineTo(segments[index + 2], segments[index + 3])
+            index += 4
+        }
+    }
+}
+private val PREVIEW_SNOW_GLOW_STROKE = Stroke(width = 0.19f, cap = StrokeCap.Round)
+private val PREVIEW_SNOW_CORE_STROKE = Stroke(width = 0.075f, cap = StrokeCap.Round)
+
 /**
  * Miniature, sped-up renditions of each ambient style, scaled to the card and
  * drawn at slightly higher alpha than the real backgrounds so they read at
  * preview size. `t` is the sheet's unbounded clock (1.0 = 30s), so — like the
  * real AmbientBackground — every preview is a seamless endless loop.
  */
-private fun DrawScope.drawEffectPreview(style: String, t: Float) {
+private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: SnowPalette) {
     val w = size.width
     val h = size.height
     val canvas = drawContext.canvas
@@ -2957,6 +2977,79 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float) {
                         style = PREVIEW_SAKURA_VEIN_STROKE,
                     )
                 }
+                canvas.restore()
+            }
+
+            // A few bounded landing echoes make the new settle-and-fade phase
+            // visible without replacing the continuous falling stream.
+            repeat(4) { i ->
+                val settleAge = (seconds + i * 1.35f) % 6.2f
+                val remaining = 1f - settleAge / 6.2f
+                val petalSize = h * (0.052f + i * 0.006f)
+                val silhouette = PREVIEW_SAKURA_PATHS[(i + 1) % PREVIEW_SAKURA_PATHS.size]
+                canvas.save()
+                canvas.translate(
+                    (0.16f + i * 0.22f + sin(settleAge * 1.2f + i) * 0.006f) * w,
+                    (0.965f - (i % 2) * 0.025f) * h,
+                )
+                canvas.rotate(62f + i * 17f)
+                canvas.scale(petalSize * 0.72f, petalSize * 0.72f)
+                drawPath(
+                    path = silhouette,
+                    color = Color(0xFFC83F6D).copy(alpha = 0.32f * remaining * remaining),
+                )
+                canvas.scale(0.91f, 0.91f)
+                drawPath(
+                    path = silhouette,
+                    color = Color(0xFFFF9FBA).copy(alpha = 0.62f * remaining * remaining),
+                )
+                canvas.restore()
+            }
+        }
+
+        "snow" -> {
+            val seconds = t * 30f
+            repeat(18) { i ->
+                val depth = 0.22f + (i % 6) * 0.13f
+                val speed = 0.20f + depth * 0.20f
+                val phase = (seconds * speed + i * 0.173f) % 1.12f
+                val x = (
+                    0.04f + (i * 0.137f % 0.92f) +
+                        sin(seconds * (0.65f + depth * 0.35f) + i) * (0.018f + depth * 0.014f)
+                ) * w
+                val y = (phase - 0.08f) * h
+                val radius = h * (0.030f + depth * 0.026f)
+                val path = PREVIEW_SNOW_PATHS[i % PREVIEW_SNOW_PATHS.size]
+                canvas.save()
+                canvas.translate(x, y)
+                canvas.rotate(i * 37f + seconds * (12f + depth * 18f))
+                canvas.scale(radius, radius)
+                drawPath(
+                    path = path,
+                    color = snowPalette.bloom.copy(alpha = 0.18f + depth * 0.10f),
+                    style = PREVIEW_SNOW_GLOW_STROKE,
+                )
+                drawPath(
+                    path = path,
+                    color = snowPalette.core.copy(alpha = 0.55f + depth * 0.28f),
+                    style = PREVIEW_SNOW_CORE_STROKE,
+                )
+                canvas.restore()
+            }
+            repeat(5) { i ->
+                val settleAge = (seconds + i * 1.1f) % 6.8f
+                val remaining = 1f - settleAge / 6.8f
+                val radius = h * (0.034f + (i % 3) * 0.008f)
+                val path = PREVIEW_SNOW_PATHS[(i + 1) % PREVIEW_SNOW_PATHS.size]
+                canvas.save()
+                canvas.translate((0.12f + i * 0.19f) * w, (0.97f - (i % 2) * 0.02f) * h)
+                canvas.rotate(i * 29f)
+                canvas.scale(radius, radius)
+                drawPath(
+                    path = path,
+                    color = snowPalette.core.copy(alpha = 0.62f * remaining * remaining),
+                    style = PREVIEW_SNOW_CORE_STROKE,
+                )
                 canvas.restore()
             }
         }

@@ -32,6 +32,23 @@ class SakuraRainTest {
     }
 
     @Test
+    fun impactSolverFindsTheBottomWithoutChangingFlightPhysics() {
+        val initial = 0.018f
+        val terminal = 0.072f
+        val dragTime = 1.2f
+        val age = sakuraImpactAge(
+            initialVelocity = initial,
+            terminalVelocity = terminal,
+            dragTime = dragTime,
+            targetDistance = 1.055f,
+            upperBound = 30f,
+        )
+
+        assertEquals(1.055f, sakuraFallDistance(age, initial, terminal, dragTime), 0.0001f)
+        assertTrue(age in 10f..20f)
+    }
+
+    @Test
     fun sharedWindContainsGustsRatherThanAConstantSidewaysLine() {
         val displacements = (0..24).map { sakuraWindDisplacement(it * 0.5f) }
         val halfSecondSteps = displacements.zipWithNext { before, after -> after - before }
@@ -144,6 +161,44 @@ class SakuraRainTest {
         assertTrue(ambient.contains("SAKURA_VEIN_COORDINATES"))
         assertTrue(appearance.contains("SAKURA_VEIN_COORDINATES"))
         assertTrue(widget.contains("SAKURA_VEIN_COORDINATES"))
+    }
+
+    @Test
+    fun deterministicPetalLifecycleReachesImpactBeforeItsBoundedRest() {
+        val first = buildSakuraPetals()
+        val second = buildSakuraPetals()
+
+        assertEquals(first, second)
+        assertEquals(28, first.size)
+        assertTrue(first.all { it.impactAge in 0f..it.lifetime })
+        assertTrue(first.all { it.settleDuration >= 4.8f && it.settleDuration <= 7.61f })
+        assertTrue(first.all { it.settleLayer in 0..3 })
+        assertTrue(first.all { it.restingHeading in 62f..118f })
+        assertEquals(0f, first.minOf { it.entryDelay }, 0f)
+        assertTrue(first.maxOf { it.entryDelay } < first.minOf { it.lifetime })
+    }
+
+    @Test
+    fun landedPetalsSettleAndFadeWithoutDelayingTheNextFlight() {
+        val ambient = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/AmbientBackground.kt",
+        ).readText()
+        val appearance = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/ui/screens/AppearanceScreen.kt",
+        ).readText()
+        val widget = File(
+            repoRoot,
+            "app/src/main/kotlin/quiz/thaton3app/nazo/widget/WidgetAmbient.kt",
+        ).readText()
+
+        assertTrue(ambient.contains("drawSettledSakura("))
+        assertTrue(ambient.contains("settleAge = age - petal.impactAge"))
+        assertTrue(ambient.contains("settleAge = age + petal.lifetime - petal.impactAge"))
+        assertTrue(ambient.contains("remaining * remaining * globalEntrance * master"))
+        assertTrue(appearance.contains("bounded landing echoes"))
+        assertTrue(widget.contains("val settled = index < (n / 5).coerceAtLeast(2)"))
     }
 
     @Test

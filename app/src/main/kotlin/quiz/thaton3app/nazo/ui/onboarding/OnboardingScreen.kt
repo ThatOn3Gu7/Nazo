@@ -987,6 +987,7 @@ private fun SetupSlide(
                                 "shapes" to "Shapes",
                                 "constellation" to "Constellation",
                                 "rain" to "Sakura Rain",
+                                "snow" to "Snowfall",
                                 "orbs" to "Glowing Orbs",
                             ).chunked(2).forEach { rowItems ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
