@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -23,6 +24,7 @@ import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ambient.nearbySakuraGlow
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
@@ -123,6 +125,7 @@ private class ParticleDrawCache {
 
     val paths = arrayOfNulls<Path>(ParticleShape.values().size)
     var stroke: Stroke = Stroke()
+    var glowStroke: Stroke = Stroke()
     var circleRadius = 0f
 
     fun ensure(minDimension: Float, particleSize: Float) {
@@ -130,10 +133,10 @@ private class ParticleDrawCache {
         builtForMinDimension = minDimension
 
         val r = particleSize * minDimension
-        stroke = Stroke(
-            width = (r * 0.08f).coerceAtLeast(3f),
-            pathEffect = PathEffect.cornerPathEffect(r * 0.35f),
-        )
+        val coreWidth = (r * 0.08f).coerceAtLeast(3f)
+        val roundedCorners = PathEffect.cornerPathEffect(r * 0.35f)
+        stroke = Stroke(width = coreWidth, pathEffect = roundedCorners)
+        glowStroke = Stroke(width = coreWidth * 2.6f, pathEffect = roundedCorners)
         circleRadius = r * 0.9f
 
         paths[ParticleShape.SQUARE.ordinal] = Path().apply {
@@ -188,6 +191,8 @@ private class SakuraDrawCache {
     }
     val highlight = sakuraPath(SAKURA_HIGHLIGHT_COORDINATES, shouldClose = false)
     val vein = sakuraPath(SAKURA_VEIN_COORDINATES, shouldClose = false)
+    val outerGlowStroke = Stroke(width = 0.30f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val innerGlowStroke = Stroke(width = 0.16f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     val highlightStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
     val veinStroke = Stroke(width = 0.045f, cap = StrokeCap.Round)
 }
@@ -222,6 +227,7 @@ private class SnowDrawCache {
             }
         }
     }
+    val outerGlowStroke = Stroke(width = 0.32f, cap = StrokeCap.Round)
     val glowStroke = Stroke(width = 0.19f, cap = StrokeCap.Round)
     val coreStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
 }
@@ -724,6 +730,7 @@ private fun DrawScope.drawSakuraArtwork(
     face: Float,
     unit: Float,
     lengthCompression: Float = 1f,
+    glowStrength: Float = 1f,
 ) {
     if (alpha <= 0.001f) return
     val canvas = drawContext.canvas
@@ -738,6 +745,19 @@ private fun DrawScope.drawSakuraArtwork(
         petalSize * edgeScale * scale * petal.widthScale,
         petalSize * scale * petal.lengthScale * lengthCompression,
     )
+    val proximity = nearbySakuraGlow(petal.depth) * glowStrength
+    if (proximity > 0.001f) {
+        drawPath(
+            path = silhouette,
+            color = SAKURA_FRONT_COLORS[palette].copy(alpha = alpha * proximity * 0.07f),
+            style = cache.outerGlowStroke,
+        )
+        drawPath(
+            path = silhouette,
+            color = SAKURA_FRONT_COLORS[palette].copy(alpha = alpha * proximity * 0.11f),
+            style = cache.innerGlowStroke,
+        )
+    }
     drawPath(
         path = silhouette,
         color = SAKURA_VEIN_COLORS[palette].copy(alpha = alpha * 0.62f),
@@ -795,6 +815,7 @@ private fun DrawScope.drawSettledSakura(
         face = 0.82f,
         unit = unit,
         lengthCompression = 0.78f,
+        glowStrength = 0f,
     )
 }
 
@@ -947,6 +968,11 @@ private fun DrawScope.drawSnowflakeArtwork(
     canvas.scale(radius, radius)
     drawPath(
         path = path,
+        color = palette.bloom.copy(alpha = alpha * palette.bloomAlphaScale * 0.34f),
+        style = cache.outerGlowStroke,
+    )
+    drawPath(
+        path = path,
         color = palette.bloom.copy(alpha = alpha * palette.bloomAlphaScale),
         style = cache.glowStroke,
     )
@@ -1063,12 +1089,17 @@ private fun DrawScope.drawGlowingOrbsStyle(
         val cx = (orb.baseX + driftX).coerceIn(0.1f, 0.9f) * w
         val cy = (orb.baseY + driftY).coerceIn(0.1f, 0.9f) * h
         drawCircle(
-            color = orb.color.copy(alpha = 0.12f * fadeIn * master),
-            radius = orb.radius * 2f * scale,
+            color = orb.color.copy(alpha = 0.035f * fadeIn * master),
+            radius = orb.radius * 2.70f * scale,
             center = Offset(cx, cy),
         )
         drawCircle(
-            color = orb.color.copy(alpha = 0.25f * fadeIn * master),
+            color = orb.color.copy(alpha = 0.080f * fadeIn * master),
+            radius = orb.radius * 1.75f * scale,
+            center = Offset(cx, cy),
+        )
+        drawCircle(
+            color = orb.color.copy(alpha = 0.20f * fadeIn * master),
             radius = orb.radius * scale,
             center = Offset(cx, cy),
         )
@@ -1114,8 +1145,15 @@ private fun DrawScope.drawFloatingShapes(
             ParticleShape.HEXAGON -> Color(0xFF9C6ADE)
             ParticleShape.DIAMOND -> Color(0xFF26A69A)
         }.copy(alpha = p.baseAlpha * fadeIn * master)
+        val glowColor = color.copy(alpha = color.alpha * 0.30f)
 
         if (p.shape == ParticleShape.CIRCLE) {
+            drawCircle(
+                color = glowColor,
+                radius = cache.circleRadius * scale,
+                center = Offset(cx, cy),
+                style = cache.glowStroke,
+            )
             drawCircle(
                 color = color,
                 radius = cache.circleRadius * scale,
@@ -1128,6 +1166,7 @@ private fun DrawScope.drawFloatingShapes(
             canvas.translate(cx, cy)
             canvas.rotate(t * p.rotSpeed * 360f + twist)
             if (scale != 1f) canvas.scale(scale, scale)
+            drawPath(path = path, color = glowColor, style = cache.glowStroke)
             drawPath(path = path, color = color, style = cache.stroke)
             canvas.restore()
         }
