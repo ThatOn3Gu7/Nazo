@@ -1,5 +1,6 @@
 package quiz.thaton3app.nazo.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,12 +39,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
 import quiz.thaton3app.nazo.ui.components.SafeRemoteImage
 import quiz.thaton3app.nazo.ui.components.rememberHapticBack
 import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
@@ -85,6 +97,63 @@ internal val LEAD_DEVELOPER_PROJECTS = listOf(
             "YAMLs, auto-scoring, downloading, and installing APKs.",
     ),
 )
+
+internal data class LeadDeveloperGarlandBauble(
+    val xFraction: Float,
+    val dropFraction: Float,
+    val radiusFraction: Float,
+    val gold: Boolean,
+)
+
+/** Fixed, symmetric ornaments keep the developer-card decoration calm and repeatable. */
+internal val LEAD_DEVELOPER_GARLAND_BAUBLES = listOf(
+    LeadDeveloperGarlandBauble(0.12f, 0.17f, 0.054f, gold = false),
+    LeadDeveloperGarlandBauble(0.27f, 0.24f, 0.044f, gold = true),
+    LeadDeveloperGarlandBauble(0.73f, 0.24f, 0.044f, gold = false),
+    LeadDeveloperGarlandBauble(0.88f, 0.17f, 0.054f, gold = true),
+)
+
+/** Shallow double-swag centreline, normalized to the decoration's height. */
+internal fun leadDeveloperGarlandY(xFraction: Float): Float {
+    val x = xFraction.coerceIn(0f, 1f)
+    return 0.10f + sin(x * PI.toFloat()) * 0.17f + sin(x * 2f * PI.toFloat()) * 0.018f
+}
+
+internal data class LeadDeveloperGarlandPalette(
+    val pineShadow: Color,
+    val pine: Color,
+    val pineHighlight: Color,
+    val berry: Color,
+    val gold: Color,
+    val goldShadow: Color,
+    val shine: Color,
+    val usesDarkInk: Boolean,
+)
+
+internal fun leadDeveloperGarlandPaletteFor(surface: Color): LeadDeveloperGarlandPalette =
+    if (surface.luminance() >= 0.45f) {
+        LeadDeveloperGarlandPalette(
+            pineShadow = Color(0xFF123D29),
+            pine = Color(0xFF286044),
+            pineHighlight = Color(0xFF4B7E5F),
+            berry = Color(0xFFA52E42),
+            gold = Color(0xFFA56D00),
+            goldShadow = Color(0xFF6F4B00),
+            shine = Color(0xFFFFF1C2),
+            usesDarkInk = true,
+        )
+    } else {
+        LeadDeveloperGarlandPalette(
+            pineShadow = Color(0xFF173824),
+            pine = Color(0xFF4F9362),
+            pineHighlight = Color(0xFF83BB8D),
+            berry = Color(0xFFEF6575),
+            gold = Color(0xFFF4C95D),
+            goldShadow = Color(0xFFA97818),
+            shine = Color(0xFFFFF4CD),
+            usesDarkInk = false,
+        )
+    }
 
 /**
  * Credits: the lead developer, then everyone else who contributed, then the
@@ -198,114 +267,378 @@ fun CreditsScreen(
 /** Avatar, name, bio and link tiles — the reference's "Lead developer" block. */
 @Composable
 private fun LeadDeveloperCard(onOpenUrl: (String) -> Unit) {
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(NazoSurface)
-            .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
-            .padding(vertical = 24.dp, horizontal = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .border(1.dp, NazoTextSecondary.copy(alpha = 0.08f), RoundedCornerShape(24.dp)),
     ) {
-        // The live GitHub avatar, so changing the picture on GitHub changes it
-        // here with no release. Falls back to the monogram while loading or if
-        // the device is offline.
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .clip(CircleShape)
-                .background(NazoPrimary.copy(alpha = 0.15f))
-                .border(2.dp, NazoPrimary.copy(alpha = 0.55f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            SafeRemoteImage(
-                url = GITHUB_AVATAR_OWNER,
-                contentDescription = "ThatOn3Gu7's GitHub profile picture",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-                placeholder = { AvatarMonogram() },
-                errorContent = { AvatarMonogram() },
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = "ThatOn3Gu7",
-            style = MaterialTheme.typography.titleLarge,
-            color = NazoPrimary,
-            fontWeight = FontWeight.ExtraBold,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Sahil R. — learns by building, lives in the terminal.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NazoTextSecondary,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(Modifier.height(18.dp))
-
-        // Link tiles.
-        Row(
+        LeadDeveloperHolidayGarland(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(NazoPrimary.copy(alpha = 0.12f)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DevLinkTile(
-                icon = Icons.Filled.MailOutline,
-                label = "E-mail",
-                modifier = Modifier.weight(1f),
-            ) { onOpenUrl("mailto:socialzoneop@gmail.com") }
-            TileDivider()
-            DevLinkTile(
-                icon = Icons.Filled.Code,
-                label = "GitHub",
-                modifier = Modifier.weight(1f),
-            ) { onOpenUrl("https://github.com/ThatOn3Gu7") }
-            TileDivider()
-            DevLinkTile(
-                icon = Icons.Filled.PhotoCamera,
-                label = "Instagram",
-                modifier = Modifier.weight(1f),
-            ) { onOpenUrl("https://instagram.com/thaton3gu7") }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        // The story, kept from the old dialog — it is good copy, it just did not
-        // belong in a popup.
-        Text(
-            text = "Nazo started as a learning project: I wanted to learn how to code, and " +
-                "an anime quiz app felt like the perfect first one — simple to start, but " +
-                "with enough real pieces to actually learn from.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NazoTextSecondary,
-            lineHeight = 21.sp,
+                .height(72.dp)
+                .align(Alignment.TopCenter),
         )
-
-        Spacer(Modifier.height(14.dp))
-
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, top = 62.dp, end = 18.dp, bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                text = "Other projects",
-                style = MaterialTheme.typography.labelMedium,
-                color = NazoPrimary,
-                fontWeight = FontWeight.Bold,
-            )
-            LEAD_DEVELOPER_PROJECTS.forEach { project ->
-                ProjectRow(
-                    title = project.title,
-                    detail = project.detail,
+            // The live GitHub avatar, so changing the picture on GitHub changes it
+            // here with no release. Falls back to the monogram while loading or if
+            // the device is offline.
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .background(NazoPrimary.copy(alpha = 0.15f))
+                    .border(2.dp, NazoPrimary.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                SafeRemoteImage(
+                    url = GITHUB_AVATAR_OWNER,
+                    contentDescription = "ThatOn3Gu7's GitHub profile picture",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                    placeholder = { AvatarMonogram() },
+                    errorContent = { AvatarMonogram() },
                 )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Text(
+                text = "ThatOn3Gu7",
+                style = MaterialTheme.typography.titleLarge,
+                color = NazoPrimary,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Sahil R. — learns by building, lives in the terminal.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextSecondary,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(Modifier.height(18.dp))
+
+            // Link tiles.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(NazoPrimary.copy(alpha = 0.12f)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DevLinkTile(
+                    icon = Icons.Filled.MailOutline,
+                    label = "E-mail",
+                    modifier = Modifier.weight(1f),
+                ) { onOpenUrl("mailto:socialzoneop@gmail.com") }
+                TileDivider()
+                DevLinkTile(
+                    icon = Icons.Filled.Code,
+                    label = "GitHub",
+                    modifier = Modifier.weight(1f),
+                ) { onOpenUrl("https://github.com/ThatOn3Gu7") }
+                TileDivider()
+                DevLinkTile(
+                    icon = Icons.Filled.PhotoCamera,
+                    label = "Instagram",
+                    modifier = Modifier.weight(1f),
+                ) { onOpenUrl("https://instagram.com/thaton3gu7") }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // The story, kept from the old dialog — it is good copy, it just did not
+            // belong in a popup.
+            Text(
+                text = "Nazo started as a learning project: I wanted to learn how to code, and " +
+                    "an anime quiz app felt like the perfect first one — simple to start, but " +
+                    "with enough real pieces to actually learn from.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = NazoTextSecondary,
+                lineHeight = 21.sp,
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Other projects",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = NazoPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                LEAD_DEVELOPER_PROJECTS.forEach { project ->
+                    ProjectRow(
+                        title = project.title,
+                        detail = project.detail,
+                    )
+                }
             }
         }
     }
+}
+
+/** Static festive trim scoped only to the top of the lead-developer card. */
+@Composable
+private fun LeadDeveloperHolidayGarland(modifier: Modifier = Modifier) {
+    val surface = NazoSurface
+    val palette = remember(surface) { leadDeveloperGarlandPaletteFor(surface) }
+    Canvas(modifier = modifier) {
+        drawLeadDeveloperHolidayGarland(palette)
+    }
+}
+
+private fun DrawScope.drawLeadDeveloperHolidayGarland(
+    palette: LeadDeveloperGarlandPalette,
+) {
+    val w = size.width
+    val h = size.height
+    if (w <= 0f || h <= 0f) return
+
+    val garland = Path()
+    repeat(33) { index ->
+        val fraction = index / 32f
+        val x = fraction * w
+        val y = leadDeveloperGarlandY(fraction) * h
+        if (index == 0) garland.moveTo(x, y) else garland.lineTo(x, y)
+    }
+    drawPath(
+        path = garland,
+        color = palette.pineShadow.copy(alpha = 0.48f),
+        style = Stroke(
+            width = h * 0.18f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        ),
+    )
+    drawPath(
+        path = garland,
+        color = palette.pine.copy(alpha = 0.82f),
+        style = Stroke(
+            width = h * 0.075f,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        ),
+    )
+
+    repeat(31) { index ->
+        val fraction = (index + 1f) / 32f
+        val before = (fraction - 0.012f).coerceAtLeast(0f)
+        val after = (fraction + 0.012f).coerceAtMost(1f)
+        val center = Offset(fraction * w, leadDeveloperGarlandY(fraction) * h)
+        val tangentX = (after - before) * w
+        val tangentY = (leadDeveloperGarlandY(after) - leadDeveloperGarlandY(before)) * h
+        val magnitude = sqrt(tangentX * tangentX + tangentY * tangentY).coerceAtLeast(0.001f)
+        val unitX = tangentX / magnitude
+        val unitY = tangentY / magnitude
+        val perpendicularX = -unitY
+        val perpendicularY = unitX
+        val needle = h * (0.105f + (index % 3) * 0.012f)
+        val root = Offset(
+            center.x - unitX * needle * 0.30f,
+            center.y - unitY * needle * 0.30f,
+        )
+        drawLine(
+            color = palette.pine.copy(alpha = 0.76f),
+            start = root,
+            end = Offset(
+                center.x + perpendicularX * needle,
+                center.y + perpendicularY * needle,
+            ),
+            strokeWidth = (h * 0.026f).coerceAtLeast(1f),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = palette.pine.copy(alpha = 0.76f),
+            start = root,
+            end = Offset(
+                center.x - perpendicularX * needle,
+                center.y - perpendicularY * needle,
+            ),
+            strokeWidth = (h * 0.026f).coerceAtLeast(1f),
+            cap = StrokeCap.Round,
+        )
+        if (index % 2 == 0) {
+            drawLine(
+                color = palette.pineHighlight.copy(alpha = 0.52f),
+                start = center,
+                end = Offset(
+                    center.x + perpendicularX * needle * 0.64f,
+                    center.y + perpendicularY * needle * 0.64f,
+                ),
+                strokeWidth = (h * 0.014f).coerceAtLeast(1f),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+
+    intArrayOf(4, 10, 22, 28).forEachIndexed { cluster, index ->
+        val fraction = index / 32f
+        val center = Offset(fraction * w, leadDeveloperGarlandY(fraction) * h)
+        val radius = h * 0.026f
+        val direction = if (cluster % 2 == 0) 1f else -1f
+        drawCircle(
+            color = palette.berry.copy(alpha = 0.86f),
+            radius = radius,
+            center = Offset(center.x - radius * 0.8f, center.y + radius * direction),
+        )
+        drawCircle(
+            color = palette.berry.copy(alpha = 0.78f),
+            radius = radius * 0.88f,
+            center = Offset(center.x + radius * 0.9f, center.y + radius * 0.3f),
+        )
+    }
+
+    LEAD_DEVELOPER_GARLAND_BAUBLES.forEach { bauble ->
+        val x = bauble.xFraction * w
+        val garlandY = leadDeveloperGarlandY(bauble.xFraction) * h
+        val y = garlandY + bauble.dropFraction * h
+        val radius = bauble.radiusFraction * h
+        val color = if (bauble.gold) palette.gold else palette.berry
+        drawLine(
+            color = palette.goldShadow.copy(alpha = 0.64f),
+            start = Offset(x, garlandY),
+            end = Offset(x, y - radius),
+            strokeWidth = (h * 0.014f).coerceAtLeast(1f),
+            cap = StrokeCap.Round,
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.12f),
+            radius = radius * 1.55f,
+            center = Offset(x, y),
+        )
+        drawCircle(
+            color = color.copy(alpha = 0.90f),
+            radius = radius,
+            center = Offset(x, y),
+        )
+        drawCircle(
+            color = palette.shine.copy(alpha = 0.60f),
+            radius = radius * 0.22f,
+            center = Offset(x - radius * 0.30f, y - radius * 0.30f),
+        )
+    }
+
+    val bowY = leadDeveloperGarlandY(0.5f) * h - h * 0.018f
+    val bowX = w * 0.5f
+    val bowWidth = h * 0.14f
+    val leftLoop = Path().apply {
+        moveTo(bowX, bowY)
+        cubicTo(
+            bowX - bowWidth * 0.62f,
+            bowY - bowWidth * 0.52f,
+            bowX - bowWidth * 1.14f,
+            bowY - bowWidth * 0.10f,
+            bowX - bowWidth * 0.42f,
+            bowY + bowWidth * 0.34f,
+        )
+        close()
+    }
+    val rightLoop = Path().apply {
+        moveTo(bowX, bowY)
+        cubicTo(
+            bowX + bowWidth * 0.62f,
+            bowY - bowWidth * 0.52f,
+            bowX + bowWidth * 1.14f,
+            bowY - bowWidth * 0.10f,
+            bowX + bowWidth * 0.42f,
+            bowY + bowWidth * 0.34f,
+        )
+        close()
+    }
+    drawPath(leftLoop, palette.berry.copy(alpha = 0.94f))
+    drawPath(rightLoop, palette.berry.copy(alpha = 0.94f))
+    drawCircle(
+        color = palette.berry,
+        radius = bowWidth * 0.34f,
+        center = Offset(bowX, bowY),
+    )
+    drawCircle(
+        color = palette.shine.copy(alpha = 0.34f),
+        radius = bowWidth * 0.10f,
+        center = Offset(bowX - bowWidth * 0.08f, bowY - bowWidth * 0.08f),
+    )
+
+    val bellRadius = h * 0.070f
+    val bellTop = bowY + h * 0.075f
+    val leftBellX = bowX - bellRadius * 0.62f
+    val rightBellX = bowX + bellRadius * 0.62f
+    drawLine(
+        color = palette.goldShadow.copy(alpha = 0.74f),
+        start = Offset(bowX - bowWidth * 0.08f, bowY + bowWidth * 0.14f),
+        end = Offset(leftBellX, bellTop),
+        strokeWidth = (h * 0.016f).coerceAtLeast(1f),
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = palette.goldShadow.copy(alpha = 0.74f),
+        start = Offset(bowX + bowWidth * 0.08f, bowY + bowWidth * 0.14f),
+        end = Offset(rightBellX, bellTop),
+        strokeWidth = (h * 0.016f).coerceAtLeast(1f),
+        cap = StrokeCap.Round,
+    )
+    drawLeadDeveloperBell(leftBellX, bellTop, bellRadius, palette)
+    drawLeadDeveloperBell(rightBellX, bellTop + bellRadius * 0.16f, bellRadius, palette)
+}
+
+private fun DrawScope.drawLeadDeveloperBell(
+    centerX: Float,
+    top: Float,
+    radius: Float,
+    palette: LeadDeveloperGarlandPalette,
+) {
+    val bell = Path().apply {
+        moveTo(centerX, top)
+        cubicTo(
+            centerX - radius * 0.55f,
+            top + radius * 0.20f,
+            centerX - radius * 0.52f,
+            top + radius * 0.98f,
+            centerX - radius * 0.82f,
+            top + radius * 1.18f,
+        )
+        quadraticBezierTo(
+            centerX,
+            top + radius * 1.43f,
+            centerX + radius * 0.82f,
+            top + radius * 1.18f,
+        )
+        cubicTo(
+            centerX + radius * 0.52f,
+            top + radius * 0.98f,
+            centerX + radius * 0.55f,
+            top + radius * 0.20f,
+            centerX,
+            top,
+        )
+        close()
+    }
+    drawPath(bell, palette.gold.copy(alpha = 0.94f))
+    drawPath(
+        path = bell,
+        color = palette.goldShadow.copy(alpha = 0.70f),
+        style = Stroke(width = (radius * 0.13f).coerceAtLeast(1f), join = StrokeJoin.Round),
+    )
+    drawCircle(
+        color = palette.goldShadow.copy(alpha = 0.90f),
+        radius = radius * 0.19f,
+        center = Offset(centerX, top + radius * 1.42f),
+    )
+    drawCircle(
+        color = palette.shine.copy(alpha = 0.52f),
+        radius = radius * 0.11f,
+        center = Offset(centerX - radius * 0.18f, top + radius * 0.44f),
+    )
 }
 
 /** The 謎 monogram, used while an avatar loads or when it cannot be fetched. */
