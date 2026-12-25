@@ -76,7 +76,7 @@ class SnowfallTest {
     fun landingEchoesAreBoundedFadeOutAndDoNotMutateParticleState() {
         val ambient = source("app/src/main/kotlin/quiz/thaton3app/nazo/ui/components/AmbientBackground.kt")
 
-        assertTrue(ambient.contains("private data class Snowflake("))
+        assertTrue(ambient.contains("internal data class Snowflake("))
         assertTrue(ambient.contains("!staticFrame && cycle > 0 -> age"))
         assertTrue(ambient.contains("alpha = alpha * remaining * remaining"))
         assertFalse(ambient.contains("val settledCount = (n / 5).coerceAtLeast(2)"))
