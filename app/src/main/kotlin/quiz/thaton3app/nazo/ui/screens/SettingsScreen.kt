@@ -225,7 +225,7 @@ internal val settingsSearchCatalog: List<SettingsSearchEntry> = listOf(
     searchEntry(
         SettingsSearchIds.BackgroundEffects, SettingsSearchRoute.Appearance,
         "Background effects", "Ambient background", "Choose animated shapes, stars, Sakura petals, snowfall, or a still background.",
-        "particles", "ambient", "constellation", "sakura rain", "cherry blossom", "snow", "orbs",
+        "particles", "ambient", "constellation", "sakura rain", "cherry blossom", "snow", "orbs", "digital rain",
     ),
     searchEntry(
         SettingsSearchIds.VictoryConfetti, SettingsSearchRoute.Appearance,
