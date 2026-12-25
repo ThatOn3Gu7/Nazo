@@ -1,5 +1,7 @@
 package quiz.thaton3app.nazo.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import java.io.File
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -24,6 +26,19 @@ class SnowfallTest {
             assertEquals(0, geometry.segments.size % 4)
             assertTrue(geometry.segments.all { abs(it) <= 1.01f })
         }
+    }
+
+    @Test
+    fun paletteUsesIcyContrastOnLightSurfacesAndWhiteSnowOnDarkSurfaces() {
+        val light = snowPaletteFor(Color.White)
+        val dark = snowPaletteFor(Color(0xFF101A15))
+
+        assertTrue(light.usesDarkInk)
+        assertFalse(dark.usesDarkInk)
+        assertTrue(light.core.luminance() < 0.25f)
+        assertTrue(dark.core.luminance() > 0.85f)
+        assertTrue(light.baseAlpha > dark.baseAlpha)
+        assertTrue(light.depthAlpha >= dark.depthAlpha)
     }
 
     @Test
@@ -66,6 +81,8 @@ class SnowfallTest {
         assertTrue(ambient.contains("Array(SNOWFLAKE_GEOMETRIES.size)"))
         assertTrue(appearance.contains("BackgroundEffect(\"snow\", \"Snowfall\""))
         assertTrue(appearance.contains("PREVIEW_SNOW_PATHS = Array(SNOWFLAKE_GEOMETRIES.size)"))
+        assertTrue(appearance.contains("snowPaletteFor(previewSurface)"))
+        assertTrue(ambient.contains("snowPaletteFor(ambientSurface)"))
         assertTrue(onboarding.contains("\"snow\" to \"Snowfall\""))
         assertTrue(settings.contains("\"sakura rain\", \"cherry blossom\", \"snow\""))
         assertTrue(widget.contains("\"snow\" -> drawSnow("))

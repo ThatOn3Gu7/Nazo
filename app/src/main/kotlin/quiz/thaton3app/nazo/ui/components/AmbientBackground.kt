@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import kotlin.math.PI
@@ -22,6 +23,7 @@ import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoError
 import quiz.thaton3app.nazo.ui.theme.NazoPrimary
 import quiz.thaton3app.nazo.ui.theme.NazoSuccess
@@ -224,6 +226,37 @@ private class SnowDrawCache {
     val coreStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
 }
 
+/** Snow stays frosty on dark surfaces and switches to icy ink on light ones. */
+internal data class SnowPalette(
+    val bloom: Color,
+    val core: Color,
+    val baseAlpha: Float,
+    val depthAlpha: Float,
+    val bloomAlphaScale: Float,
+    val usesDarkInk: Boolean,
+)
+
+internal fun snowPaletteFor(surface: Color): SnowPalette =
+    if (surface.luminance() >= 0.45f) {
+        SnowPalette(
+            bloom = Color(0xFF76B4D7),
+            core = Color(0xFF2F6F95),
+            baseAlpha = 0.42f,
+            depthAlpha = 0.38f,
+            bloomAlphaScale = 0.42f,
+            usesDarkInk = true,
+        )
+    } else {
+        SnowPalette(
+            bloom = Color(0xFFB7DDFF),
+            core = Color(0xFFF4FAFF),
+            baseAlpha = 0.20f,
+            depthAlpha = 0.32f,
+            bloomAlphaScale = 0.24f,
+            usesDarkInk = false,
+        )
+    }
+
 // Slightly deeper than the first implementation: still soft behind content,
 // but saturated enough to remain recognisably pink in both light and dark UI.
 private val SAKURA_FRONT_COLORS = arrayOf(
@@ -366,6 +399,8 @@ fun AmbientBackground(
     val shapeCache = remember { ParticleDrawCache() }
     val sakuraCache = remember { SakuraDrawCache() }
     val snowCache = remember { SnowDrawCache() }
+    val ambientSurface = NazoBackground
+    val snowPalette = remember(ambientSurface) { snowPaletteFor(ambientSurface) }
 
     // Unbounded, monotonic animation clock (in "cycles": 1.0 = the old 30s
     // sweep, so every existing speed constant below keeps its exact pace).
@@ -422,6 +457,7 @@ fun AmbientBackground(
                     shapeCache = shapeCache,
                     sakuraCache = sakuraCache,
                     snowCache = snowCache,
+                    snowPalette = snowPalette,
                 )
             }
             return@Canvas
@@ -451,6 +487,7 @@ fun AmbientBackground(
                     shapeCache = shapeCache,
                     sakuraCache = sakuraCache,
                     snowCache = snowCache,
+                    snowPalette = snowPalette,
                 )
             }
         }
@@ -474,6 +511,7 @@ fun AmbientBackground(
                 shapeCache = shapeCache,
                 sakuraCache = sakuraCache,
                 snowCache = snowCache,
+                snowPalette = snowPalette,
             )
         }
     }
@@ -500,6 +538,7 @@ private fun DrawScope.drawAmbientStyle(
     shapeCache: ParticleDrawCache,
     sakuraCache: SakuraDrawCache,
     snowCache: SnowDrawCache,
+    snowPalette: SnowPalette,
 ) {
     when (style) {
         "constellation" -> drawConstellationWeb(constellationStars, t, appear, master)
@@ -514,6 +553,7 @@ private fun DrawScope.drawAmbientStyle(
         "snow" -> drawSnowfall(
             snowflakes = snowflakes,
             cache = snowCache,
+            palette = snowPalette,
             styleAgeSeconds = styleAgeSeconds,
             appear = appear,
             master = master,
@@ -889,6 +929,7 @@ private fun snowXFraction(
 private fun DrawScope.drawSnowflakeArtwork(
     flake: Snowflake,
     cache: SnowDrawCache,
+    palette: SnowPalette,
     x: Float,
     y: Float,
     heading: Float,
@@ -906,12 +947,12 @@ private fun DrawScope.drawSnowflakeArtwork(
     canvas.scale(radius, radius)
     drawPath(
         path = path,
-        color = Color(0xFFB7DDFF).copy(alpha = alpha * 0.24f),
+        color = palette.bloom.copy(alpha = alpha * palette.bloomAlphaScale),
         style = cache.glowStroke,
     )
     drawPath(
         path = path,
-        color = Color(0xFFF4FAFF).copy(alpha = alpha),
+        color = palette.core.copy(alpha = alpha),
         style = cache.coreStroke,
     )
     canvas.restore()
@@ -920,6 +961,7 @@ private fun DrawScope.drawSnowflakeArtwork(
 private fun DrawScope.drawSnowfall(
     snowflakes: List<Snowflake>,
     cache: SnowDrawCache,
+    palette: SnowPalette,
     styleAgeSeconds: Float,
     appear: Float,
     master: Float,
@@ -942,7 +984,7 @@ private fun DrawScope.drawSnowfall(
         val cycle = if (staticFrame) 0 else floor(elapsed / flake.lifetime).toInt()
         val age = if (staticFrame) elapsed else elapsed - cycle * flake.lifetime
         val cycleStart = if (staticFrame) 0f else styleAgeSeconds - age
-        val alpha = (0.20f + flake.depth * 0.32f) * entrance * master
+        val alpha = (palette.baseAlpha + flake.depth * palette.depthAlpha) * entrance * master
 
         val shouldShowStaticRest = staticFrame && index % 5 == 0
         val settleAge = when {
@@ -964,6 +1006,7 @@ private fun DrawScope.drawSnowfall(
                 drawSnowflakeArtwork(
                     flake = flake,
                     cache = cache,
+                    palette = palette,
                     x = (landingX + slide) * w,
                     y = (0.990f - flake.settleLayer * 0.005f - bounce) * h,
                     heading = landingHeading +
@@ -984,6 +1027,7 @@ private fun DrawScope.drawSnowfall(
         drawSnowflakeArtwork(
             flake = flake,
             cache = cache,
+            palette = palette,
             x = xFraction * w,
             y = yFraction * h,
             heading = flake.initialHeading + flake.spinRate * age,

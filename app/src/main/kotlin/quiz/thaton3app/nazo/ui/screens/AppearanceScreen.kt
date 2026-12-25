@@ -110,7 +110,9 @@ import quiz.thaton3app.nazo.ui.components.rememberNazoPillCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberNazoRoundedCornerMorphShape
 import quiz.thaton3app.nazo.ui.components.rememberSystemReduceMotion
 import quiz.thaton3app.nazo.ui.components.SettingsSpotlightRequest
+import quiz.thaton3app.nazo.ui.components.SnowPalette
 import quiz.thaton3app.nazo.ui.components.settingsSearchSpotlight
+import quiz.thaton3app.nazo.ui.components.snowPaletteFor
 import quiz.thaton3app.nazo.ui.components.SPARKLE_METEORS
 import quiz.thaton3app.nazo.ui.components.SPARKLE_STYLES
 import quiz.thaton3app.nazo.ui.components.SPARKLE_TWINKLE
@@ -2519,6 +2521,8 @@ private fun EffectOptionCard(
         restingCorner = 18.dp,
         pressedCorner = 9.dp,
     )
+    val previewSurface = NazoSurfaceVariant
+    val snowPalette = remember(previewSurface) { snowPaletteFor(previewSurface) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2537,7 +2541,7 @@ private fun EffectOptionCard(
             ),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawEffectPreview(effect.id, time())
+            drawEffectPreview(effect.id, time(), snowPalette)
         }
         Row(
             modifier = Modifier
@@ -2847,7 +2851,7 @@ private val PREVIEW_SNOW_CORE_STROKE = Stroke(width = 0.075f, cap = StrokeCap.Ro
  * preview size. `t` is the sheet's unbounded clock (1.0 = 30s), so — like the
  * real AmbientBackground — every preview is a seamless endless loop.
  */
-private fun DrawScope.drawEffectPreview(style: String, t: Float) {
+private fun DrawScope.drawEffectPreview(style: String, t: Float, snowPalette: SnowPalette) {
     val w = size.width
     val h = size.height
     val canvas = drawContext.canvas
@@ -3022,12 +3026,12 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float) {
                 canvas.scale(radius, radius)
                 drawPath(
                     path = path,
-                    color = Color(0xFFB7DDFF).copy(alpha = 0.18f + depth * 0.10f),
+                    color = snowPalette.bloom.copy(alpha = 0.18f + depth * 0.10f),
                     style = PREVIEW_SNOW_GLOW_STROKE,
                 )
                 drawPath(
                     path = path,
-                    color = Color(0xFFF4FAFF).copy(alpha = 0.55f + depth * 0.28f),
+                    color = snowPalette.core.copy(alpha = 0.55f + depth * 0.28f),
                     style = PREVIEW_SNOW_CORE_STROKE,
                 )
                 canvas.restore()
@@ -3043,7 +3047,7 @@ private fun DrawScope.drawEffectPreview(style: String, t: Float) {
                 canvas.scale(radius, radius)
                 drawPath(
                     path = path,
-                    color = Color(0xFFF4FAFF).copy(alpha = 0.62f * remaining * remaining),
+                    color = snowPalette.core.copy(alpha = 0.62f * remaining * remaining),
                     style = PREVIEW_SNOW_CORE_STROKE,
                 )
                 canvas.restore()
