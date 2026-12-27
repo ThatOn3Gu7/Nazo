@@ -22,7 +22,9 @@ import kotlin.math.sin
 import kotlin.random.Random
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_CLOUDS
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BRANCHES
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BRANCHES
 import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
@@ -247,7 +249,10 @@ private class DistantStormDrawCache {
 
     val leftBolt = Path()
     val rightBolt = Path()
+    val leftBranches = Path()
+    val rightBranches = Path()
     var haloStroke = Stroke()
+    var glowStroke = Stroke()
     var coreStroke = Stroke()
 
     fun ensure(width: Float, height: Float) {
@@ -266,15 +271,34 @@ private class DistantStormDrawCache {
                 index += 2
             }
         }
+        fun rebuildBranches(path: Path, branches: Array<FloatArray>) {
+            path.reset()
+            branches.forEach { points ->
+                var index = 0
+                while (index < points.size) {
+                    val x = points[index] * width
+                    val y = points[index + 1] * height
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    index += 2
+                }
+            }
+        }
         rebuild(leftBolt, DISTANT_STORM_LEFT_BOLT)
         rebuild(rightBolt, DISTANT_STORM_RIGHT_BOLT)
+        rebuildBranches(leftBranches, DISTANT_STORM_LEFT_BRANCHES)
+        rebuildBranches(rightBranches, DISTANT_STORM_RIGHT_BRANCHES)
         haloStroke = Stroke(
-            width = (unit * 0.020f).coerceAtLeast(3f),
+            width = (unit * 0.036f).coerceAtLeast(5f),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+        glowStroke = Stroke(
+            width = (unit * 0.014f).coerceAtLeast(2.6f),
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
         coreStroke = Stroke(
-            width = (unit * 0.0045f).coerceAtLeast(1.4f),
+            width = (unit * 0.0055f).coerceAtLeast(1.7f),
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
@@ -1163,8 +1187,9 @@ private fun DrawScope.drawSnowfall(
 }
 
 /**
- * A shallow cloud bank with rare localized lightning. The centre and lower
- * screen remain quiet, and no frame ever flashes the whole canvas.
+ * A shallow cloud bank with rare full-height lightning. The bolt and its
+ * branches cross the canvas dramatically, but the glow stays localized to the
+ * strike instead of flashing a full-screen white layer.
  */
 private fun DrawScope.drawDistantStorm(
     cache: DistantStormDrawCache,
@@ -1207,33 +1232,61 @@ private fun DrawScope.drawDistantStorm(
         }
     }
 
-    val flash = if (staticFrame) 0.14f else distantStormFlashStrength(seconds)
+    val flash = if (staticFrame) 0.09f else distantStormFlashStrength(seconds)
     if (flash <= 0.001f) return
     val useRightBolt = if (staticFrame) true else distantStormUsesRightBolt(seconds)
     val bolt = if (useRightBolt) cache.rightBolt else cache.leftBolt
-    val haloCenter = if (useRightBolt) {
-        Offset(w * 0.76f, h * 0.18f)
-    } else {
-        Offset(w * 0.20f, h * 0.16f)
+    val branches = if (useRightBolt) cache.rightBranches else cache.leftBranches
+
+    // Three localized pools carry the pulse down the screen with the strike.
+    repeat(3) { index ->
+        val progress = index / 2f
+        val xFraction = if (useRightBolt) {
+            0.78f - progress * 0.19f
+        } else {
+            0.22f + progress * 0.19f
+        }
+        val center = Offset(xFraction * w, (0.18f + progress * 0.64f) * h)
+        drawCircle(
+            color = palette.lightning.copy(alpha = 0.075f * flash * alpha),
+            radius = unit * (0.38f - progress * 0.07f),
+            center = center,
+        )
+        drawCircle(
+            color = palette.lightning.copy(alpha = 0.11f * flash * alpha),
+            radius = unit * (0.20f - progress * 0.035f),
+            center = center,
+        )
     }
-    drawCircle(
-        color = palette.lightning.copy(alpha = 0.045f * flash * alpha),
-        radius = unit * 0.40f,
-        center = haloCenter,
-    )
-    drawCircle(
-        color = palette.lightning.copy(alpha = 0.070f * flash * alpha),
-        radius = unit * 0.22f,
-        center = haloCenter,
-    )
+
     drawPath(
         path = bolt,
-        color = palette.lightning.copy(alpha = 0.11f * flash * alpha),
+        color = palette.lightning.copy(alpha = 0.22f * flash * alpha),
+        style = cache.haloStroke,
+    )
+    drawPath(
+        path = branches,
+        color = palette.lightning.copy(alpha = 0.14f * flash * alpha),
         style = cache.haloStroke,
     )
     drawPath(
         path = bolt,
-        color = palette.lightning.copy(alpha = 0.72f * flash * alpha),
+        color = palette.lightning.copy(alpha = 0.42f * flash * alpha),
+        style = cache.glowStroke,
+    )
+    drawPath(
+        path = branches,
+        color = palette.lightning.copy(alpha = 0.30f * flash * alpha),
+        style = cache.glowStroke,
+    )
+    drawPath(
+        path = bolt,
+        color = palette.lightning.copy(alpha = 0.98f * flash * alpha),
+        style = cache.coreStroke,
+    )
+    drawPath(
+        path = branches,
+        color = palette.lightning.copy(alpha = 0.76f * flash * alpha),
         style = cache.coreStroke,
     )
 }

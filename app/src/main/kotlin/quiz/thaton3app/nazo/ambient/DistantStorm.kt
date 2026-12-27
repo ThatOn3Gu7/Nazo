@@ -38,31 +38,57 @@ internal val DISTANT_STORM_CLOUDS = listOf(
     DistantStormCloud(1.04f, 0.22f, 0.14f, 0.013f, 0.086f, 2.1f, 0.14f),
 )
 
-/** Normalized lightning paths; each pair is one point along the bolt. */
+/**
+ * Full-height normalized lightning paths. Their y coordinates deliberately end
+ * at 1 so the strike reaches the bottom edge in portrait and landscape.
+ */
 internal val DISTANT_STORM_RIGHT_BOLT = floatArrayOf(
-    0.82f, 0.10f,
-    0.76f, 0.17f,
-    0.80f, 0.17f,
-    0.72f, 0.29f,
-    0.75f, 0.21f,
-    0.71f, 0.21f,
-    0.76f, 0.12f,
+    0.82f, 0.08f,
+    0.77f, 0.18f,
+    0.81f, 0.18f,
+    0.73f, 0.31f,
+    0.78f, 0.30f,
+    0.69f, 0.45f,
+    0.74f, 0.44f,
+    0.65f, 0.60f,
+    0.70f, 0.58f,
+    0.61f, 0.75f,
+    0.66f, 0.73f,
+    0.57f, 1.00f,
 )
 
 internal val DISTANT_STORM_LEFT_BOLT = floatArrayOf(
-    0.24f, 0.09f,
-    0.19f, 0.15f,
-    0.23f, 0.15f,
-    0.16f, 0.25f,
+    0.18f, 0.08f,
+    0.23f, 0.18f,
     0.19f, 0.18f,
-    0.16f, 0.18f,
-    0.20f, 0.11f,
+    0.27f, 0.31f,
+    0.22f, 0.30f,
+    0.31f, 0.45f,
+    0.26f, 0.44f,
+    0.35f, 0.60f,
+    0.30f, 0.58f,
+    0.39f, 0.75f,
+    0.34f, 0.73f,
+    0.43f, 1.00f,
+)
+
+/** Branch paths share their first point with the main strike. */
+internal val DISTANT_STORM_RIGHT_BRANCHES = arrayOf(
+    floatArrayOf(0.73f, 0.31f, 0.84f, 0.39f, 0.79f, 0.48f),
+    floatArrayOf(0.69f, 0.45f, 0.80f, 0.53f, 0.77f, 0.62f),
+    floatArrayOf(0.61f, 0.75f, 0.73f, 0.82f, 0.69f, 0.90f),
+)
+
+internal val DISTANT_STORM_LEFT_BRANCHES = arrayOf(
+    floatArrayOf(0.27f, 0.31f, 0.16f, 0.39f, 0.21f, 0.48f),
+    floatArrayOf(0.31f, 0.45f, 0.20f, 0.53f, 0.23f, 0.62f),
+    floatArrayOf(0.39f, 0.75f, 0.27f, 0.82f, 0.31f, 0.90f),
 )
 
 private const val STORM_FIRST_FLASH_SECONDS = 4.0f
 private const val STORM_FLASH_PERIOD_SECONDS = 12.5f
-private const val STORM_FLASH_RISE_SECONDS = 0.22f
-private const val STORM_FLASH_FADE_SECONDS = 0.68f
+private const val STORM_FLASH_RISE_SECONDS = 0.18f
+private const val STORM_FLASH_FADE_SECONDS = 0.78f
 
 private fun smoothStep(value: Float): Float {
     val p = value.coerceIn(0f, 1f)
@@ -70,8 +96,8 @@ private fun smoothStep(value: Float): Float {
 }
 
 /**
- * One broad, low-intensity pulse every 12.5 seconds. There is no double flash
- * or full-screen white frame, keeping the distant lightning calm and readable.
+ * One sharp, dramatic pulse every 12.5 seconds. The strike itself is brighter
+ * and full-height, but there is still no double flash or full-screen white frame.
  */
 internal fun distantStormFlashStrength(seconds: Float): Float {
     val shifted = seconds - STORM_FIRST_FLASH_SECONDS
@@ -84,7 +110,7 @@ internal fun distantStormFlashStrength(seconds: Float): Float {
         }
         else -> 0f
     }
-    return envelope * 0.62f
+    return envelope * 0.90f
 }
 
 /** Alternate sides on each distant pulse without allocating an event object. */

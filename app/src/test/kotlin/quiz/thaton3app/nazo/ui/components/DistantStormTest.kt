@@ -10,7 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_CLOUDS
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BRANCHES
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BRANCHES
 import quiz.thaton3app.nazo.ambient.distantStormCloudX
 import quiz.thaton3app.nazo.ambient.distantStormFlashStrength
 import quiz.thaton3app.nazo.ambient.distantStormUsesRightBolt
@@ -44,26 +46,37 @@ class DistantStormTest {
         val activeFraction = samples.count { it > 0.001f }.toFloat() / samples.size
         val largestStep = samples.zipWithNext { before, after -> abs(after - before) }.max()
 
-        assertTrue(samples.all { it in 0f..0.62f })
-        assertTrue(samples.max() > 0.60f)
+        assertTrue(samples.all { it in 0f..0.90f })
+        assertTrue(samples.max() > 0.87f)
         assertTrue(activeFraction < 0.10f)
-        assertTrue(largestStep < 0.25f)
+        assertTrue(largestStep < 0.38f)
         assertTrue(distantStormUsesRightBolt(4.2f))
         assertFalse(distantStormUsesRightBolt(16.8f))
     }
 
     @Test
-    fun boltGeometryIsCompactAndKeptInTheUpperCorners() {
+    fun boltGeometryStartsInTheCloudsAndReachesTheBottomInEveryAspectRatio() {
         listOf(DISTANT_STORM_LEFT_BOLT, DISTANT_STORM_RIGHT_BOLT).forEach { bolt ->
             assertEquals(0, bolt.size % 2)
-            assertTrue(bolt.size >= 10)
+            assertTrue(bolt.size >= 20)
             val xs = bolt.filterIndexed { index, _ -> index % 2 == 0 }
             val ys = bolt.filterIndexed { index, _ -> index % 2 == 1 }
-            assertTrue(ys.all { it in 0.08f..0.30f })
-            assertTrue(xs.max() - xs.min() < 0.12f)
+            assertTrue(ys.all { it in 0.08f..1.00f })
+            assertTrue(xs.max() - xs.min() < 0.28f)
+            assertTrue(ys.first() <= 0.10f)
+            assertEquals(1.00f, ys.last(), 0.001f)
+            listOf(1080f to 2400f, 2400f to 1080f).forEach { (_, height) ->
+                assertEquals(height, ys.last() * height, 0.001f)
+            }
         }
         assertTrue(DISTANT_STORM_LEFT_BOLT[0] < 0.30f)
         assertTrue(DISTANT_STORM_RIGHT_BOLT[0] > 0.70f)
+
+        listOf(DISTANT_STORM_LEFT_BRANCHES, DISTANT_STORM_RIGHT_BRANCHES).forEach { branches ->
+            assertEquals(3, branches.size)
+            assertTrue(branches.all { it.size >= 6 && it.size % 2 == 0 })
+            assertTrue(branches.all { points -> points.all { it in 0f..1f } })
+        }
     }
 
     @Test
@@ -93,6 +106,7 @@ class DistantStormTest {
         assertTrue(onboarding.contains("\"storm\" to \"Distant Storm\""))
         assertTrue(settings.contains("\"storm\", \"thunder\", \"lightning\""))
         assertTrue(widget.contains("\"storm\" -> drawDistantStorm("))
+        assertTrue(widget.contains("DISTANT_STORM_RIGHT_BRANCHES"))
         assertTrue(preferences.contains("\"storm\" renders Distant Storm"))
     }
 
@@ -103,7 +117,7 @@ class DistantStormTest {
             .substringAfter("private fun DrawScope.drawDistantStorm(")
             .substringBefore("private fun DrawScope.drawGlowingOrbsStyle(")
 
-        assertTrue(renderer.contains("if (staticFrame) 0.14f"))
+        assertTrue(renderer.contains("if (staticFrame) 0.09f"))
         assertTrue(renderer.contains("distantStormFlashStrength(seconds)"))
         assertFalse(renderer.contains("Random("))
         assertFalse(renderer.contains("BlurEffect"))

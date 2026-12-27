@@ -90,7 +90,9 @@ import kotlin.math.sin
 import quiz.thaton3app.nazo.AppIconOption
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_CLOUDS
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BRANCHES
 import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BRANCHES
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
@@ -151,7 +153,7 @@ private val BACKGROUND_EFFECTS = listOf(
     BackgroundEffect("constellation", "Constellation Web", "Twinkling stars linked by glowing lines"),
     BackgroundEffect("rain", "Sakura Rain", "Wind-swept petals that briefly gather below"),
     BackgroundEffect("snow", "Snowfall", "Glowing snowflakes that drift, settle, and fade"),
-    BackgroundEffect("storm", "Distant Storm", "Slow cloud banks with rare, gentle lightning"),
+    BackgroundEffect("storm", "Distant Storm", "Slow cloud banks with rare, branching lightning"),
     BackgroundEffect("orbs", "Glowing Orbs", "Soft wandering gradient orbs"),
 )
 
@@ -2865,6 +2867,41 @@ private val PREVIEW_SNOW_OUTER_GLOW_STROKE = Stroke(width = 0.32f, cap = StrokeC
 private val PREVIEW_SNOW_GLOW_STROKE = Stroke(width = 0.19f, cap = StrokeCap.Round)
 private val PREVIEW_SNOW_CORE_STROKE = Stroke(width = 0.075f, cap = StrokeCap.Round)
 
+private fun DrawScope.drawStormPreviewPath(
+    points: FloatArray,
+    lightning: Color,
+    flash: Float,
+    widthScale: Float,
+) {
+    var pointIndex = 2
+    while (pointIndex < points.size) {
+        val start = Offset(points[pointIndex - 2] * size.width, points[pointIndex - 1] * size.height)
+        val end = Offset(points[pointIndex] * size.width, points[pointIndex + 1] * size.height)
+        drawLine(
+            color = lightning.copy(alpha = 0.24f * flash * widthScale),
+            start = start,
+            end = end,
+            strokeWidth = (size.height * 0.12f * widthScale).coerceAtLeast(2f),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = lightning.copy(alpha = 0.52f * flash * widthScale),
+            start = start,
+            end = end,
+            strokeWidth = (size.height * 0.050f * widthScale).coerceAtLeast(1.4f),
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = lightning.copy(alpha = 0.98f * flash * widthScale),
+            start = start,
+            end = end,
+            strokeWidth = (size.height * 0.018f * widthScale).coerceAtLeast(1f),
+            cap = StrokeCap.Round,
+        )
+        pointIndex += 2
+    }
+}
+
 /**
  * Miniature, sped-up renditions of each ambient style, scaled to the card and
  * drawn at slightly higher alpha than the real backgrounds so they read at
@@ -3152,35 +3189,33 @@ private fun DrawScope.drawEffectPreview(
             }
 
             val previewSeconds = seconds * 1.35f
-            val flash = 0.10f + distantStormFlashStrength(previewSeconds)
+            val flash = 0.08f + distantStormFlashStrength(previewSeconds)
             val right = distantStormUsesRightBolt(previewSeconds)
             val points = if (right) DISTANT_STORM_RIGHT_BOLT else DISTANT_STORM_LEFT_BOLT
-            val haloCenter = if (right) Offset(w * 0.76f, h * 0.18f)
-            else Offset(w * 0.20f, h * 0.16f)
-            drawCircle(
-                color = stormPalette.lightning.copy(alpha = 0.07f * flash),
-                radius = h * 1.15f,
-                center = haloCenter,
+            val branches = if (right) DISTANT_STORM_RIGHT_BRANCHES else DISTANT_STORM_LEFT_BRANCHES
+            repeat(3) { index ->
+                val progress = index / 2f
+                val xFraction = if (right) 0.78f - progress * 0.19f
+                else 0.22f + progress * 0.19f
+                drawCircle(
+                    color = stormPalette.lightning.copy(alpha = 0.10f * flash),
+                    radius = h * (1.20f - progress * 0.20f),
+                    center = Offset(xFraction * w, (0.18f + progress * 0.64f) * h),
+                )
+            }
+            drawStormPreviewPath(
+                points = points,
+                lightning = stormPalette.lightning,
+                flash = flash,
+                widthScale = 1f,
             )
-            var pointIndex = 2
-            while (pointIndex < points.size) {
-                val start = Offset(points[pointIndex - 2] * w, points[pointIndex - 1] * h)
-                val end = Offset(points[pointIndex] * w, points[pointIndex + 1] * h)
-                drawLine(
-                    color = stormPalette.lightning.copy(alpha = 0.16f * flash),
-                    start = start,
-                    end = end,
-                    strokeWidth = (h * 0.085f).coerceAtLeast(2f),
-                    cap = StrokeCap.Round,
+            branches.forEach { branch ->
+                drawStormPreviewPath(
+                    points = branch,
+                    lightning = stormPalette.lightning,
+                    flash = flash,
+                    widthScale = 0.68f,
                 )
-                drawLine(
-                    color = stormPalette.lightning.copy(alpha = 0.90f * flash),
-                    start = start,
-                    end = end,
-                    strokeWidth = (h * 0.020f).coerceAtLeast(1f),
-                    cap = StrokeCap.Round,
-                )
-                pointIndex += 2
             }
         }
 
