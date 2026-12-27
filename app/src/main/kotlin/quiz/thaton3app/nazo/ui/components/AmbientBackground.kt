@@ -20,10 +20,18 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_CLOUDS
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_LEFT_BRANCHES
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BOLT
+import quiz.thaton3app.nazo.ambient.DISTANT_STORM_RIGHT_BRANCHES
 import quiz.thaton3app.nazo.ambient.SAKURA_HIGHLIGHT_COORDINATES
 import quiz.thaton3app.nazo.ambient.SAKURA_PETAL_SILHOUETTES
 import quiz.thaton3app.nazo.ambient.SAKURA_VEIN_COORDINATES
 import quiz.thaton3app.nazo.ambient.SNOWFLAKE_GEOMETRIES
+import quiz.thaton3app.nazo.ambient.distantStormCloudX
+import quiz.thaton3app.nazo.ambient.distantStormFlashStrength
+import quiz.thaton3app.nazo.ambient.distantStormUsesRightBolt
 import quiz.thaton3app.nazo.ambient.nearbySakuraGlow
 import quiz.thaton3app.nazo.ui.theme.NazoBackground
 import quiz.thaton3app.nazo.ui.theme.NazoError
@@ -232,6 +240,71 @@ private class SnowDrawCache {
     val coreStroke = Stroke(width = 0.075f, cap = StrokeCap.Round)
 }
 
+/** Canvas-sized lightning paths and strokes, rebuilt only after a size change. */
+private class DistantStormDrawCache {
+    var builtForWidth = -1f
+        private set
+    var builtForHeight = -1f
+        private set
+
+    val leftBolt = Path()
+    val rightBolt = Path()
+    val leftBranches = Path()
+    val rightBranches = Path()
+    var haloStroke = Stroke()
+    var glowStroke = Stroke()
+    var coreStroke = Stroke()
+
+    fun ensure(width: Float, height: Float) {
+        if (width == builtForWidth && height == builtForHeight) return
+        builtForWidth = width
+        builtForHeight = height
+        val unit = minOf(width, height)
+
+        fun rebuild(path: Path, points: FloatArray) {
+            path.reset()
+            var index = 0
+            while (index < points.size) {
+                val x = points[index] * width
+                val y = points[index + 1] * height
+                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                index += 2
+            }
+        }
+        fun rebuildBranches(path: Path, branches: Array<FloatArray>) {
+            path.reset()
+            branches.forEach { points ->
+                var index = 0
+                while (index < points.size) {
+                    val x = points[index] * width
+                    val y = points[index + 1] * height
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    index += 2
+                }
+            }
+        }
+        rebuild(leftBolt, DISTANT_STORM_LEFT_BOLT)
+        rebuild(rightBolt, DISTANT_STORM_RIGHT_BOLT)
+        rebuildBranches(leftBranches, DISTANT_STORM_LEFT_BRANCHES)
+        rebuildBranches(rightBranches, DISTANT_STORM_RIGHT_BRANCHES)
+        haloStroke = Stroke(
+            width = (unit * 0.036f).coerceAtLeast(5f),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+        glowStroke = Stroke(
+            width = (unit * 0.014f).coerceAtLeast(2.6f),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+        coreStroke = Stroke(
+            width = (unit * 0.0055f).coerceAtLeast(1.7f),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        )
+    }
+}
+
 /** Snow stays frosty on dark surfaces and switches to icy ink on light ones. */
 internal data class SnowPalette(
     val bloom: Color,
@@ -259,6 +332,34 @@ internal fun snowPaletteFor(surface: Color): SnowPalette =
             baseAlpha = 0.20f,
             depthAlpha = 0.32f,
             bloomAlphaScale = 0.24f,
+            usesDarkInk = false,
+        )
+    }
+
+/** Storm clouds and lightning switch ink direction with the active surface. */
+internal data class DistantStormPalette(
+    val haze: Color,
+    val cloud: Color,
+    val cloudEdge: Color,
+    val lightning: Color,
+    val usesDarkInk: Boolean,
+)
+
+internal fun distantStormPaletteFor(surface: Color): DistantStormPalette =
+    if (surface.luminance() >= 0.45f) {
+        DistantStormPalette(
+            haze = Color(0xFF6F8496),
+            cloud = Color(0xFF3E566A),
+            cloudEdge = Color(0xFF263F54),
+            lightning = Color(0xFF315F82),
+            usesDarkInk = true,
+        )
+    } else {
+        DistantStormPalette(
+            haze = Color(0xFF46647D),
+            cloud = Color(0xFF718BA2),
+            cloudEdge = Color(0xFF9CB1C2),
+            lightning = Color(0xFFD5EDFF),
             usesDarkInk = false,
         )
     }
@@ -297,6 +398,7 @@ private const val BLOOM_SHAPES_CYCLES = 1.8f / 30f
 private const val BLOOM_CONSTELLATION_CYCLES = 2.4f / 30f
 private const val BLOOM_SAKURA_CYCLES = 2.8f / 30f
 private const val BLOOM_SNOW_CYCLES = 2.6f / 30f
+private const val BLOOM_STORM_CYCLES = 2.4f / 30f
 private const val BLOOM_ORBS_CYCLES = 2.0f / 30f
 
 /** How long the outgoing style takes to fade away, in cycles. */
@@ -306,6 +408,7 @@ private fun bloomCyclesFor(style: String): Float = when (style) {
     "constellation" -> BLOOM_CONSTELLATION_CYCLES
     "rain" -> BLOOM_SAKURA_CYCLES // Keep the persisted id; only the artwork changed.
     "snow" -> BLOOM_SNOW_CYCLES
+    "storm" -> BLOOM_STORM_CYCLES
     "orbs" -> BLOOM_ORBS_CYCLES
     else -> BLOOM_SHAPES_CYCLES
 }
@@ -363,7 +466,8 @@ private class BackgroundTransition {
 
 /**
  * Enhanced ambient background supporting multiple distinct visual variants
- * (Floating Shapes, Constellation Web, Sakura Rain, Snowfall, Glowing Orbs) plus an
+ * (Floating Shapes, Constellation Web, Sakura Rain, Snowfall, Distant Storm,
+ * Glowing Orbs) plus an
  * optional interactive touch ripple / sparkle burst system.
  * `style = "none"` disables the effect entirely.
  *
@@ -375,7 +479,7 @@ private class BackgroundTransition {
 @Composable
 fun AmbientBackground(
     modifier: Modifier = Modifier,
-    style: String = "shapes", // "none" | "shapes" | "constellation" | "rain" | "snow" | "orbs"
+    style: String = "shapes", // "none" | "shapes" | "constellation" | "rain" | "snow" | "storm" | "orbs"
 ) {
     val trans = remember { BackgroundTransition() }
     // Whether the canvas + frame clock should exist at all. Starts true for a
@@ -405,8 +509,10 @@ fun AmbientBackground(
     val shapeCache = remember { ParticleDrawCache() }
     val sakuraCache = remember { SakuraDrawCache() }
     val snowCache = remember { SnowDrawCache() }
+    val stormCache = remember { DistantStormDrawCache() }
     val ambientSurface = NazoBackground
     val snowPalette = remember(ambientSurface) { snowPaletteFor(ambientSurface) }
+    val stormPalette = remember(ambientSurface) { distantStormPaletteFor(ambientSurface) }
 
     // Unbounded, monotonic animation clock (in "cycles": 1.0 = the old 30s
     // sweep, so every existing speed constant below keeps its exact pace).
@@ -463,7 +569,9 @@ fun AmbientBackground(
                     shapeCache = shapeCache,
                     sakuraCache = sakuraCache,
                     snowCache = snowCache,
+                    stormCache = stormCache,
                     snowPalette = snowPalette,
+                    stormPalette = stormPalette,
                 )
             }
             return@Canvas
@@ -493,7 +601,9 @@ fun AmbientBackground(
                     shapeCache = shapeCache,
                     sakuraCache = sakuraCache,
                     snowCache = snowCache,
+                    stormCache = stormCache,
                     snowPalette = snowPalette,
+                    stormPalette = stormPalette,
                 )
             }
         }
@@ -517,7 +627,9 @@ fun AmbientBackground(
                 shapeCache = shapeCache,
                 sakuraCache = sakuraCache,
                 snowCache = snowCache,
+                stormCache = stormCache,
                 snowPalette = snowPalette,
+                stormPalette = stormPalette,
             )
         }
     }
@@ -544,7 +656,9 @@ private fun DrawScope.drawAmbientStyle(
     shapeCache: ParticleDrawCache,
     sakuraCache: SakuraDrawCache,
     snowCache: SnowDrawCache,
+    stormCache: DistantStormDrawCache,
     snowPalette: SnowPalette,
+    stormPalette: DistantStormPalette,
 ) {
     when (style) {
         "constellation" -> drawConstellationWeb(constellationStars, t, appear, master)
@@ -561,6 +675,14 @@ private fun DrawScope.drawAmbientStyle(
             cache = snowCache,
             palette = snowPalette,
             styleAgeSeconds = styleAgeSeconds,
+            appear = appear,
+            master = master,
+            staticFrame = staticFrame,
+        )
+        "storm" -> drawDistantStorm(
+            cache = stormCache,
+            palette = stormPalette,
+            seconds = styleAgeSeconds,
             appear = appear,
             master = master,
             staticFrame = staticFrame,
@@ -1062,6 +1184,111 @@ private fun DrawScope.drawSnowfall(
             unit = unit,
         )
     }
+}
+
+/**
+ * A shallow cloud bank with rare full-height lightning. The bolt and its
+ * branches cross the canvas dramatically, but the glow stays localized to the
+ * strike instead of flashing a full-screen white layer.
+ */
+private fun DrawScope.drawDistantStorm(
+    cache: DistantStormDrawCache,
+    palette: DistantStormPalette,
+    seconds: Float,
+    appear: Float,
+    master: Float,
+    staticFrame: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val unit = minOf(w, h)
+    cache.ensure(w, h)
+    val entrance = if (staticFrame) 1f else easeOutCubic(appear)
+    val alpha = entrance * master
+    if (alpha <= 0.001f) return
+    val cloudSeconds = if (staticFrame) 0f else seconds
+
+    DISTANT_STORM_CLOUDS.forEachIndexed { index, cloud ->
+        val radius = unit * cloud.radiusFraction
+        val x = distantStormCloudX(cloud, cloudSeconds) * w
+        val y = cloud.yFraction * h
+        val cloudAlpha = cloud.alpha * alpha
+        drawCircle(
+            color = palette.haze.copy(alpha = cloudAlpha * 0.24f),
+            radius = radius * 1.34f,
+            center = Offset(x, y),
+        )
+        drawCircle(
+            color = palette.cloud.copy(alpha = cloudAlpha),
+            radius = radius,
+            center = Offset(x, y),
+        )
+        if (index % 2 == 0) {
+            drawCircle(
+                color = palette.cloudEdge.copy(alpha = cloudAlpha * 0.24f),
+                radius = radius * 0.64f,
+                center = Offset(x - radius * 0.12f, y - radius * 0.13f),
+            )
+        }
+    }
+
+    val flash = if (staticFrame) 0.09f else distantStormFlashStrength(seconds)
+    if (flash <= 0.001f) return
+    val useRightBolt = if (staticFrame) true else distantStormUsesRightBolt(seconds)
+    val bolt = if (useRightBolt) cache.rightBolt else cache.leftBolt
+    val branches = if (useRightBolt) cache.rightBranches else cache.leftBranches
+
+    // Three localized pools carry the pulse down the screen with the strike.
+    repeat(3) { index ->
+        val progress = index / 2f
+        val xFraction = if (useRightBolt) {
+            0.78f - progress * 0.19f
+        } else {
+            0.22f + progress * 0.19f
+        }
+        val center = Offset(xFraction * w, (0.18f + progress * 0.64f) * h)
+        drawCircle(
+            color = palette.lightning.copy(alpha = 0.075f * flash * alpha),
+            radius = unit * (0.38f - progress * 0.07f),
+            center = center,
+        )
+        drawCircle(
+            color = palette.lightning.copy(alpha = 0.11f * flash * alpha),
+            radius = unit * (0.20f - progress * 0.035f),
+            center = center,
+        )
+    }
+
+    drawPath(
+        path = bolt,
+        color = palette.lightning.copy(alpha = 0.22f * flash * alpha),
+        style = cache.haloStroke,
+    )
+    drawPath(
+        path = branches,
+        color = palette.lightning.copy(alpha = 0.14f * flash * alpha),
+        style = cache.haloStroke,
+    )
+    drawPath(
+        path = bolt,
+        color = palette.lightning.copy(alpha = 0.42f * flash * alpha),
+        style = cache.glowStroke,
+    )
+    drawPath(
+        path = branches,
+        color = palette.lightning.copy(alpha = 0.30f * flash * alpha),
+        style = cache.glowStroke,
+    )
+    drawPath(
+        path = bolt,
+        color = palette.lightning.copy(alpha = 0.98f * flash * alpha),
+        style = cache.coreStroke,
+    )
+    drawPath(
+        path = branches,
+        color = palette.lightning.copy(alpha = 0.76f * flash * alpha),
+        style = cache.coreStroke,
+    )
 }
 
 private fun DrawScope.drawGlowingOrbsStyle(

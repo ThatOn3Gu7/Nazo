@@ -82,8 +82,8 @@ class ThemePreferences(context: Context) {
 
     /**
      * Ambient background style variant. The persisted "rain" id renders
-     * Sakura Rain; "snow" renders Snowfall. Existing ids remain compatible
-     * with app upgrades and widgets.
+     * Sakura Rain; "snow" renders Snowfall; "storm" renders Distant Storm.
+     * Existing ids remain compatible with app upgrades and widgets.
      */
     var backgroundStyle: String
         get() = prefs.getString(KEY_BG_STYLE, "shapes") ?: "shapes"
