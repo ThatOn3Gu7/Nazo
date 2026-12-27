@@ -94,8 +94,11 @@ class ThemePreferences(context: Context) {
         get() = prefs.getString(KEY_SELECTED_TITLE, null)
         set(value) = prefs.edit().putString(KEY_SELECTED_TITLE, value).apply()
 
-    /** End-of-game celebration ("graffiti") variant shown on the quiz / guessing
-     *  completion screens: "none" | "burst" | "festive" | "rain" | "cannons" | "fireworks". */
+    /**
+     * End-of-game celebration preset shown on quiz and guessing completion
+     * screens. Stable ids select both the motion and its matching particle art:
+     * "none" | "burst" | "festive" | "rain" | "cannons" | "fireworks".
+     */
     var celebrationStyle: String
         get() = prefs.getString(KEY_CELEBRATION_STYLE, "burst") ?: "burst"
         set(value) = prefs.edit().putString(KEY_CELEBRATION_STYLE, value).apply()

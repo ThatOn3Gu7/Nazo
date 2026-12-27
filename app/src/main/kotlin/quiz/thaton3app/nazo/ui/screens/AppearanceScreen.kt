@@ -1259,7 +1259,7 @@ fun AppearanceScreen(
                 NazoSheetHeader(
                     icon = Icons.Outlined.Celebration,
                     title = "Victory confetti",
-                    subtitle = "Live previews of the end-of-game cheer — colors follow your accent.",
+                    subtitle = "Each preset pairs its own particles and motion — colors follow your accent.",
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -1268,6 +1268,7 @@ fun AppearanceScreen(
                         style = style,
                         selected = celebrationStyle == style.id,
                         time = { previewTime.floatValue },
+                        staticFrame = reduceMotion,
                         onClick = {
                             Haptics.soft(context)
                             onCelebrationStyleChange(style.id)
@@ -2616,6 +2617,7 @@ private fun CelebrationOptionCard(
     style: CelebrationStyle,
     selected: Boolean,
     time: () -> Float,
+    staticFrame: Boolean,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -2643,7 +2645,11 @@ private fun CelebrationOptionCard(
             ),
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawCelebrationPreview(style.id, time())
+            drawCelebrationPreview(
+                style = style.id,
+                t = time(),
+                staticFrame = staticFrame,
+            )
         }
         Row(
             modifier = Modifier

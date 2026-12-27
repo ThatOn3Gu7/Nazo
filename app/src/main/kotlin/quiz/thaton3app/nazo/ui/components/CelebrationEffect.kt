@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.toArgb
@@ -36,15 +37,33 @@ import android.graphics.Color as AndroidColor
 // drawCelebrationPreview. Inspired by Image Toolbox's confetti presets.
 // ---------------------------------------------------------------------------
 
-data class CelebrationStyle(val id: String, val label: String, val blurb: String)
+enum class CelebrationParticleKind {
+    NONE,
+    PAPER,
+    RIBBON,
+    DOT,
+    DIAMOND,
+    SPARK,
+}
 
+data class CelebrationStyle(
+    val id: String,
+    val label: String,
+    val blurb: String,
+    val particleKind: CelebrationParticleKind,
+)
+
+/**
+ * Persisted ids stay unchanged, while every animated preset now pairs its
+ * motion with unmistakably different particle artwork.
+ */
 val CELEBRATION_STYLES = listOf(
-    CelebrationStyle("none", "None", "No confetti — straight to the numbers"),
-    CelebrationStyle("burst", "Classic Burst", "One big pop from the middle of the screen"),
-    CelebrationStyle("festive", "Festive Cannon", "A fountain erupting from the bottom"),
-    CelebrationStyle("rain", "Confetti Rain", "A gentle shower drifting down from the top"),
-    CelebrationStyle("cannons", "Side Cannons", "Both bottom corners fire across the screen"),
-    CelebrationStyle("fireworks", "Fireworks", "Staggered little pops all over the screen"),
+    CelebrationStyle("none", "None", "No confetti — straight to the numbers", CelebrationParticleKind.NONE),
+    CelebrationStyle("burst", "Classic Burst", "Paper slips in one big center pop", CelebrationParticleKind.PAPER),
+    CelebrationStyle("festive", "Ribbon Fountain", "Curling ribbons fountain up from below", CelebrationParticleKind.RIBBON),
+    CelebrationStyle("rain", "Dot Rain", "Soft round confetti drifts down from above", CelebrationParticleKind.DOT),
+    CelebrationStyle("cannons", "Diamond Cannons", "Bright diamonds launch from both corners", CelebrationParticleKind.DIAMOND),
+    CelebrationStyle("fireworks", "Star Fireworks", "Tiny star sparks pop across the screen", CelebrationParticleKind.SPARK),
 )
 
 /**
@@ -80,11 +99,156 @@ private class Particle(
     var size: Float,
     var color: Color,
     var ttl: Float, // seconds of life remaining; alpha fades near zero
+    val kind: CelebrationParticleKind,
 )
 
 private fun MutableList<Particle>.spawn(
-    x: Float, y: Float, vx: Float, vy: Float, size: Float, color: Color, ttl: Float, rng: Random,
-) = add(Particle(x, y, vx, vy, rng.nextFloat() * 360f, (rng.nextFloat() - 0.5f) * 720f, size, color, ttl))
+    x: Float,
+    y: Float,
+    vx: Float,
+    vy: Float,
+    size: Float,
+    color: Color,
+    ttl: Float,
+    kind: CelebrationParticleKind,
+    rng: Random,
+) = add(
+    Particle(
+        x = x,
+        y = y,
+        vx = vx,
+        vy = vy,
+        rot = rng.nextFloat() * 360f,
+        vr = (rng.nextFloat() - 0.5f) * 720f,
+        size = size,
+        color = color,
+        ttl = ttl,
+        kind = kind,
+    )
+)
+
+/** Shared artwork keeps the full-screen effect and option previews equivalent. */
+private fun DrawScope.drawCelebrationParticle(
+    kind: CelebrationParticleKind,
+    center: Offset,
+    size: Float,
+    color: Color,
+    alpha: Float,
+    rotation: Float,
+) {
+    if (alpha <= 0.01f || kind == CelebrationParticleKind.NONE) return
+    rotate(degrees = rotation, pivot = center) {
+        when (kind) {
+            CelebrationParticleKind.PAPER -> drawRect(
+                color = color,
+                topLeft = Offset(center.x - size / 2f, center.y - size * 0.3f),
+                size = Size(size, size * 0.6f),
+                alpha = alpha,
+            )
+
+            CelebrationParticleKind.RIBBON -> {
+                val half = size * 0.72f
+                val bend = size * 0.25f
+                val stroke = (size * 0.18f).coerceAtLeast(1f)
+                drawLine(
+                    color = color,
+                    start = Offset(center.x - half, center.y - bend),
+                    end = Offset(center.x - half * 0.32f, center.y + bend),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                    alpha = alpha,
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(center.x - half * 0.32f, center.y + bend),
+                    end = Offset(center.x + half * 0.32f, center.y - bend),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                    alpha = alpha,
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(center.x + half * 0.32f, center.y - bend),
+                    end = Offset(center.x + half, center.y + bend),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                    alpha = alpha,
+                )
+            }
+
+            CelebrationParticleKind.DOT -> {
+                drawCircle(
+                    color = color,
+                    radius = size * 0.40f,
+                    center = center,
+                    alpha = alpha,
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = size * 0.12f,
+                    center = Offset(center.x - size * 0.11f, center.y - size * 0.11f),
+                    alpha = alpha * 0.42f,
+                )
+            }
+
+            CelebrationParticleKind.DIAMOND -> rotate(degrees = 45f, pivot = center) {
+                val edge = size * 0.70f
+                drawRect(
+                    color = color,
+                    topLeft = Offset(center.x - edge / 2f, center.y - edge / 2f),
+                    size = Size(edge, edge),
+                    alpha = alpha,
+                )
+            }
+
+            CelebrationParticleKind.SPARK -> {
+                val arm = size * 0.58f
+                val diagonal = arm * 0.62f
+                val stroke = (size * 0.14f).coerceAtLeast(1f)
+                drawLine(
+                    color = color,
+                    start = Offset(center.x - arm, center.y),
+                    end = Offset(center.x + arm, center.y),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                    alpha = alpha,
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(center.x, center.y - arm),
+                    end = Offset(center.x, center.y + arm),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
+                    alpha = alpha,
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(center.x - diagonal, center.y - diagonal),
+                    end = Offset(center.x + diagonal, center.y + diagonal),
+                    strokeWidth = stroke * 0.72f,
+                    cap = StrokeCap.Round,
+                    alpha = alpha * 0.82f,
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(center.x + diagonal, center.y - diagonal),
+                    end = Offset(center.x - diagonal, center.y + diagonal),
+                    strokeWidth = stroke * 0.72f,
+                    cap = StrokeCap.Round,
+                    alpha = alpha * 0.82f,
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = stroke * 0.68f,
+                    center = center,
+                    alpha = alpha * 0.72f,
+                )
+            }
+
+            CelebrationParticleKind.NONE -> Unit
+        }
+    }
+}
 
 /**
  * Full-screen one-shot celebration overlay. Composes nothing for "none".
@@ -92,7 +256,8 @@ private fun MutableList<Particle>.spawn(
  */
 @Composable
 fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
-    if (style == "none" || CELEBRATION_STYLES.none { it.id == style }) return
+    val particleKind = CELEBRATION_STYLES.firstOrNull { it.id == style }?.particleKind ?: return
+    if (particleKind == CelebrationParticleKind.NONE) return
     // System "Remove animations": confetti is pure motion, so it stands down
     // entirely — the result numbers and buttons are unaffected.
     if (rememberSystemReduceMotion()) return
@@ -133,7 +298,10 @@ fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
                     vx = rng.nextFloat() * 1200f - 600f,
                     vy = -(rng.nextFloat() * 1000f + 400f),
                     size = rng.nextFloat() * 20f + 10f,
-                    color = colors.random(rng), ttl = 5f, rng = rng,
+                    color = colors.random(rng),
+                    ttl = 5f,
+                    kind = particleKind,
+                    rng = rng,
                 )
             }
         }
@@ -156,10 +324,15 @@ fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
                             val ang = (-90f + (rng.nextFloat() - 0.5f) * 70f) * (PI.toFloat() / 180f)
                             val speed = 2000f + rng.nextFloat() * 1300f
                             particles.spawn(
-                                x = w * 0.5f + (rng.nextFloat() - 0.5f) * w * 0.10f, y = h + 10f,
-                                vx = cos(ang) * speed, vy = sin(ang) * speed,
+                                x = w * 0.5f + (rng.nextFloat() - 0.5f) * w * 0.10f,
+                                y = h + 10f,
+                                vx = cos(ang) * speed,
+                                vy = sin(ang) * speed,
                                 size = rng.nextFloat() * 14f + 8f,
-                                color = colors.random(rng), ttl = 4f, rng = rng,
+                                color = colors.random(rng),
+                                ttl = 4f,
+                                kind = particleKind,
+                                rng = rng,
                             )
                         }
                     }
@@ -168,11 +341,15 @@ fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
                         while (spawnDebt >= 1f) {
                             spawnDebt -= 1f
                             particles.spawn(
-                                x = rng.nextFloat() * w, y = -30f,
+                                x = rng.nextFloat() * w,
+                                y = -30f,
                                 vx = (rng.nextFloat() - 0.5f) * 160f,
                                 vy = 200f + rng.nextFloat() * 300f,
                                 size = rng.nextFloat() * 14f + 8f,
-                                color = colors.random(rng), ttl = 8f, rng = rng,
+                                color = colors.random(rng),
+                                ttl = 8f,
+                                kind = particleKind,
+                                rng = rng,
                             )
                         }
                     }
@@ -183,11 +360,15 @@ fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
                             val fromLeft = rng.nextBoolean()
                             val speedX = 500f + rng.nextFloat() * 700f
                             particles.spawn(
-                                x = if (fromLeft) -10f else w + 10f, y = h * (0.85f + rng.nextFloat() * 0.1f),
+                                x = if (fromLeft) -10f else w + 10f,
+                                y = h * (0.85f + rng.nextFloat() * 0.1f),
                                 vx = if (fromLeft) speedX else -speedX,
                                 vy = -(1500f + rng.nextFloat() * 900f),
                                 size = rng.nextFloat() * 14f + 8f,
-                                color = colors.random(rng), ttl = 4f, rng = rng,
+                                color = colors.random(rng),
+                                ttl = 4f,
+                                kind = particleKind,
+                                rng = rng,
                             )
                         }
                     }
@@ -201,11 +382,15 @@ fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
                                 val ang = rng.nextFloat() * 2f * PI.toFloat()
                                 val speed = 300f + rng.nextFloat() * 700f
                                 particles.spawn(
-                                    x = cx, y = cy,
-                                    vx = cos(ang) * speed, vy = sin(ang) * speed,
+                                    x = cx,
+                                    y = cy,
+                                    vx = cos(ang) * speed,
+                                    vy = sin(ang) * speed,
                                     size = rng.nextFloat() * 9f + 5f,
                                     color = popColors.random(rng),
-                                    ttl = 1.2f + rng.nextFloat() * 0.6f, rng = rng,
+                                    ttl = 1.2f + rng.nextFloat() * 0.6f,
+                                    kind = particleKind,
+                                    rng = rng,
                                 )
                             }
                         }
@@ -238,14 +423,14 @@ fun CelebrationOverlay(style: String, modifier: Modifier = Modifier) {
         val currentFrame = frame.intValue
         particles.forEach { p ->
             val alpha = (p.ttl / 0.6f).coerceIn(0f, 1f) // fade out over the last 0.6s
-            rotate(degrees = p.rot, pivot = Offset(p.x, p.y)) {
-                drawRect(
-                    color = p.color,
-                    topLeft = Offset(p.x - p.size / 2f, p.y - p.size * 0.3f),
-                    size = Size(p.size, p.size * 0.6f),
-                    alpha = alpha,
-                )
-            }
+            drawCelebrationParticle(
+                kind = p.kind,
+                center = Offset(p.x, p.y),
+                size = p.size,
+                color = p.color,
+                alpha = alpha,
+                rotation = p.rot,
+            )
         }
     }
 }
@@ -267,11 +452,36 @@ private fun hash(i: Int, salt: Float): Float {
  * [t] is the sheet's unbounded clock where 1.0 == 30s (same convention as
  * the background-effects previews).
  */
-fun DrawScope.drawCelebrationPreview(style: String, t: Float) {
-    if (style == "none") return
+fun DrawScope.drawCelebrationPreview(
+    style: String,
+    t: Float,
+    staticFrame: Boolean = false,
+) {
+    val particleKind = CELEBRATION_STYLES.firstOrNull { it.id == style }?.particleKind ?: return
+    if (particleKind == CelebrationParticleKind.NONE) return
     val w = size.width
     val h = size.height
     val colors = celebrationPalette()
+
+    if (staticFrame) {
+        // Remove animations still shows the literal particle choice without
+        // pretending that the result-screen celebration itself will move.
+        repeat(12) { index ->
+            val x = (0.08f + hash(index, 1.7f) * 0.84f) * w
+            val y = (0.12f + hash(index, 6.3f) * 0.76f) * h
+            val particleSize = h * (0.060f + hash(index, 9.1f) * 0.040f)
+            drawCelebrationParticle(
+                kind = particleKind,
+                center = Offset(x, y),
+                size = particleSize,
+                color = colors[index % colors.size],
+                alpha = 0.72f,
+                rotation = hash(index, 3.3f) * 360f,
+            )
+        }
+        return
+    }
+
     val seconds = t * 30f
     val period = 2.6f
     val tau = seconds % period
@@ -281,15 +491,15 @@ fun DrawScope.drawCelebrationPreview(style: String, t: Float) {
 
     fun confetto(x: Float, y: Float, i: Int, alpha: Float, scale: Float = 1f) {
         if (alpha <= 0.01f || y > h + 8f) return
-        val s = (h * 0.055f + hash(i, 9.1f) * h * 0.045f) * scale
-        rotate(degrees = hash(i, 3.3f) * 360f + tau * (120f + hash(i, 4.4f) * 240f), pivot = Offset(x, y)) {
-            drawRect(
-                color = colors[i % colors.size],
-                topLeft = Offset(x - s / 2f, y - s * 0.3f),
-                size = Size(s, s * 0.6f),
-                alpha = alpha.coerceAtMost(0.85f),
-            )
-        }
+        val particleSize = (h * 0.055f + hash(i, 9.1f) * h * 0.045f) * scale
+        drawCelebrationParticle(
+            kind = particleKind,
+            center = Offset(x, y),
+            size = particleSize,
+            color = colors[i % colors.size],
+            alpha = alpha.coerceAtMost(0.85f),
+            rotation = hash(i, 3.3f) * 360f + tau * (120f + hash(i, 4.4f) * 240f),
+        )
     }
 
     when (style) {
