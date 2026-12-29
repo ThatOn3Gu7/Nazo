@@ -4,8 +4,12 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
+import android.os.SystemClock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
@@ -24,10 +28,10 @@ import kotlin.math.sin
  * against the previous implementation) and remains the default, so an existing
  * user hears no change until they pick something else.
  *
- * @param wave   waveform shape, see [Sounds.waveform]
- * @param decay  exponential decay rate across the note; higher = shorter
+ * @param wave waveform shape, see [Sounds.waveform]
+ * @param decay exponential decay rate across the note; higher = shorter
  * @param attackMs fade-in, which stops the note clicking at onset
- * @param gain   peak amplitude, tuned so no theme is noticeably louder
+ * @param gain peak amplitude, tuned so no theme is noticeably louder
  */
 enum class SoundTheme(
     val id: String,
@@ -56,20 +60,49 @@ enum class SoundTheme(
 internal fun shouldPlaySound(soundEnabled: Boolean, isPreview: Boolean): Boolean =
     soundEnabled || isPreview
 
+internal enum class SoundCue(val key: String) {
+    CORRECT("correct"),
+    WRONG("wrong"),
+    COMPLETE("complete"),
+    RECORD("record"),
+    CELEBRATION_BURST("celeb_burst"),
+    CELEBRATION_FESTIVE("celeb_festive"),
+    CELEBRATION_RAIN("celeb_rain"),
+    CELEBRATION_CANNONS("celeb_cannons"),
+    CELEBRATION_FIREWORKS("celeb_fireworks"),
+}
+
+internal data class SoundWarmUpItem(
+    val theme: SoundTheme,
+    val cue: SoundCue,
+)
+
 /**
- * Sound effects (Phase 7) — OPT-IN, off by default (Settings → Accessibility studio).
+ * Prime the two possible first-answer cues first, every picker voice second,
+ * then the rest of the selected voice. Distinct keeps the selected correct cue
+ * from being prepared twice.
+ */
+internal fun initialSoundWarmUpPlan(selectedTheme: SoundTheme): List<SoundWarmUpItem> =
+    buildList {
+        add(SoundWarmUpItem(selectedTheme, SoundCue.CORRECT))
+        add(SoundWarmUpItem(selectedTheme, SoundCue.WRONG))
+        SoundTheme.values().forEach { add(SoundWarmUpItem(it, SoundCue.CORRECT)) }
+        SoundCue.values().forEach { add(SoundWarmUpItem(selectedTheme, it)) }
+    }.distinct()
+
+/** Regular cues always run; only a newer picker tap supersedes an old preview. */
+internal fun isCurrentSoundRequest(previewRequestId: Long?, latestPreviewRequestId: Long): Boolean =
+    previewRequestId == null || previewRequestId == latestPreviewRequestId
+
+/**
+ * Sound effects (Phase 7) — opt-in, off by default (Settings → Accessibility studio).
  *
- * Mirrors the Haptics API shape: normal fire-and-forget calls no-op unless the
- * user enabled sounds. The Sound style picker is the deliberate exception: its
- * one-off [preview] plays while the switch is off so users can audition a voice
- * without enabling effects throughout the app. There are NO audio assets: every
- * effect is a short soft-synth tone rendered once into PCM, cached, and played
- * through a short-lived static AudioTrack on a dedicated daemon thread — zero
- * work on the UI thread, zero APK size cost, no third-party libraries.
- *
- * The note sequences below define WHAT is played; the user's [SoundTheme]
- * defines what it sounds like. Because the theme is resolved inside [play],
- * every call site in the app follows the setting without knowing it exists.
+ * Normal calls no-op unless sound is enabled. Picker previews intentionally
+ * bypass that switch. PCM and static AudioTracks are prepared in the background
+ * at process start, so the first answer or picker tap does not also pay for
+ * synthesis and native track setup. Playback completion follows AudioTrack's
+ * actual head position rather than a wall-clock sleep; a cold Android audio path
+ * therefore cannot make Nazo release the first track before it is heard.
  */
 object Sounds {
 
@@ -77,6 +110,40 @@ object Sounds {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_THEME = "theme"
     private const val SAMPLE_RATE = 22050
+    private const val PLAYBACK_POLL_MILLIS = 4L
+    private const val COLD_START_GRACE_MILLIS = 1_500L
+
+    private val warmUpStarted = AtomicBoolean(false)
+    private val latestPreviewRequestId = AtomicLong(0L)
+
+    private val prepareExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(
+            {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                runnable.run()
+            },
+            "nazo-sound-prepare",
+        ).apply { isDaemon = true }
+    }
+    private val playbackExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(
+            {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                runnable.run()
+            },
+            "nazo-sound-playback",
+        ).apply { isDaemon = true }
+    }
+
+    /** Rendered PCM and native static tracks are both keyed by theme + cue. */
+    private val pcmCache = ConcurrentHashMap<String, ShortArray>()
+    private val preparedClips = ConcurrentHashMap<String, PreparedClip>()
+
+    private class PreparedClip(
+        val pcm: ShortArray,
+        var track: AudioTrack,
+        var hasPlayed: Boolean = false,
+    )
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -85,6 +152,7 @@ object Sounds {
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ENABLED, enabled).apply()
+        if (enabled) prepareTheme(getTheme(context))
     }
 
     /** The selected voice; [SoundTheme.DEFAULT] for anyone who never chose one. */
@@ -97,6 +165,22 @@ object Sounds {
     fun setTheme(context: Context, theme: SoundTheme) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_THEME, theme.id).apply()
+        prepareTheme(theme)
+    }
+
+    /**
+     * Starts once from [quiz.thaton3app.nazo.MainActivity]. Work stays off the
+     * main thread and runs even when gameplay sound is disabled because the
+     * Accessibility picker can always audition its voices.
+     */
+    fun warmUp(context: Context) {
+        if (!warmUpStarted.compareAndSet(false, true)) return
+        val selectedTheme = getTheme(context.applicationContext)
+        prepareExecutor.execute {
+            initialSoundWarmUpPlan(selectedTheme).forEach { item ->
+                prepareClip(item.theme, item.cue)
+            }
+        }
     }
 
     /**
@@ -108,106 +192,205 @@ object Sounds {
     fun preview(context: Context, theme: SoundTheme = getTheme(context)) =
         play(
             context = context,
-            key = "correct",
+            cue = SoundCue.CORRECT,
             isPreview = true,
             themeOverride = theme,
-        ) { selectedTheme ->
-            correctCue(selectedTheme)
-        }
+        )
 
     /** Bright little up-chime (E5 → A5). */
-    fun correct(context: Context) =
-        play(context, "correct") { theme -> correctCue(theme) }
+    fun correct(context: Context) = play(context, SoundCue.CORRECT)
 
     /** Soft descending "wah" (Eb4 → Bb3) — also used for time-up. */
-    fun wrong(context: Context) =
-        play(context, "wrong") { t -> notes(t, 311.13 to 90, 233.08 to 190) }
+    fun wrong(context: Context) = play(context, SoundCue.WRONG)
 
     /** Game-complete arpeggio (C5 E5 G5 C6). */
-    fun complete(context: Context) =
-        play(context, "complete") { t -> notes(t, 523.25 to 85, 659.25 to 85, 783.99 to 85, 1046.5 to 240) }
+    fun complete(context: Context) = play(context, SoundCue.COMPLETE)
 
     /** New-record fanfare (G5 C6 E6) — fires with the badge pop. */
-    fun record(context: Context) =
-        play(context, "record") { t -> notes(t, 783.99 to 95, 1046.5 to 95, 1318.5 to 320) }
+    fun record(context: Context) = play(context, SoundCue.RECORD)
 
     /**
-     * Per-variant celebration cue, paired with the victory confetti
-     * (Appearance → Celebrations). Queued on the same worker as [complete],
-     * so it plays right AFTER the completion arpeggio instead of over it.
+     * Per-variant celebration cue, paired with the victory confetti. Calls stay
+     * serialized after [complete], preserving the existing Results sequence.
      */
-    fun celebration(context: Context, style: String) = when (style) {
-        // One big pop: short bright hit + ring-out.
-        "burst" -> play(context, "celeb_burst") { t -> notes(t, 1046.5 to 60, 1568.0 to 200) }
-        // Fountain: quick rising run.
-        "festive" -> play(context, "celeb_festive") { t -> notes(t, 523.25 to 60, 659.25 to 60, 783.99 to 60, 1046.5 to 60, 1318.5 to 180) }
-        // Shower: gentle falling twinkle.
-        "rain" -> play(context, "celeb_rain") { t -> notes(t, 1318.5 to 80, 1046.5 to 80, 880.0 to 80, 659.25 to 200) }
-        // Two cannons: low pop, then high pop.
-        "cannons" -> play(context, "celeb_cannons") { t -> notes(t, 392.0 to 70, 783.99 to 70, 392.0 to 70, 1046.5 to 180) }
-        // Staggered pops climbing like fireworks.
-        "fireworks" -> play(context, "celeb_fireworks") { t -> notes(t, 1046.5 to 55, 1318.5 to 55, 1568.0 to 55, 2093.0 to 160) }
-        else -> Unit // "none" or unknown → silence
+    fun celebration(context: Context, style: String) {
+        val cue = when (style) {
+            "burst" -> SoundCue.CELEBRATION_BURST
+            "festive" -> SoundCue.CELEBRATION_FESTIVE
+            "rain" -> SoundCue.CELEBRATION_RAIN
+            "cannons" -> SoundCue.CELEBRATION_CANNONS
+            "fireworks" -> SoundCue.CELEBRATION_FIREWORKS
+            else -> return // "none" or unknown → silence
+        }
+        play(context, cue)
     }
 
-    // ------------------------------------------------------------------
-
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "nazo-sounds").apply { isDaemon = true }
+    private fun prepareTheme(theme: SoundTheme) {
+        prepareExecutor.execute {
+            SoundCue.values().forEach { cue -> prepareClip(theme, cue) }
+        }
     }
-
-    /**
-     * Rendered PCM, keyed by THEME AND effect — the same effect sounds
-     * different per theme, so the theme id has to be part of the key or a
-     * switch would keep replaying the previously cached voice.
-     */
-    private val cache = ConcurrentHashMap<String, ShortArray>()
 
     private fun play(
         context: Context,
-        key: String,
+        cue: SoundCue,
         isPreview: Boolean = false,
         themeOverride: SoundTheme? = null,
-        build: (SoundTheme) -> ShortArray,
     ) {
         if (!shouldPlaySound(soundEnabled = isEnabled(context), isPreview = isPreview)) return
-        // Read on the caller's thread: it is a cheap SharedPreferences hit and
-        // it means a theme change applies to the very next sound. Picker previews
-        // instead receive the clicked theme directly, avoiding persistence races.
         val theme = themeOverride ?: getTheme(context)
-        executor.execute {
+        val previewRequestId = if (isPreview) latestPreviewRequestId.incrementAndGet() else null
+
+        playbackExecutor.execute {
+            if (!isCurrentSoundRequest(previewRequestId, latestPreviewRequestId.get())) {
+                return@execute
+            }
             runCatching {
-                val pcm = cache.getOrPut("${theme.id}:$key") { build(theme) }
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setSampleRate(SAMPLE_RATE)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(pcm.size * 2)
-                    .build()
-                track.write(pcm, 0, pcm.size)
-                track.play()
-                // Static mode: wait out the clip on this worker (plays are
-                // serialized anyway), then free the native track.
-                Thread.sleep((pcm.size * 1000L / SAMPLE_RATE) + 40)
-                track.release()
+                val cacheKey = cacheKey(theme, cue)
+                val clip = preparedClips[cacheKey] ?: prepareClip(theme, cue) ?: return@runCatching
+                playPreparedClip(cacheKey, clip, previewRequestId)
             }
         }
     }
 
-    /** Shared cue so gameplay and picker previews can never drift apart. */
-    private fun correctCue(theme: SoundTheme): ShortArray =
-        notes(theme, 659.25 to 70, 880.0 to 160)
+    /**
+     * Creates a fully written MODE_STATIC track. If warm-up and an unusually
+     * early tap race, only one prepared clip wins and the duplicate is released.
+     */
+    private fun prepareClip(theme: SoundTheme, cue: SoundCue): PreparedClip? {
+        val key = cacheKey(theme, cue)
+        preparedClips[key]?.let { return it }
+        return runCatching {
+            val pcm = pcmCache.computeIfAbsent(key) { renderCue(theme, cue) }
+            val candidate = PreparedClip(pcm = pcm, track = createTrack(pcm))
+            val existing = preparedClips.putIfAbsent(key, candidate)
+            if (existing != null) {
+                candidate.track.release()
+                existing
+            } else {
+                candidate
+            }
+        }.getOrNull()
+    }
+
+    private fun createTrack(pcm: ShortArray): AudioTrack {
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(SAMPLE_RATE)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .setBufferSizeInBytes(pcm.size * Short.SIZE_BYTES)
+            .build()
+        return try {
+            val written = track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+            check(written == pcm.size) { "AudioTrack accepted $written of ${pcm.size} frames" }
+            track
+        } catch (failure: Throwable) {
+            track.release()
+            throw failure
+        }
+    }
+
+    private fun playPreparedClip(
+        cacheKey: String,
+        clip: PreparedClip,
+        previewRequestId: Long?,
+    ) {
+        var track = clip.track
+        if (clip.hasPlayed) {
+            runCatching {
+                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+            }
+            if (track.reloadStaticData() != AudioTrack.SUCCESS) {
+                track.release()
+                track = createTrack(clip.pcm)
+                clip.track = track
+                clip.hasPlayed = false
+            }
+        }
+
+        track.play()
+        clip.hasPlayed = true
+        val expectedMillis = clip.pcm.size * 1_000L / SAMPLE_RATE
+        val deadline = SystemClock.uptimeMillis() + expectedMillis + COLD_START_GRACE_MILLIS
+        var completed = false
+        var superseded = false
+
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (!isCurrentSoundRequest(previewRequestId, latestPreviewRequestId.get())) {
+                superseded = true
+                break
+            }
+            if (track.playbackHeadPosition >= clip.pcm.size) {
+                completed = true
+                break
+            }
+            Thread.sleep(PLAYBACK_POLL_MILLIS)
+        }
+        runCatching { track.stop() }
+
+        // A real timeout means the cached native track is unhealthy. Rebuild it
+        // next time. Superseded previews are healthy and merely stopped early.
+        if (!completed && !superseded && preparedClips.remove(cacheKey, clip)) {
+            track.release()
+        }
+    }
+
+    private fun cacheKey(theme: SoundTheme, cue: SoundCue): String =
+        "${theme.id}:${cue.key}"
+
+    private fun renderCue(theme: SoundTheme, cue: SoundCue): ShortArray = when (cue) {
+        SoundCue.CORRECT -> notes(theme, 659.25 to 70, 880.0 to 160)
+        SoundCue.WRONG -> notes(theme, 311.13 to 90, 233.08 to 190)
+        SoundCue.COMPLETE -> notes(
+            theme,
+            523.25 to 85,
+            659.25 to 85,
+            783.99 to 85,
+            1046.5 to 240,
+        )
+        SoundCue.RECORD -> notes(theme, 783.99 to 95, 1046.5 to 95, 1318.5 to 320)
+        SoundCue.CELEBRATION_BURST -> notes(theme, 1046.5 to 60, 1568.0 to 200)
+        SoundCue.CELEBRATION_FESTIVE -> notes(
+            theme,
+            523.25 to 60,
+            659.25 to 60,
+            783.99 to 60,
+            1046.5 to 60,
+            1318.5 to 180,
+        )
+        SoundCue.CELEBRATION_RAIN -> notes(
+            theme,
+            1318.5 to 80,
+            1046.5 to 80,
+            880.0 to 80,
+            659.25 to 200,
+        )
+        SoundCue.CELEBRATION_CANNONS -> notes(
+            theme,
+            392.0 to 70,
+            783.99 to 70,
+            392.0 to 70,
+            1046.5 to 180,
+        )
+        SoundCue.CELEBRATION_FIREWORKS -> notes(
+            theme,
+            1046.5 to 55,
+            1318.5 to 55,
+            1568.0 to 55,
+            2093.0 to 160,
+        )
+    }
 
     /**
      * One sample of the theme's waveform at [phase] radians, normalised to
@@ -243,8 +426,9 @@ object Sounds {
                 val t = i.toDouble() / SAMPLE_RATE
                 val env = (if (i < attack) i.toDouble() / attack else 1.0) *
                     exp(-theme.decay * i / n)
-                val s = waveform(theme, 2 * PI * freq * t)
-                out[offset + i] = (s * env * theme.gain * Short.MAX_VALUE).toInt().toShort()
+                val sample = waveform(theme, 2 * PI * freq * t)
+                out[offset + i] =
+                    (sample * env * theme.gain * Short.MAX_VALUE).toInt().toShort()
             }
             offset += n
         }

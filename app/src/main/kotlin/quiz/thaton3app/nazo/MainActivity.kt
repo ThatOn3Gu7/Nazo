@@ -29,6 +29,7 @@ import quiz.thaton3app.nazo.data.UpdateScheduler
 import quiz.thaton3app.nazo.data.settings.ThemePreferences
 import quiz.thaton3app.nazo.performance.PerformanceBudget
 import quiz.thaton3app.nazo.performance.PerformanceMonitor
+import quiz.thaton3app.nazo.sound.Sounds
 import quiz.thaton3app.nazo.ui.NazoApp
 import quiz.thaton3app.nazo.widget.NazoWidgetProvider
 
@@ -61,6 +62,9 @@ open class MainActivity : ComponentActivity() {
             return
         }
         CrashReporter.note("Main activity created")
+        // Prepare PCM and native static tracks while the launch UI settles, so
+        // the first preview or answer cue is as responsive as every later one.
+        Sounds.warmUp(applicationContext)
         // Schedule background update checks per the saved frequency preference.
         UpdateScheduler.apply(this, UpdatePrefs(this).updateSchedule)
         // Successful package replacement normally delivers MY_PACKAGE_REPLACED
