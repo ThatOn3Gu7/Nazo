@@ -229,8 +229,8 @@ internal val settingsSearchCatalog: List<SettingsSearchEntry> = listOf(
     ),
     searchEntry(
         SettingsSearchIds.VictoryConfetti, SettingsSearchRoute.Appearance,
-        "Victory confetti", "Celebrations", "Choose the end-of-game celebration style.",
-        "celebration", "results animation", "confetti",
+        "Victory confetti", "Celebrations", "Choose the end-of-game particle and motion preset.",
+        "celebration", "results animation", "confetti", "ribbons", "dots", "diamonds", "star sparks",
     ),
     searchEntry(
         SettingsSearchIds.GenerateSpark, SettingsSearchRoute.Appearance,
