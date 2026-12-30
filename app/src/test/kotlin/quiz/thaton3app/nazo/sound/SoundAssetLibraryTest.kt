@@ -63,6 +63,19 @@ class SoundAssetLibraryTest {
     }
 
     @Test
+    fun correctFeedbackUsesMultiAttackSuccessStingers() {
+        listOf("nazo", "pixel", "softwood", "prism").forEach { theme ->
+            val pcm = decodePcm16Wave(
+                File(rawDirectory, "sfx_${theme}_correct.wav").readBytes(),
+            )
+            assertTrue(
+                "$theme correct feedback collapsed back into a thud",
+                countDistinctAttacks(pcm) >= 6,
+            )
+        }
+    }
+
+    @Test
     fun offlineRendererUsesSeveralSoundModelsAndDedicatedThemeScores() {
         val generator = File(repoRoot, "tools/generate_sound_assets.py").readText()
 
@@ -109,6 +122,33 @@ class SoundAssetLibraryTest {
         assertNotEquals(0, decodePcm16Wave(valid).size)
         assertFailsRequirement { decodePcm16Wave(invalidHeader) }
         assertFailsRequirement { decodePcm16Wave(stereo) }
+    }
+
+    /** Counts separated rises in 5 ms RMS windows; the initial attack is implicit. */
+    private fun countDistinctAttacks(pcm: ShortArray): Int {
+        val windowSize = SOUND_SAMPLE_RATE / 200
+        val energies = pcm.asList().chunked(windowSize)
+            .filter { it.size == windowSize }
+            .map { window ->
+                kotlin.math.sqrt(
+                    window.sumOf { sample -> sample.toLong() * sample.toLong() }.toDouble() /
+                        window.size,
+                )
+            }
+        val rises = energies.zipWithNext { previous, current -> current - previous }
+        val threshold = (rises.maxOrNull() ?: return 0) * 0.20
+        val minimumSpacing = 7 // 35 ms: one onset, not several resonant cycles.
+        val peaks = mutableListOf<Int>()
+
+        for (index in 1 until rises.lastIndex) {
+            val isPeak = rises[index] >= threshold &&
+                rises[index] >= rises[index - 1] &&
+                rises[index] > rises[index + 1]
+            if (isPeak && (peaks.isEmpty() || index - peaks.last() >= minimumSpacing)) {
+                peaks += index
+            }
+        }
+        return peaks.size + 1
     }
 
     private fun assertFailsRequirement(block: () -> Unit) {

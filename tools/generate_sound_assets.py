@@ -50,7 +50,7 @@ THEMES = ("nazo", "pixel", "softwood", "prism")
 # Duration is part of each cue's character rather than a shared melody template.
 DURATIONS: dict[str, dict[str, float]] = {
     "nazo": {
-        "correct": 0.42,
+        "correct": 0.68,
         "wrong": 0.50,
         "complete": 1.12,
         "record": 1.55,
@@ -61,7 +61,7 @@ DURATIONS: dict[str, dict[str, float]] = {
         "celeb_fireworks": 1.42,
     },
     "pixel": {
-        "correct": 0.34,
+        "correct": 0.58,
         "wrong": 0.43,
         "complete": 0.92,
         "record": 1.36,
@@ -72,7 +72,7 @@ DURATIONS: dict[str, dict[str, float]] = {
         "celeb_fireworks": 1.28,
     },
     "softwood": {
-        "correct": 0.39,
+        "correct": 0.65,
         "wrong": 0.46,
         "complete": 1.06,
         "record": 1.42,
@@ -83,7 +83,7 @@ DURATIONS: dict[str, dict[str, float]] = {
         "celeb_fireworks": 1.22,
     },
     "prism": {
-        "correct": 0.47,
+        "correct": 0.76,
         "wrong": 0.58,
         "complete": 1.24,
         "record": 1.72,
@@ -511,11 +511,17 @@ def render_nazo(cue: str, rng: np.random.Generator) -> FloatAudio:
     out = blank(duration)
 
     if cue == "correct":
-        add(out, karplus_pluck(0.31, midi(74), rng, 0.994, 0.52), 0.000, 0.62)
-        add(out, wood_hit(0.18, 690.0, rng, depth=0.36), 0.012, 0.28)
-        add(out, glass_hit(0.22, midi(86), rng, frost=0.34), 0.082, 0.26)
-        add(out, air_sweep(0.17, rng, rising=True, brightness=0.34), 0.025, 0.055)
-        out = synthetic_space(out, rng, size=0.22, wet=0.12, dark=0.35)
+        # A quick three-note lift answers with a three-note major-pentatonic
+        # cadence: unmistakably a success stinger, not merely a tactile thud.
+        pattern = ((0.000, 74), (0.056, 78), (0.112, 81), (0.218, 86), (0.278, 83), (0.342, 86))
+        for index, (start, note) in enumerate(pattern):
+            note_duration = 0.32 if index < len(pattern) - 1 else 0.36
+            gain = 0.22 if index < 3 else 0.27
+            add(out, karplus_pluck(note_duration, midi(note), rng, 0.993, 0.58), start, gain)
+            add(out, wood_hit(0.115, midi(note) * 0.72, rng, depth=0.24), start, 0.055)
+        add(out, glass_hit(0.25, midi(93), rng, frost=0.26), 0.342, 0.13)
+        add(out, air_sweep(0.31, rng, rising=True, brightness=0.38), 0.120, 0.045)
+        out = synthetic_space(out, rng, size=0.25, wet=0.13, dark=0.32)
 
     elif cue == "wrong":
         add(out, drum_hit(0.40, 108.0, rng, tightness=0.22), 0.000, 0.44)
@@ -594,11 +600,22 @@ def render_pixel(cue: str, rng: np.random.Generator) -> FloatAudio:
     out = blank(duration)
 
     if cue == "correct":
-        add(out, digital_voice(0.21, 420.0, 980.0, rng, metallic=0.31), 0.000, 0.55)
-        add(out, digital_voice(0.19, 760.0, 1_540.0, rng, metallic=0.58), 0.055, 0.40)
-        for start in (0.018, 0.042, 0.068):
-            add(out, fm_voice(0.045, 2_300.0, 2.0, 1.2, 0.008, 0.020), start, 0.10)
-        out = bitcrush(out, bits=11, hold=1)
+        pattern = (
+            (0.000, 520.0),
+            (0.047, 660.0),
+            (0.096, 785.0),
+            (0.185, 1_045.0),
+            (0.238, 990.0),
+            (0.296, 1_320.0),
+        )
+        for index, (start, frequency) in enumerate(pattern):
+            voice = fm_voice(0.19, frequency, 2.0, 1.8, 0.020, 0.080)
+            add(out, voice, start, 0.20 if index < 3 else 0.25)
+        add(out, digital_voice(0.24, 880.0, 1_850.0, rng, metallic=0.48), 0.286, 0.16)
+        for start in (0.000, 0.096, 0.185, 0.296):
+            tick = colored_noise(0.025, rng, 2_400.0, 13_000.0) * exp_envelope(0.025, 0.005)
+            add(out, tick, start, 0.05)
+        out = synthetic_space(bitcrush(out, bits=11, hold=1), rng, 0.18, 0.07, 0.12)
 
     elif cue == "wrong":
         add(out, digital_voice(0.31, 520.0, 118.0, rng, metallic=0.76), 0.000, 0.53)
@@ -685,9 +702,13 @@ def render_softwood(cue: str, rng: np.random.Generator) -> FloatAudio:
     out = blank(duration)
 
     if cue == "correct":
-        add(out, wood_hit(0.31, midi(69), rng, depth=0.28), 0.000, 0.62)
-        add(out, karplus_pluck(0.27, midi(76), rng, 0.991, 0.30), 0.060, 0.31)
-        add(out, wood_hit(0.20, midi(81), rng, depth=0.18), 0.104, 0.22)
+        pattern = ((0.000, 67), (0.060, 71), (0.122, 74), (0.230, 79), (0.292, 76), (0.356, 79))
+        for index, (start, note) in enumerate(pattern):
+            gain = 0.20 if index < 3 else 0.25
+            add(out, wood_hit(0.25, midi(note), rng, depth=0.18), start, gain)
+            add(out, karplus_pluck(0.27, midi(note) * 2.0, rng, 0.990, 0.29), start, 0.08)
+        add(out, rainstick(0.24, rng, wooden=True), 0.285, 0.055)
+        out = synthetic_space(out, rng, 0.14, 0.06, 0.78)
 
     elif cue == "wrong":
         add(out, wood_hit(0.39, 174.0, rng, depth=0.96), 0.000, 0.61)
@@ -762,10 +783,13 @@ def render_prism(cue: str, rng: np.random.Generator) -> FloatAudio:
     out = blank(duration)
 
     if cue == "correct":
-        add(out, glass_hit(0.40, midi(86), rng, frost=0.14), 0.000, 0.40)
-        add(out, glass_hit(0.32, midi(98), rng, frost=0.06), 0.075, 0.32)
-        add(out, sine_glide(0.29, 560.0, 1_320.0, 0.09, 0.014, 0.055, 0.72), 0.025)
-        out = synthetic_space(out, rng, 0.53, 0.22, 0.23)
+        pattern = ((0.000, 79), (0.068, 83), (0.138, 86), (0.258, 91), (0.330, 88), (0.405, 91))
+        for index, (start, note) in enumerate(pattern):
+            frost = 0.20 if index < 3 else 0.10
+            add(out, glass_hit(0.36, midi(note), rng, frost=frost), start, 0.18 if index < 3 else 0.23)
+        add(out, sine_glide(0.38, 520.0, 1_680.0, 0.075, 0.018, 0.070, 0.76), 0.105)
+        add(out, sparkle_cluster(0.31, rng, 6, 3_000.0, 8_500.0, 0.10), 0.385, 0.12)
+        out = synthetic_space(out, rng, 0.61, 0.24, 0.20)
 
     elif cue == "wrong":
         add(out, glass_hit(0.45, midi(62), rng, frost=0.86), 0.000, 0.44)
@@ -906,6 +930,24 @@ def spectral_centroid(audio: FloatAudio) -> float:
     return float(np.sum(spectrum * frequencies) / total)
 
 
+def distinct_attack_count(audio: FloatAudio) -> int:
+    """Estimate separated attacks from rises in non-overlapping 5 ms RMS windows."""
+    window_size = SAMPLE_RATE // 200
+    complete = len(audio) // window_size * window_size
+    windows = audio[:complete].reshape(-1, window_size)
+    energies = np.sqrt(np.mean(windows * windows, axis=1))
+    rises = np.diff(energies)
+    if not len(rises):
+        return 0
+    threshold = float(np.max(rises)) * 0.20
+    peaks: list[int] = []
+    for index in range(1, len(rises) - 1):
+        is_peak = rises[index] >= threshold and rises[index] >= rises[index - 1] and rises[index] > rises[index + 1]
+        if is_peak and (not peaks or index - peaks[-1] >= 7):
+            peaks.append(index)
+    return len(peaks) + 1
+
+
 def render_library(output_dir: Path) -> list[Path]:
     output_dir.mkdir(parents=True, exist_ok=True)
     rendered: list[Path] = []
@@ -921,10 +963,14 @@ def render_library(output_dir: Path) -> list[Path]:
             write_wave(path, audio)
             rendered.append(path)
             rms = math.sqrt(float(np.mean(audio * audio)))
+            attacks = distinct_attack_count(audio) if cue == "correct" else None
+            if attacks is not None and attacks < 6:
+                raise ValueError(f"{theme}/{cue} has only {attacks} distinct attacks")
+            attack_summary = f" attacks={attacks}" if attacks is not None else ""
             print(
                 f"{theme:8} {cue:18} {len(audio) / SAMPLE_RATE:4.2f}s "
                 f"rms={rms:0.3f} peak={np.max(np.abs(audio)):0.3f} "
-                f"centroid={spectral_centroid(audio):5.0f}Hz"
+                f"centroid={spectral_centroid(audio):5.0f}Hz{attack_summary}"
             )
     return rendered
 

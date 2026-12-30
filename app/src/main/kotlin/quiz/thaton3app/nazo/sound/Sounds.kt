@@ -348,7 +348,7 @@ object Sounds {
             themeOverride = theme,
         )
 
-    /** Short, affirmative two-part answer cue. */
+    /** Compact six-attack rising success stinger. */
     fun correct(context: Context) = play(context, SoundCue.CORRECT)
 
     /** Gentle descending correction cue, also used for time-up. */
