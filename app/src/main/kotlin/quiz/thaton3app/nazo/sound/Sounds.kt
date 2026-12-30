@@ -16,9 +16,9 @@ import quiz.thaton3app.nazo.R
  * The available sound identities (Settings → Accessibility studio → Sound style).
  *
  * Their persisted ids intentionally remain compatible with existing installs
- * and backups. The original generated waveforms have been replaced by a
- * coordinated library of original, pre-rendered cues: each event has its own
- * composition, transient, body, and tail instead of sharing one note recipe.
+ * and backups. Every bundled cue is rendered offline from an original procedural
+ * score: each event has its own synthesis model, composition, material, space,
+ * transient, and tail instead of sharing one melody or oscillator recipe.
  */
 enum class SoundTheme(
     val id: String,
@@ -28,22 +28,22 @@ enum class SoundTheme(
     CHIME(
         "chime",
         "Nazo Signature",
-        "Warm tactile plucks with a subtle crystal finish",
+        "Warm anime-adventure tactility with paper, breath, and restrained magic",
     ),
     ARCADE(
         "arcade",
-        "Pixel Pop",
-        "Rounded retro tones without the harsh square-wave buzz",
+        "Neon Circuit",
+        "Punchy futuristic pulses, data textures, and controlled glitches",
     ),
     MARIMBA(
         "marimba",
-        "Softwood",
-        "Felted wood and gentle mallet strikes",
+        "Hearthwood",
+        "Deep wood, bamboo, hand percussion, and seed-like detail",
     ),
     BELL(
         "bell",
-        "Prism",
-        "Clear glass tones with a controlled shimmer",
+        "Astral Veil",
+        "Magical crystal, distant energy, and mysterious ambient space",
     ),
     ;
 
@@ -93,7 +93,7 @@ internal fun initialSoundWarmUpPlan(selectedTheme: SoundTheme): List<SoundWarmUp
 internal fun isCurrentSoundRequest(previewRequestId: Long?, latestPreviewRequestId: Long): Boolean =
     previewRequestId == null || previewRequestId == latestPreviewRequestId
 
-internal const val SOUND_SAMPLE_RATE = 32_000
+internal const val SOUND_SAMPLE_RATE = 48_000
 
 /**
  * Decode the small PCM WAV assets without MediaPlayer or a codec startup path.

@@ -16,7 +16,7 @@ class SoundAssetLibraryTest {
     fun persistedThemeIdsStayCompatibleWhilePlayerFacingIdentitiesImprove() {
         assertEquals(listOf("chime", "arcade", "marimba", "bell"), SoundTheme.values().map { it.id })
         assertEquals(
-            listOf("Nazo Signature", "Pixel Pop", "Softwood", "Prism"),
+            listOf("Nazo Signature", "Neon Circuit", "Hearthwood", "Astral Veil"),
             SoundTheme.values().map { it.label },
         )
         assertEquals(SoundTheme.CHIME, SoundTheme.DEFAULT)
@@ -37,16 +37,49 @@ class SoundAssetLibraryTest {
         assertEquals(36, actualFiles.size)
 
         val fingerprints = mutableSetOf<Int>()
+        SoundCue.values().forEach { cue ->
+            val frameCounts = themeStems.map { theme ->
+                decodePcm16Wave(File(rawDirectory, "sfx_${theme}_${cue.key}.wav").readBytes()).size
+            }
+            assertTrue("${cue.key} still shares one temporal template", frameCounts.toSet().size >= 3)
+        }
+
         actualFiles.forEach { asset ->
             val pcm = decodePcm16Wave(asset.readBytes())
             val durationMillis = pcm.size * 1_000L / SOUND_SAMPLE_RATE
             val peak = pcm.maxOf { sample -> kotlin.math.abs(sample.toInt()) }
+            val meanSquare = pcm.sumOf { sample ->
+                sample.toLong() * sample.toLong()
+            }.toDouble() / pcm.size
+            val rms = kotlin.math.sqrt(meanSquare)
 
-            assertTrue("${asset.name} is unexpectedly short", durationMillis >= 380L)
-            assertTrue("${asset.name} is unexpectedly long", durationMillis <= 1_100L)
-            assertTrue("${asset.name} is effectively silent", peak >= 16_000)
+            assertTrue("${asset.name} is unexpectedly short", durationMillis >= 320L)
+            assertTrue("${asset.name} is unexpectedly long", durationMillis <= 1_750L)
+            assertTrue("${asset.name} is effectively silent", rms >= 2_400.0)
+            assertTrue("${asset.name} has no useful transient", peak >= 7_500)
             assertTrue("${asset.name} clips", peak < Short.MAX_VALUE)
             assertTrue("${asset.name} duplicates another cue", fingerprints.add(pcm.contentHashCode()))
+        }
+    }
+
+    @Test
+    fun offlineRendererUsesSeveralSoundModelsAndDedicatedThemeScores() {
+        val generator = File(repoRoot, "tools/generate_sound_assets.py").readText()
+
+        listOf(
+            "modal_impact(",
+            "karplus_pluck(",
+            "fm_voice(",
+            "paper_snap(",
+            "rainstick(",
+            "sparkle_cluster(",
+            "synthetic_space(",
+            "render_nazo(",
+            "render_pixel(",
+            "render_softwood(",
+            "render_prism(",
+        ).forEach { technique ->
+            assertTrue("Missing procedural technique: $technique", generator.contains(technique))
         }
     }
 

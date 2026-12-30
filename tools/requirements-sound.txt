@@ -1,0 +1,4 @@
+# Offline-only dependencies for tools/generate_sound_assets.py.
+# Android builds and app runtime do not install or execute these packages.
+numpy==2.2.6
+scipy==1.15.3
