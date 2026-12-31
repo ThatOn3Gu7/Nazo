@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
@@ -15,19 +16,28 @@ import kotlin.math.sin
  * The available sound-effect voices (Settings → Accessibility studio → Sound style).
  *
  * Every effect in [Sounds] is synthesised from the same note sequences, so a
- * theme changes only the TIMBRE — the waveform, how fast the note decays, how
- * sharp the attack is, and a per-theme gain that keeps all four at a similar
+ * theme changes only the TIMBRE and ENVELOPE — the waveform, how fast the note
+ * decays, how soft the attack and release are, how much neighbouring notes in a
+ * phrase overlap, and a per-theme gain that keeps all four at a similar
  * perceived loudness. Nothing here is an audio asset, so adding voices costs no
  * APK size, and every existing caller picks the choice up for free.
  *
- * [CHIME] reproduces the original sound exactly (verified sample-for-sample
- * against the previous implementation) and remains the default, so an existing
- * user hears no change until they pick something else.
+ * CHIME is the default and remains the softest, warmest voice — tuned to read
+ * like a gentle "ding" rather than a dry digital blip. ARCADE deliberately
+ * keeps its hard-edged retro crunch; the other themes keep their own
+ * character too. See [Sounds.correctCue] for the one effect most players will
+ * hear most often.
  *
- * @param wave   waveform shape, see [Sounds.waveform]
- * @param decay  exponential decay rate across the note; higher = shorter
+ * @param wave     waveform shape, see [Sounds.oscillator]
+ * @param decay    exponential decay rate across the note; higher = shorter
  * @param attackMs fade-in, which stops the note clicking at onset
- * @param gain   peak amplitude, tuned so no theme is noticeably louder
+ * @param releaseMs fade-out at the very end of the note (a short raised-cosine
+ *   taper to exact silence), which stops the note clicking at its tail — the
+ *   main source of the old "clank" — regardless of how [decay] is tuned
+ * @param legatoMs how far the next note's onset overlaps the previous note's
+ *   release when several notes play as one phrase (see [Sounds.notes]); 0
+ *   keeps notes fully separate, which is what ARCADE's retro blips want
+ * @param gain     peak amplitude, tuned so no theme is noticeably louder
  */
 enum class SoundTheme(
     val id: String,
@@ -36,12 +46,14 @@ enum class SoundTheme(
     internal val wave: String,
     internal val decay: Double,
     internal val attackMs: Int,
+    internal val releaseMs: Int,
+    internal val legatoMs: Int,
     internal val gain: Double,
 ) {
-    CHIME("chime", "Chime", "Soft bell-like tones — the original Nazo sound", "chime", 3.0, 4, 0.32),
-    ARCADE("arcade", "Arcade", "Crunchy 8-bit square-wave blips", "square", 1.2, 1, 0.20),
-    MARIMBA("marimba", "Marimba", "Warm wooden mallet notes that fade fast", "sine", 6.0, 2, 0.34),
-    BELL("bell", "Bell", "Bright glassy bells with a long ring", "bell", 2.0, 4, 0.28),
+    CHIME("chime", "Chime", "Soft, warm bell-like tones — the default Nazo sound", "chime", 2.2, 10, 45, 32, 0.30),
+    ARCADE("arcade", "Arcade", "Crunchy 8-bit square-wave blips", "square", 1.2, 1, 8, 0, 0.20),
+    MARIMBA("marimba", "Marimba", "Warm wooden mallet notes that fade fast", "sine", 6.0, 2, 30, 10, 0.34),
+    BELL("bell", "Bell", "Bright glassy bells with a long ring", "bell", 2.0, 4, 55, 28, 0.28),
     ;
 
     companion object {
@@ -115,7 +127,10 @@ object Sounds {
             correctCue(selectedTheme)
         }
 
-    /** Bright little up-chime (E5 → A5). */
+    /**
+     * Warm "ding~dong" (E5 → A5) — one connected legato phrase rather than two
+     * separate hits, so it reads as a single soft chime instead of a blip.
+     */
     fun correct(context: Context) =
         play(context, "correct") { theme -> correctCue(theme) }
 
@@ -205,49 +220,97 @@ object Sounds {
         }
     }
 
-    /** Shared cue so gameplay and picker previews can never drift apart. */
+    /**
+     * Shared cue so gameplay and picker previews can never drift apart.
+     *
+     * Deliberately longer and more legato than a plain "blip-blip": the rising
+     * fourth (E5 → A5) overlaps its own tail via [SoundTheme.legatoMs], so it
+     * plays back as one soft connected "ding~dong" — the warm, rounded feel a
+     * correct answer should have — instead of two short disconnected hits.
+     */
     private fun correctCue(theme: SoundTheme): ShortArray =
-        notes(theme, 659.25 to 70, 880.0 to 160)
+        notes(theme, 659.25 to 150, 880.0 to 320)
 
     /**
-     * One sample of the theme's waveform at [phase] radians, normalised to
-     * roughly ±1 so [SoundTheme.gain] alone controls level.
-     *
-     * CHIME is the original "sine + quiet 2nd harmonic" voice and must stay
-     * exactly as it was.
+     * One sample of the theme's waveform for [freqHz] at time [t] seconds,
+     * normalised to roughly ±1 so [SoundTheme.gain] alone controls level.
      */
-    private fun waveform(theme: SoundTheme, phase: Double): Double = when (theme.wave) {
-        // Sine plus a quiet octave — soft and bell-like.
-        "chime" -> (sin(phase) + 0.35 * sin(2 * phase)) / 1.35
+    private fun oscillator(theme: SoundTheme, freqHz: Double, t: Double): Double = when (theme.wave) {
+        // A tight three-voice unison (±0.6% detune) plus a quiet octave above
+        // and a softer sub-octave below. The slight detune is what makes a
+        // real chime sound rounded instead of a sterile single sine — the
+        // same gentle "beating" a physical strike produces naturally — while
+        // the sub-octave adds body/warmth without adding any harshness.
+        "chime" -> {
+            val unison = (
+                sin(2 * PI * freqHz * t) +
+                    sin(2 * PI * freqHz * 1.006 * t) +
+                    sin(2 * PI * freqHz * 0.994 * t)
+                ) / 3.0
+            val octaveUp = 0.28 * sin(2 * PI * 2.0 * freqHz * t)
+            val octaveDown = 0.14 * sin(2 * PI * 0.5 * freqHz * t)
+            (unison + octaveUp + octaveDown) / 1.42
+        }
         // Square wave: all odd harmonics, the classic chiptune buzz. Trimmed to
         // 0.75 because a full-scale square is far louder than a sine.
-        "square" -> if (sin(phase) >= 0) 0.75 else -0.75
+        "square" -> if (sin(2 * PI * freqHz * t) >= 0) 0.75 else -0.75
         // Pure sine: no harmonics at all, which with a fast decay reads as a
         // wooden mallet.
-        "sine" -> sin(phase)
+        "sine" -> sin(2 * PI * freqHz * t)
         // Inharmonic partials (2.76x, 5.4x) are what makes a struck bell sound
-        // metallic rather than musical.
-        "bell" -> (sin(phase) + 0.50 * sin(2.76 * phase) + 0.25 * sin(5.40 * phase)) / 1.75
-        else -> sin(phase)
+        // metallic rather than musical; trimmed slightly from the original mix
+        // so the ring stays bright without tipping into harsh.
+        "bell" -> {
+            val phase = 2 * PI * freqHz * t
+            (sin(phase) + 0.45 * sin(2.76 * phase) + 0.20 * sin(5.40 * phase)) / 1.65
+        }
+        else -> sin(2 * PI * freqHz * t)
     }
 
-    /** Renders a note sequence in [theme]: (frequencyHz to durationMs) pairs. */
+    /**
+     * Renders a note sequence in [theme]: (frequencyHz to durationMs) pairs.
+     *
+     * Every note gets its own soft attack, exponential decay, AND an explicit
+     * raised-cosine release that tapers it to exact silence — the release is
+     * what the original engine was missing, and its absence is what made every
+     * cue sound like it ended on a hard digital "click" no matter how the
+     * decay was tuned. When [SoundTheme.legatoMs] is non-zero, consecutive
+     * notes are additively cross-faded over that window (release of one note
+     * fading out under the attack of the next) instead of placed back-to-back,
+     * so a multi-note cue reads as one connected phrase rather than separate
+     * blips.
+     */
     private fun notes(theme: SoundTheme, vararg parts: Pair<Double, Int>): ShortArray {
-        val total = parts.sumOf { (it.second * SAMPLE_RATE) / 1000 }
-        val out = ShortArray(total)
-        var offset = 0
-        parts.forEach { (freq, durMs) ->
-            val n = (durMs * SAMPLE_RATE) / 1000
+        val noteSamples = parts.map { (_, durMs) -> (durMs * SAMPLE_RATE) / 1000 }
+        val overlap = ((SAMPLE_RATE * theme.legatoMs) / 1000)
+            .coerceAtMost((noteSamples.minOrNull() ?: 0) / 2)
+            .coerceAtLeast(0)
+        val total = noteSamples.sum() - overlap * (parts.size - 1).coerceAtLeast(0)
+        val mix = DoubleArray(total.coerceAtLeast(1))
+
+        var cursor = 0
+        parts.forEachIndexed { index, (freq, _) ->
+            val n = noteSamples[index]
             val attack = min(n, (SAMPLE_RATE * theme.attackMs) / 1000).coerceAtLeast(1)
+            val release = min(n, (SAMPLE_RATE * theme.releaseMs) / 1000).coerceAtLeast(1)
             for (i in 0 until n) {
                 val t = i.toDouble() / SAMPLE_RATE
-                val env = (if (i < attack) i.toDouble() / attack else 1.0) *
-                    exp(-theme.decay * i / n)
-                val s = waveform(theme, 2 * PI * freq * t)
-                out[offset + i] = (s * env * theme.gain * Short.MAX_VALUE).toInt().toShort()
+                val attackEnv = if (i < attack) i.toDouble() / attack else 1.0
+                val decayEnv = exp(-theme.decay * i / n)
+                val releaseEnv = if (i >= n - release) {
+                    val x = (i - (n - release)).toDouble() / release
+                    0.5 * (1 + cos(PI * x))
+                } else {
+                    1.0
+                }
+                val env = attackEnv * decayEnv * releaseEnv
+                mix[cursor + i] += oscillator(theme, freq, t) * env * theme.gain
             }
-            offset += n
+            cursor += n - overlap
         }
-        return out
+
+        return ShortArray(mix.size) { i ->
+            (mix[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
     }
 }

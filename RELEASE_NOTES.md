@@ -9,6 +9,10 @@ history; there should be no per-version release-note files.
 
 ## Next release
 
+### 2026-12-31 UTC
+
+- **Improved** — Every synthesized sound effect now ends with a smooth fade instead of a hard digital cut-off, and multi-note cues (like the correct-answer chime) overlap into one connected phrase instead of playing as separate disconnected blips. The default Chime voice also gained a touch of gentle detune and body, so it reads as a soft, warm "ding" instead of a thin, artificial-sounding beep — most noticeable on the correct-answer sound, which is now a longer, rounder "ding~dong" rather than a short clank. Arcade keeps its intentional crunchy 8-bit character.
+
 ### 2026-11-04 UTC
 
 - **Improved** — Automatic update checks now spell out their real cadence as every app launch, every 7 days, every 14 days, or manual only instead of using ambiguous “bi-weekly” wording. The choices share one divided settings table, while Custom opens and closes as a smoothly animated inline editor with a rotating disclosure arrow rather than an unnecessary check mark. A custom schedule can repeat in whole minutes, hours, days, or weeks from 15 minutes through 90 days; the saved interval drives WorkManager directly, while the chooser explains that Android may defer background work for battery or connectivity.
