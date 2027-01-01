@@ -47,6 +47,18 @@ CUES = (
 )
 THEMES = ("nazo", "pixel", "softwood", "prism")
 
+# Minimum distinct attacks required of each theme's "correct" cue (see
+# distinct_attack_count). Most themes keep the energetic six-note flourish,
+# but Nazo Signature (the default) deliberately uses a soft two-note legato
+# "ding~dong" instead — a rapid multi-note run read as a busy, artificial
+# "clank" rather than the warm, rewarding chime a correct answer should be.
+MIN_CORRECT_ATTACKS: dict[str, int] = {
+    "nazo": 2,
+    "pixel": 6,
+    "softwood": 6,
+    "prism": 6,
+}
+
 # Duration is part of each cue's character rather than a shared melody template.
 DURATIONS: dict[str, dict[str, float]] = {
     "nazo": {
@@ -511,17 +523,20 @@ def render_nazo(cue: str, rng: np.random.Generator) -> FloatAudio:
     out = blank(duration)
 
     if cue == "correct":
-        # A quick three-note lift answers with a three-note major-pentatonic
-        # cadence: unmistakably a success stinger, not merely a tactile thud.
-        pattern = ((0.000, 74), (0.056, 78), (0.112, 81), (0.218, 86), (0.278, 83), (0.342, 86))
-        for index, (start, note) in enumerate(pattern):
-            note_duration = 0.32 if index < len(pattern) - 1 else 0.36
-            gain = 0.22 if index < 3 else 0.27
-            add(out, karplus_pluck(note_duration, midi(note), rng, 0.993, 0.58), start, gain)
-            add(out, wood_hit(0.115, midi(note) * 0.72, rng, depth=0.24), start, 0.055)
-        add(out, glass_hit(0.25, midi(93), rng, frost=0.26), 0.342, 0.13)
-        add(out, air_sweep(0.31, rng, rising=True, brightness=0.38), 0.120, 0.045)
-        out = synthetic_space(out, rng, size=0.25, wet=0.13, dark=0.32)
+        # A soft, warm rising fourth ("ding~dong") rather than a fast
+        # six-note flourish: two legato plucks, generously overlapped, with
+        # no percussive click layer underneath. That click (plus the bright
+        # glass sparkle the six-note run used to end on) read as a busy,
+        # artificial "clank" rather than a single rewarding chime — closer to
+        # the warm, minimal feel of a mobile-app success ding than to an
+        # arpeggiated run.
+        add(out, karplus_pluck(0.46, midi(74), rng, 0.997, 0.40), 0.000, 0.36)
+        add(out, karplus_pluck(0.52, midi(79), rng, 0.997, 0.40), 0.150, 0.42)
+        # A very quiet, soft-edged shimmer under the second note's sustain —
+        # not a separate hit — gives it a touch of warmth without adding a
+        # distinct attack.
+        add(out, glass_hit(0.34, midi(91), rng, frost=0.70), 0.160, 0.045)
+        out = synthetic_space(out, rng, size=0.30, wet=0.17, dark=0.42)
 
     elif cue == "wrong":
         add(out, drum_hit(0.40, 108.0, rng, tightness=0.22), 0.000, 0.44)
@@ -964,7 +979,7 @@ def render_library(output_dir: Path) -> list[Path]:
             rendered.append(path)
             rms = math.sqrt(float(np.mean(audio * audio)))
             attacks = distinct_attack_count(audio) if cue == "correct" else None
-            if attacks is not None and attacks < 6:
+            if attacks is not None and attacks < MIN_CORRECT_ATTACKS[theme]:
                 raise ValueError(f"{theme}/{cue} has only {attacks} distinct attacks")
             attack_summary = f" attacks={attacks}" if attacks is not None else ""
             print(

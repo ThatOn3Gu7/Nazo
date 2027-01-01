@@ -9,6 +9,10 @@ history; there should be no per-version release-note files.
 
 ## Next release
 
+### 2027-01-01 UTC
+
+- **Improved** — The correct-answer sound for Nazo Signature (the default Sound style) is now a soft, warm two-note "ding~dong" instead of a fast six-note flourish, which read as a busy, artificial "clank" rather than a single rewarding chime. Neon Circuit, Hearthwood, and Astral Veil keep their existing energetic multi-note success run.
+
 ### 2026-11-04 UTC
 
 - **Improved** — Automatic update checks now spell out their real cadence as every app launch, every 7 days, every 14 days, or manual only instead of using ambiguous “bi-weekly” wording. The choices share one divided settings table, while Custom opens and closes as a smoothly animated inline editor with a rotating disclosure arrow rather than an unnecessary check mark. A custom schedule can repeat in whole minutes, hours, days, or weeks from 15 minutes through 90 days; the saved interval drives WorkManager directly, while the chooser explains that Android may defer background work for battery or connectivity.

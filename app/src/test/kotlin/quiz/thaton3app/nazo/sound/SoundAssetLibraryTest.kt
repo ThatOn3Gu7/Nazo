@@ -63,14 +63,25 @@ class SoundAssetLibraryTest {
     }
 
     @Test
-    fun correctFeedbackUsesMultiAttackSuccessStingers() {
-        listOf("nazo", "pixel", "softwood", "prism").forEach { theme ->
+    fun correctFeedbackMeetsItsThemesMinimumAttackCount() {
+        // Pixel, Softwood, and Prism keep the energetic six-note flourish, but
+        // Nazo Signature (the default) deliberately trades that for a softer,
+        // warmer two-note legato "ding~dong" — a rapid multi-note run read as
+        // a busy, artificial "clank" rather than a single rewarding chime.
+        // Mirrors MIN_CORRECT_ATTACKS in tools/generate_sound_assets.py.
+        val minimumAttacks = mapOf(
+            "nazo" to 2,
+            "pixel" to 6,
+            "softwood" to 6,
+            "prism" to 6,
+        )
+        minimumAttacks.forEach { (theme, minimum) ->
             val pcm = decodePcm16Wave(
                 File(rawDirectory, "sfx_${theme}_correct.wav").readBytes(),
             )
             assertTrue(
-                "$theme correct feedback collapsed back into a thud",
-                countDistinctAttacks(pcm) >= 6,
+                "$theme correct feedback has only ${countDistinctAttacks(pcm)} attacks, needs $minimum",
+                countDistinctAttacks(pcm) >= minimum,
             )
         }
     }
